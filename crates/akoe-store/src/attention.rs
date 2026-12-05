@@ -215,7 +215,7 @@ impl Tx<'_> {
         let troubles = self.troubles()?;
         let account = self.account()?;
         let mut times: Vec<Timestamp> = Vec::new();
-        for op in self.operations_where("state = 'unknown' AND ?1 = ?1", 0)? {
+        for op in self.operations_where("state = 'unknown'", [])? {
             times.extend(op.outcome_at);
             times.extend(op.finding.map(|f| f.at));
         }

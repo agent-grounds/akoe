@@ -136,7 +136,7 @@ pub(crate) fn record(r: &Row<'_>) -> rusqlite::Result<OperationRecord> {
 impl Tx<'_> {
     /// The operation `number`.
     pub fn operation(&self, number: OperationNumber) -> Result<Option<OperationRecord>> {
-        Ok(self.operations_where("number = ?1", i(number.0))?.pop())
+        Ok(self.operations_where("number = ?1", [i(number.0)])?.pop())
     }
 
     /// The operation `number`, which must exist.
@@ -164,13 +164,13 @@ impl Tx<'_> {
     /// Used-generation steps read them all (§AR-store.2).
     pub fn operations_of(&self, key: ConversationKey) -> Result<Vec<OperationRecord>> {
         let clause = format!("conversation IN {}", self.set_list(key)?);
-        self.operations_where(&format!("{clause} AND ?1 = ?1"), 0)
+        self.operations_where(&clause, [])
     }
 
     /// Every `unknown` operation with no finding, whoever started it, which
     /// `attention` lists and `status` counts (§AR-rpc.2.4).
     pub fn unresolved_operations(&self) -> Result<Vec<OperationRecord>> {
-        self.operations_where("state = 'unknown' AND finding IS NULL AND ?1 = ?1", 0)
+        self.operations_where("state = 'unknown' AND finding IS NULL", [])
     }
 
     /// The accepted operations of `key`'s set that no observed message is
@@ -179,17 +179,21 @@ impl Tx<'_> {
     pub fn accepted_unshown(&self, key: ConversationKey) -> Result<Vec<OperationRecord>> {
         let clause = format!(
             "conversation IN {} AND state = 'accepted'
-             AND NOT EXISTS (SELECT 1 FROM observed o WHERE o.operation = number) AND ?1 = ?1",
+             AND NOT EXISTS (SELECT 1 FROM observed o WHERE o.operation = number)",
             self.set_list(key)?
         );
-        self.operations_where(&clause, 0)
+        self.operations_where(&clause, [])
     }
 
-    pub(crate) fn operations_where(&self, clause: &str, arg: i64) -> Result<Vec<OperationRecord>> {
+    pub(crate) fn operations_where(
+        &self,
+        clause: &str,
+        args: impl rusqlite::Params,
+    ) -> Result<Vec<OperationRecord>> {
         let sql = format!("SELECT {COLUMNS} FROM operation WHERE {clause} ORDER BY number");
         let mut st = self.conn().prepare_cached(&sql)?;
         let ops = st
-            .query_map([arg], record)?
+            .query_map(args, record)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(ops)
     }

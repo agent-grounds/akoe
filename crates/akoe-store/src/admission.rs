@@ -165,7 +165,7 @@ impl Tx<'_> {
             }
             let clause = format!("conversation = {k} AND advanced_seq > {since} AND advanced > ?1");
             if let Some(op) = self
-                .operations_where(&clause, g)?
+                .operations_where(&clause, [g])?
                 .into_iter()
                 .min_by_key(|o| o.advanced)
             {

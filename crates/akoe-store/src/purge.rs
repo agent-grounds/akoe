@@ -43,7 +43,7 @@ impl Tx<'_> {
         }
         let group = self.unit_group(unit)?;
         let list = in_list(&group);
-        let ops = self.operations_where(&format!("unit IN {list} AND ?1 = ?1"), 0)?;
+        let ops = self.operations_where(&format!("unit IN {list}"), [])?;
         for op in &ops {
             if op.frozen.is_some()
                 && self

@@ -173,7 +173,7 @@ impl Tx<'_> {
     /// diagnosis; a pending follow-up stays pending (§AR-ledger.4).
     pub fn recover(&self, at: Timestamp) -> Result<Vec<Recovered>> {
         let mut out = Vec::new();
-        for op in self.operations_where("state IN ('admitted', 'attempting') AND ?1 = ?1", 0)? {
+        for op in self.operations_where("state IN ('admitted', 'attempting')", [])? {
             let Some((state, why)) = op.state.recovered() else {
                 continue;
             };
