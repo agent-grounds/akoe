@@ -123,6 +123,19 @@ again finishes it. The actor answers them as done, `refused` and `failed`
 ([§AR-rpc.2.3](AR-rpc.md#23-settle-acts-at-the-network-and-is-not-an-operation)). Settle writes nothing to the record: no unit closes, no
 generation advances, and nothing leaves the answer.
 
+### 2.1 The traits as built
+
+- `render` is `fn render(&self, op: &Admitted) -> Result<Frozen, Refusal>`:
+  synchronous, because it runs inside the admission transaction ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)),
+  and able to refuse a message it cannot render,
+  `cannot render the message: <why>`, which admits nothing.
+- The cache a reader is given also answers what the mail scope's selection
+  reads from the record: the conversation a native id belongs to, the threads
+  already selected, and the people the owner has written to ([§AR-networks.4](AR-networks.md#4-mail),
+  [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)).
+
+Source: reading 2026-12-05; [§AR-networks.2](AR-networks.md#2-the-adapter-traits), which gives the traits only roughly; [§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor).
+
 ## 3. The lease
 
 The actor keeps one lease per keeper account, built only from `Lease` events of
@@ -143,6 +156,16 @@ so its maximum lease age is 120 seconds. When the network is cut, no evidence
 arrives; at 120 seconds the lease is lost, and the next refresh fails `wa-me:
 cannot vouch: no network evidence for 121s`, which is [§GRUND-akoe.3](../grund.md#3-when-it-shrinks)'s
 check 1.
+
+### 3.1 Which connection is the receiving one
+
+No event says that a connection began, so a session's receiving connection is
+the one it committed its `Frontier` on. The lease is granted there, evidence
+naming any other connection counts for nothing, a session catches up on exactly
+one connection, and each session uses a connection number of its own. The
+conformance kit and the actor hold the same rule ([§AR-testing.3.1](AR-testing.md#31-how-the-kit-reads-its-checks)).
+
+Source: reading 2026-12-05; [§AR-networks.3](AR-networks.md#3-the-lease), [§FS-record.3.2](../functional-spec/FS-record.md#32-the-vouching-lease).
 
 ## 4. Mail
 
@@ -302,6 +325,36 @@ its id and descriptor, the messages are still unread on the phone, and ephor's
 done mark is what clears the row. When the supplier writes again, the reply
 lands in INBOX, joins `k12` by its `In-Reply-To`, and the row comes back with
 all four messages.
+
+### 4.1 What the mail adapter decides where the steps are silent
+
+- **Rooms.** The reader reports every mail thread as direct. Whether a thread
+  is in a label room is the actor's, from the record ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)), since a
+  plain IMAP server has no labels. A thread's venue name is its first message's
+  `Subject`.
+- **Digest.** A message with no `Message-ID` is known as `akoe-digest:` and 32
+  hex digits, the first 128 bits of SHA-256 over the length-prefixed fields,
+  its addresses in lower case. A digest is never searched for on the server,
+  and never written into a reply's `In-Reply-To` or `References`.
+- **Retired threads** (step 4). An inbound message new to the store is one
+  present on the server whose id is not among the thread's ids in the record
+  and whose `From` is not one of the owner's identities. A retired thread with
+  nothing new is reported as found, with no words and no body fetched.
+- **Held threads** the scope does not select are found by the conversation
+  their ids belong to, and reported as not selected, with no words and their
+  attachments unknown, so the messages that join them are recorded (step 4).
+- **Author's name.** `author_name` is read from the `From` display name only
+  where the body was read, so a retired or held thread's message has none; the
+  index keeps no display name.
+- **Settle** carries no scope, so it works in the folders of every mail scope
+  of the account. In each it moves the UIDs the index holds under the current
+  UIDVALIDITY, and searches a folder with none by `Message-ID`, so a repeat
+  with nothing found is `Settled` with no command. A folder with no index rows
+  where every id is a digest answers `Failed`, never `Settled`.
+- **`can_settle`** is true until a settle learns the server lacks `MOVE`, then
+  false. On Gmail it stays true, so the Gmail refusal reaches the caller.
+
+Source: reading 2026-12-05; [§AR-networks.4](AR-networks.md#4-mail), [§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room), [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act).
 
 ## 5. Slack, Discord and Matrix
 

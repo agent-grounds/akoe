@@ -173,7 +173,7 @@ fn every_send_and_admin_answer_round_trips() {
         outcome: Outcome::Accepted,
         accepted_at: Some(p("2026-10-13T14:02:11Z")),
         attempted_now: true,
-        conversation: p("k9"),
+        conversation: Some(p("k9")),
         note: None,
     };
     // §FS-interfaces.4.1's example, field for field.
@@ -183,6 +183,23 @@ fn every_send_and_admin_answer_round_trips() {
             "accepted_at": "2026-10-13T14:02:11Z", "attempted_now": true, "conversation": "k9"})
     );
     round(sent);
+    // §AR-rpc.2.5: a new mail a restore holds names no operation and no conversation.
+    let held = SendAnswer {
+        operation: None,
+        key: p("lead-12-outreach-2"),
+        outcome: Outcome::Unknown,
+        accepted_at: None,
+        attempted_now: false,
+        conversation: None,
+        note: Some("restored from a copy of 2026-10-12".into()),
+    };
+    let json = serde_json::to_value(&held).unwrap();
+    assert_eq!(
+        (json["operation"].is_null(), json["conversation"].is_null()),
+        (true, true)
+    );
+    assert_eq!(held.exit_code(), 6);
+    round(held);
     round(Done {});
     round(PairAnswer {
         account: p("mail-me"),

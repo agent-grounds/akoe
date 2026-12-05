@@ -48,6 +48,29 @@ whether it still holds: the owner answers Ana at 21:00, and her next message
 joins `~3` if it comes at 08:59 the next morning, and opens `~4` if it comes at
 09:01.
 
+### 1.1 What the frame placed where the table is silent
+
+- `akoe-model` also holds the facts of a message and of an observation, which
+  the cutter, the store and the adapters all handle, and the mail index's row,
+  which the mail reader, a reply's rendering and settle share through the
+  store. `akoe-units` and `akoe-store` may depend on the model alone, so a type
+  they share with `akoe-net` can live nowhere else.
+- The model's `Network` names the real networks only. An account runs on
+  `akoe-net-fake` only in an `akoed` built with the `fake-network` feature,
+  whose configuration chooses the fake for it ([§AR-testing.4.1](AR-testing.md#41-how-a-tests-akoed-is-set-up)); a release
+  build has no such account.
+- The cutter clamps how far the account vouches to the time it is given,
+  because Akoe cannot vouch for quiet it has not lived through, and a keeper
+  without its lease gives it no frontier, so nothing closes. Whether a frontier
+  committed under an earlier lease still counts is the actor's to decide
+  ([§AR-overview.4.1](AR-overview.md#41-messages)).
+- Until the Open of [§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes) is settled, the cutter keeps a root it
+  recorded into a unit of the stream before the root's first reply arrived: the
+  membership stands, and a later mark of the message as a thread's root moves
+  nothing ([§AR-networks.5](AR-networks.md#5-slack-discord-and-matrix)).
+
+Source: reading 2026-12-05; [§AR-crates.1](AR-crates.md#1-the-crates)'s table, [§AR-crates.2](AR-crates.md#2-what-lands-first), [§AR-overview.4.1](AR-overview.md#41-messages), and the Open of [§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes).
+
 ## 2. What lands first
 
 The order that lets the most work run at once:

@@ -280,6 +280,41 @@ reply, "Running late", is refused with
 
 Source: matters V-A12, matters V-A17; settled 2026-12-05.
 
+#### 5.6.1 A new chat send without the lease
+
+A new chat send, `akoe send --to` on a keeper's account, is refused the same
+way while the account holds no lease: the stream may hold a message Akoe has
+not received, and the send would join it.
+
+Source: reading 2026-12-05; [§FS-sending.5.6](FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new), [§FS-sending.7](FS-sending.md#7-new-outbound-mail-takes-a-caller-key).
+
+### 5.7 What a refusal says
+
+After `<account>: refused: ` from `akoe`, or before `; nothing sent` in a
+refused reply's note, a refusal says why:
+
+- `blocked: operation <n> may have been accepted`, or
+  `blocked: operation <n> is being attempted` ([§FS-sending.5.2](FS-sending.md#52-a-blocked-thread-admits-nothing));
+- `stale: ` and what moved: `newer message from <author>: "<words>"`, or
+  `at <time>` where Akoe keeps no words;
+  `<author> edited a message: "<words>"`;
+  `<author> deleted a message at <time>: "<deletion text>"`;
+  `operation <n> was accepted`; `operation <n> was found sent`; or
+  `found to be one thread with <id> at <time>`. Where it moved another unit of
+  the stream, ` in ~<n>` follows the author ([§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused));
+- `used generation: operation <n> holds generation <g> with other words`
+  ([§FS-sending.5.4](FS-sending.md#54-a-used-generation-refuses-a-different-payload));
+- `this account cannot send`, `replies are off on this account`, or
+  `<project> is not among this account's senders` ([§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes));
+- `record quota <bytes> bytes reached` ([§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source));
+- `the reply target names another account`, or
+  `the reply target is of akoe version <v>, which this akoe does not know`;
+- `cannot read the newest message's headers`, for a mail reply;
+- `a chat account takes no subject`;
+- `cannot render the message: <why>`.
+
+Source: reading 2026-12-05; [§FS-sending.5](FS-sending.md#5-admission), [§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes), [§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content).
+
 ## 6. The five cases
 
 The thread below is a supplier thread at generation 3. Cases (b), (d) and (e)
@@ -367,6 +402,14 @@ crop-warden's `akoe send` goes on working.
 
 Source: V-A13, V-A17, V-A22; matters V-A15; settled 2026-10-13 and 2026-12-05.
 
+### 8.1 What an account allows when its file is silent
+
+`replies` is true and `senders` is empty when the account's file does not say,
+so a new account answers ephor and admits no `akoe send` until the person names
+a project.
+
+Source: reading 2026-12-05; [§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes).
+
 ## 9. What Akoe never does when sending
 
 - It never makes a second attempt for an operation.
@@ -449,3 +492,17 @@ answered to sales@.
 
 Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply All reads `Reply-To` in place of `From`, and a retried Sent filing first looks for the copy.
 
+### 11.1 Filing, and a reply to the owner's own message
+
+- Every filing searches Sent for the operation's `Message-ID` before it
+  appends, the first included, since a filing cannot know whether an earlier
+  one was stored.
+- When the newest message is the owner's own, Reply All has no sender to
+  answer: the reply goes to that message's `To`, with its `Cc` as Cc, both less
+  the owner's identities, as a mail client does.
+- `akoe send --reply-to` is addressed and given its subject in exactly this
+  way, never from its own arguments. A mail reply whose newest message's
+  headers Akoe cannot read is refused
+  `cannot read the newest message's headers`.
+
+Source: reading 2026-12-05; [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would), [§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send).

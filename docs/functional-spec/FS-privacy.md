@@ -43,6 +43,37 @@ states no end, and is never listed for its age.
 
 Source: V-A21; the owner's choice of 2026-10-13; matters V-C05, matters ruling V-D03; settled 2026-12-05.
 
+### 1.1 Expiry, the mail connection and secrets in the configuration
+
+- The warning period is `expiry_warning_days`. An end is listed once it is no
+  further off than the period; with none declared, only once it has passed.
+- A mail account's `[mail]` table holds `address`, required, in lower case;
+  `login`, the address unless given; `auth`, `app-password` unless it says
+  `oauth`; `gmail`, false unless set, and required true for a Gmail host;
+  `imap`, a host and a port, 993 unless given; `smtp`, likewise with 465,
+  without which the account cannot send; and `ca_file`, trust roots added for a
+  private or test server, whose certificate is still verified.
+- TLS is implicit on 993 and 465, and `STARTTLS` on any other port, unless
+  `tls` says `implicit` or `starttls`. There is no plaintext setting.
+- A secret is refused by its key's name anywhere in a configuration file:
+  `password`, `app_password`, `token`, `access_token`, `refresh_token`,
+  `secret`, `client_secret`, `passphrase` and `api_key`. The refusal names the
+  key, never the value.
+
+Source: reading 2026-12-05; [§FS-privacy.1](FS-privacy.md#1-pairing-is-a-persons-act), [§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content).
+
+### 1.2 Pairing at a terminal
+
+- A QR payload is printed as text.
+- A secret prompt reads with echo off when its input is a terminal.
+- A choice is answered by the options' numbers or ids, separated by spaces or
+  commas; an empty answer keeps the preselected options, and an answer naming
+  no offered option is asked again.
+- The end of the input answers an empty text, the preselected options, or no to
+  the confirmation, so a pairing fed no input confirms nothing.
+
+Source: reading 2026-12-05; [§FS-privacy.1](FS-privacy.md#1-pairing-is-a-persons-act), [§FS-record.7](FS-record.md#7-declared-scope).
+
 ## 2. Where things live
 
 ### 2.1 Configuration, secrets and record
@@ -66,6 +97,19 @@ an agent running as the same user.
 machine the owner's Signal identity, so it is guarded as a password would be.
 
 Source: V-A21, V-A22; the owner's choice of 2026-10-13.
+
+#### 2.1.1 The configuration's files
+
+- `~/.config/akoe/akoe.toml` holds `accounts`, the list that fixes the
+  accounts' order wherever they are listed, and the settings that are not one
+  account's: `[identities]`, `report_from` and `forge`. Each account has a file
+  of its own, `<account>.toml`.
+- Every listed account has a file, and every `.toml` file is a listed account.
+  Hidden files, and files not ending in `.toml`, are ignored. `akoe` is not an
+  account's name.
+- A missing directory, or one with no files, is an empty configuration.
+
+Source: reading 2026-12-05; [§FS-privacy.2.1](FS-privacy.md#21-configuration-secrets-and-record), [§FS-interfaces.2.3](FS-interfaces.md#23-a-budget-of-about-ten-sources), [§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes).
 
 ### 2.2 Akoe's own Unix user
 
@@ -117,6 +161,19 @@ orders@supplier.example.org: "€1,000"` to ephor, which shows it to the owner.
 Akoe's own log records `mail-me conv=17 refused=stale`, and nothing more.
 
 Source: V-A21; the owner's choice of 2026-10-13.
+
+#### 2.3.1 A configuration's problems
+
+A configuration with a problem is refused whole. Each problem gives the file's
+path, line and column, the key's path and the reason, and never quotes a value,
+which can be an address or a group's id. A key that is itself a network's id,
+such as a room in `[attention]` or `report_from`, is printed as `<room>` and
+found by its line.
+
+**Example.**
+`/var/lib/akoe/.config/akoe/acct.toml:2:11: replies: expected true or false`.
+
+Source: reading 2026-12-05; [§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content).
 
 ## 3. The repository holds nothing personal
 

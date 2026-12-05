@@ -100,6 +100,19 @@ last word of `~3`, and Ana's uncaptioned photo at 09:30 the next day opens
 `Ana: [photo]`, since WhatsApp gives a photo no file name, holding only its own
 messages and the descriptor.
 
+### 2.1 Order and `when` where the table is silent
+
+- A chat unit's network order is taken as the sent time at the network's full
+  precision, ties in the order Akoe recorded the messages. A mail thread is
+  ordered by the time its server received each message, its `INTERNALDATE`,
+  ties by native id.
+- When moving a message's `when` by the precision's step collides with a later
+  message of the same author, `akoe-forge` moves that one too, by the step,
+  until every `when` of that author is unique; the same members in the same
+  order are always moved the same way.
+
+Source: reading 2026-12-05; [§AR-forge.2](AR-forge.md#2-messages), [§FS-interfaces.3.1](../functional-spec/FS-interfaces.md#31-messages), [§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments).
+
 ## 3. `reply`
 
 `akoe-forge` sends the block's account and the request's `target` and `text` to
@@ -134,6 +147,18 @@ and the keeper has lost its lease. ephor's replay of 7 prints `{"status":
 reply that matches neither prints `{"status": "refused", "note": "wa-me: cannot
 vouch it has seen the newest messages; nothing sent"}` with exit 0; ephor ends
 that send as not sent, and its draft stays.
+
+### 3.1 Notes where the table is silent
+
+- A `refused` note is `akoed`'s error message as it stands, so `akoed`'s
+  message is the one that names the operation or what moved
+  ([§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply)).
+- A reply answered `rejected` as an answer rather than an error is printed
+  `refused`, with its note, or `rejected by the network` when it has none.
+- An `unknown` with no note is given the operation's note, or
+  `this reply may have reached the network` when no operation is named either.
+
+Source: reading 2026-12-05; [§AR-forge.3](AR-forge.md#3-reply), [§AR-rpc.3](AR-rpc.md#3-error-codes), [§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply).
 
 ## 4. The reply descriptor
 
@@ -218,6 +243,14 @@ under it.
 and lists `slack:T024BE7LD/C0123ABCD` as seen by `slack-ag`. The owner adds an
 eighth account and prints again; the first seven blocks are byte-identical, and
 saved sends on them stay recoverable.
+
+### 5.1 Claims beside `me`'s
+
+`fallback_sources` always carries `me`'s key, and also one key for each project
+that owns a scope, such as `{"crop-warden": ["wa-org-crop"]}`, since that
+project's registry row claims its scope's source ([§FS-interfaces.2.3.1](../functional-spec/FS-interfaces.md#231-claims-timeouts-and-rooms-where-the-printer-is-silent)).
+
+Source: reading 2026-12-05; [§AR-forge.5](AR-forge.md#5-source-blocks), [§FS-interfaces.2.2](../functional-spec/FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation), [§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources).
 
 ## 6. `settle`
 
@@ -305,9 +338,18 @@ and is `unknown`, and Akoe has just found that `k4` names the same thread as
 [{"key": "akoe:attention", "kind": "status", "title": "Akoe: 1 needs you:
 mail-me operation 10 may have reached the network", "state": "attention",
 "time": "2026-12-05T09:12:00Z", "data": {"items": [{"account": "mail-me",
-"operation": 10, "kind": "reply", "row": "mail-me:k1", "since":
+"item": "operation", "operation": 10, "kind": "reply", "row": "mail-me:k1", "since":
 "2026-12-05T09:12:00Z", "resolve": "sudo -u akoe akoe resolve mail-me 10
 sent|not-sent", "asks": true}]}}]}`, and says nothing of the merge. The owner
 resolves the send in ephor alone, and the row stays, flagged. Once `sudo -u
 akoe akoe resolve mail-me 10 sent` records the finding, the next refresh writes
 `{"v": 1, "matters": []}`, and the row ends.
+
+### 7.1 The answer where this is silent
+
+`akoe attention` passes the items as `akoed` serializes them, `item` included
+([§AR-rpc.2.5](AR-rpc.md#25-what-the-wire-carries-where-the-table-is-silent)). When `akoed` answers no time of change, `time` is the newest
+item's `since`. The title's words, and what it does with no `$EPHOR_ANSWER`,
+are [§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal).
+
+Source: reading 2026-12-05; [§AR-forge.7](AR-forge.md#7-the-akoeattention-answer), [§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows).

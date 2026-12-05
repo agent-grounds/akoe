@@ -153,6 +153,47 @@ since opened `~4`. A reply drafted in `~4` matches nothing
 at the lookup and is refused at the Blocked step, naming operation 14: the two
 units are one stream with one ledger.
 
+### 2.1 Where the steps the list leaves out run, and how a merge set is read
+
+- **Another account or version.** For a reply from ephor, the descriptor's
+  `akoe` version and account UUID are checked before the lookup: a descriptor
+  of another namespace names nothing in this ledger and must never be answered
+  from it, so the lookup could find nothing for it. For a `--reply-to` send
+  they are checked after the key's own lookup and the restored hold.
+- **A descriptor naming no conversation** of the account is refused `not-found`
+  right after the restored hold, before the Vouch step.
+- **Vouch** refuses every new request on a keeper without its lease, a chat
+  send without a descriptor included, as step 3 says; [§FS-sending.5.6.1](../functional-spec/FS-sending.md#561-a-new-chat-send-without-the-lease) states
+  it for the person.
+- **A new chat send** goes into the stream the actor resolved from its `--to`
+  before admission; one that reaches the ledger with no stream is a defect.
+- **Stale across a merge.** Before a merge the two conversations counted on
+  counters of their own. So the first fact after a draft's generation is looked
+  for in the descriptor's own conversation, and in the rest of the set only
+  from the merge's generation on: a draft from before the merge is refused
+  naming the merge, never the other row's earlier messages. The lookup and the
+  Blocked and Used-generation steps read every operation of the set, as
+  [§AR-store.2](AR-store.md#2-the-record-tables) says.
+- **A descriptor newer than its conversation**, which only a restore's counters
+  going back can leave ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act)), is not stale, and the Used-generation
+  step runs at the descriptor's generation.
+- **Used generation** never fires in a consistent store: Blocked and Stale run
+  first, and an accepted operation or a finding of `sent` always advances the
+  generation. It stays, for a store whose generation lags its operations, as
+  after a restore. [§FS-sending.5.4](../functional-spec/FS-sending.md#54-a-used-generation-refuses-a-different-payload)'s example, a request at the generation of
+  operation 12 while 12 is being attempted, is refused at Blocked, naming 12.
+- **Allowed** runs where the list puts it, after Vouch, Blocked and Stale, so a
+  request to an account that cannot send, or has replies off, may be refused as
+  blocked or stale first. A full quota is a record that has reached it
+  ([§AR-store.5.1](AR-store.md#51-how-the-quota-a-copys-date-and-purge-are-read)).
+- **Found sent.** An operation a person found sent is answered as accepted,
+  marked found sent, with no acceptance time, since the network never
+  acknowledged it ([§FS-interfaces.4.1.1](../functional-spec/FS-interfaces.md#411-recipients-the-body-and-answers-the-example-leaves-out)).
+- **Held.** A new request under a restore's hold is answered with no operation,
+  and a new mail with no conversation either ([§AR-rpc.2.5](AR-rpc.md#25-what-the-wire-carries-where-the-table-is-silent)).
+
+Source: reading 2026-12-05; [§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor), [§AR-store.2](AR-store.md#2-the-record-tables), [§AR-forge.4](AR-forge.md#4-the-reply-descriptor), [§FS-sending.5](../functional-spec/FS-sending.md#5-admission), [§FS-sending.5.6](../functional-spec/FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new).
+
 ## 3. The attempt protocol
 
 An attempt is bracketed by two transactions:
@@ -195,6 +236,23 @@ read from the operation ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-la
 operation 41; the `STORE +X-GM-LABELS` that labels it fails. Operation 41 stays
 `accepted`, its label follow-up stays `pending`, and the actor tries the label
 again on its next pass. No second SMTP session opens.
+
+### 3.1 What the attempt records where the protocol is silent
+
+- A `--reply-to` send records as its unit the unit it was admitted through, as
+  [§AR-store.3](AR-store.md#3-the-ledger-tables) says of every reply, and purge reads that; only a chat send
+  without a descriptor records the unit its message joined. For a chat
+  `--reply-to` send, `send` names the stream's id ([§FS-interfaces.4.1.1](../functional-spec/FS-interfaces.md#411-recipients-the-body-and-answers-the-example-leaves-out)).
+- An accepted chat message for which the network returned no id, and Akoe
+  assigned none, is not recorded as an `observed` row, since it has no native
+  id to be recorded under.
+- `render` needs the account's `Sender` inside the admission transaction, while
+  the attempt may take the sender into a task of its own. So the actor keeps
+  `render` reachable while an attempt is in flight, by sharing the sender or by
+  waiting for it to come back: the ledger borrows the sender at admission, and
+  borrows it mutably for the attempt.
+
+Source: reading 2026-12-05; [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-store.3](AR-store.md#3-the-ledger-tables), [§AR-networks.2](AR-networks.md#2-the-adapter-traits), [§FS-sending.7](../functional-spec/FS-sending.md#7-new-outbound-mail-takes-a-caller-key).
 
 ## 4. Recovery after a crash
 
@@ -250,6 +308,15 @@ to 4. The next refresh reads the sent copy from Sent with `Message-ID:
 <akoe.7.3f9c@example.org>`, finds it is operation 7's, and leaves the
 generation at 4.
 
+### 5.1 Akoe's own message read back before its outcome
+
+Akoe's own message read back before its outcome is recorded is that message's
+first observation: it advances the generation and is linked to its operation,
+and the `accepted` recorded later advances nothing. Read back after the Record,
+it advances nothing. Either way the message counts once ([§FS-sending.4](../functional-spec/FS-sending.md#4-the-thread-generation)).
+
+Source: reading 2026-12-05; [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-ledger.5](AR-ledger.md#5-the-generation), [§FS-sending.4](../functional-spec/FS-sending.md#4-the-thread-generation).
+
 ## 6. Resolving an `unknown`
 
 `sudo -u akoe akoe resolve <account> <operation> sent|not-sent` records a
@@ -266,7 +333,18 @@ resolves an operation from evidence by itself, however strong the evidence.
 
 **Example.** Operation 10 is `unknown`; a message with its `Message-ID` turns up
 in Sent and `akoe operation` shows it as evidence. The owner runs `sudo -u akoe
-akoe resolve mail-me 10 sent`; the conversation advances to the next generation
-and accepts replies again, and operation 10 leaves `akoe:attention`. Had the
+akoe resolve mail-me 10 sent`. The read-back of that message already advanced
+the conversation, as a new message, so the finding advances nothing more; the
+conversation accepts replies again, and operation 10 leaves `akoe:attention`. Had the
 owner resolved it only in ephor, Akoe would have seen nothing: the next reply on
 the thread would still be refused, naming operation 10.
+
+### 6.1 A finding asked for again
+
+- The same finding again is answered as recorded, and records nothing.
+- A different finding on an operation that already has one is refused, naming
+  the finding it has.
+- A finding on an operation that is not `unknown` is refused, and one on a
+  number the ledger lacks is not found ([§AR-rpc.3.1](AR-rpc.md#31-what-answers-the-cases-the-table-leaves-out)).
+
+Source: reading 2026-12-05; [§AR-ledger.6](AR-ledger.md#6-resolving-an-unknown), [§FS-sending.3](../functional-spec/FS-sending.md#3-unknown-blocks-the-thread); the example above follows [§AR-ledger.5](AR-ledger.md#5-the-generation), under which a finding of `sent` does not advance a generation a correlated message already advanced.

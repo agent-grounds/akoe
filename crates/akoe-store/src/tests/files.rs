@@ -9,7 +9,7 @@ use super::common::{at, kept, mail_thread, msg, p, reply, said, store, stream};
 use crate::{Store, StoreError, quota_reached};
 
 #[test]
-fn a_commit_that_would_reach_the_quota_is_not_made() {
+fn a_commit_that_would_pass_the_quota_is_not_made() {
     // §AR-store.5's example: the commit is not made; the ledger's Record is exempt.
     let (_dir, mut s) = store();
     let tx = s.begin().unwrap();
@@ -21,6 +21,10 @@ fn a_commit_that_would_reach_the_quota_is_not_made() {
     tx.commit().unwrap();
     let full = s.record_bytes().unwrap();
     assert!(quota_reached(full, full) && !quota_reached(full - 1, full));
+    // §AR-store.5.1: a commit that leaves the file at the quota exactly is made.
+    let tx = s.begin().unwrap();
+    tx.commit_within(Some(full)).unwrap();
+    assert_eq!(s.record_bytes().unwrap(), full);
 
     let tx = s.begin().unwrap();
     let chat = stream(&tx, "15550142@s.whatsapp.net", "2026-12-01T08:00:00Z");

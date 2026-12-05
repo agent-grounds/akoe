@@ -181,6 +181,14 @@ fn settings_that_belong_to_another_network() {
             .to_string()
             .contains("only a network read again for edits")
     );
+    // §FS-record.6.3.1: Matrix's sync delivers its edits, so it has no window either.
+    let matrix = "network = \"matrix\"\n\n[[scope]]\nprovider = \"mx\"\nselection = \"rooms\"\n\
+                  edit_window_days = 7\n";
+    assert!(
+        one(&main1(), matrix)
+            .to_string()
+            .contains("only a network read again for edits")
+    );
 }
 
 #[test]

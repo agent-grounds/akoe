@@ -25,7 +25,7 @@ fn sent(outcome: Outcome, note: Option<&str>) -> SendAnswer {
         outcome,
         accepted_at: (outcome == Outcome::Accepted).then(|| p("2026-10-13T14:02:11Z")),
         attempted_now: true,
-        conversation: p("k9"),
+        conversation: Some(p("k9")),
         note: note.map(Into::into),
     }
 }

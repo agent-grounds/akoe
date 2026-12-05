@@ -114,14 +114,15 @@ impl Tx<'_> {
     }
 
     /// Commits a transaction that grows the record, unless the file would then
-    /// reach `quota`: then nothing is committed and the quota is named
-    /// (§AR-store.5, §FS-record.4.3).
+    /// pass `quota`: then nothing is committed and the quota is named. One
+    /// that leaves the file at the quota exactly is made, and the quota is
+    /// then full (§AR-store.5.1, §FS-record.4.3).
     pub fn commit_within(self, quota: Option<u64>) -> Result<()> {
         if let Some(q) = quota {
             let bytes = self.record_bytes()?;
-            if quota_reached(bytes, q) {
+            if bytes > q {
                 drop(self.tx);
-                tracing::warn!(bytes, quota = q, "commit refused: record quota reached");
+                tracing::warn!(bytes, quota = q, "commit refused: record quota passed");
                 return Err(StoreError::QuotaFull { bytes: q });
             }
         }
@@ -149,7 +150,8 @@ impl Tx<'_> {
     }
 }
 
-/// Whether a record of `bytes` has reached `quota` (§FS-record.4.3).
+/// Whether a record of `bytes` has reached `quota`, which makes the quota
+/// full (§FS-record.4.3, §AR-store.5.1).
 pub fn quota_reached(bytes: u64, quota: u64) -> bool {
     bytes >= quota
 }

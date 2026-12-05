@@ -89,8 +89,10 @@ pub(crate) fn scope(
         .take("excluded")
         .map(|i| i.parse_all::<StreamId>(doc).unwrap_or_default())
         .unwrap_or_default();
+    // §FS-record.6.3: only Slack and Discord are read again for edits; Matrix's
+    // sync delivers its edits and redactions, so it has no window.
     let window = t.take("edit_window_days").and_then(|i| {
-        let rereads = matches!(network, Network::Slack | Network::Discord | Network::Matrix);
+        let rereads = matches!(network, Network::Slack | Network::Discord);
         if !rereads {
             i.fail(
                 doc,

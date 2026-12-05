@@ -172,6 +172,63 @@ and its members are the ones it had. In a group read `addressed`, the football
 talk after the owner's answer to Bo is recorded with no unit, and each of its
 messages still advances the group's generation.
 
+#### 2.1.1 How a unit's dates and its return are read
+
+- A unit opened at the sent time of its opening message, where its span starts;
+  the opening message is the first the cutter gave it, and a chat unit's title
+  is taken from it.
+- A natural close is dated when the close rule first held, not when the actor
+  noticed it; a forced seal is dated when the actor applied the change
+  ([§FS-names.1.5.1](../functional-spec/FS-names.md#151-when-a-close-holds-and-what-it-reads)). When the scope and the mode both changed, or the stream
+  left every scope, the forced seal is recorded as `scope`; a change of the
+  mode alone is recorded as `mode` ([§FS-names.6.1](../functional-spec/FS-names.md#61-how-a-split-holds-a-conversation-once-and-a-stream-in-no-scope)).
+- Whether a retired unit comes back is judged by the account's observation
+  sequence ([§AR-store.2.2](AR-store.md#22-how-the-record-tables-are-read-where-the-table-is-silent)): the message, revision or tombstone must be recorded
+  after the retirement. That gives the generation's answer for a conversation
+  never merged, and stays right across a merge. A message recorded before the
+  retirement that joins the unit later, as an owner's answer brings it into an
+  exchange, does not bring the unit back.
+- The units reported are the ones not retired that hold at least one member.
+
+Source: reading 2026-12-05; [§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once), [§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act).
+
+### 2.2 How the record tables are read where the table is silent
+
+- **Identity reset.** Only an issued id, `k<key>` with its epoch's letters
+  ([§FS-names.4.3.1](../functional-spec/FS-names.md#431-how-an-issued-id-names-its-epoch)), moves with the epoch; it is worked out from the key and
+  the epoch at every answer and never stored. A network-native id, a native
+  thread's or a stream's, carries no epoch, and neither does a unit's id built
+  from it, so a reset reports them unchanged, the Open of [§FS-names.4.3.1](../functional-spec/FS-names.md#431-how-an-issued-id-names-its-epoch).
+- **Namespace.** Every new store takes a random account UUID. A verified
+  identity checked against the store is the first, the same, or a different
+  one; on a different one the store changes nothing, and `akoed` starts the new
+  namespace ([§FS-names.4.1](../functional-spec/FS-names.md#41-the-account-namespace)).
+- **Observation sequence.** One sequence per account, `account.seq`, stamps
+  every `observed`, `revision`, `tombstone`, `reaction`, `merge` and
+  `operation` fact. It is `wait`'s cursor: what moved after a number is the
+  units those facts touched, and whether an inbound message is among them
+  ([§AR-rpc.2](AR-rpc.md#2-methods)).
+- **Revisions, reactions and tasks.** No network gives an edit an id of its
+  own, so a revision counts once per message and time. A reaction advances the
+  sequence, so `wait` sees it, and no generation; a change of a task's state
+  advances neither ([§AR-ledger.5](AR-ledger.md#5-the-generation)).
+- **Merges.** A message observed after a merge is recorded under the canonical
+  conversation and its thread unit, and every thread unit of the set reports
+  the members of all of them. The merge is named by the other conversation's
+  reported id. How the ledger's steps read a merge set is [§AR-ledger.2.1](AR-ledger.md#21-where-the-steps-the-list-leaves-out-run-and-how-a-merge-set-is-read).
+- **Label room.** A mail thread's room is written once, on its set's canonical
+  conversation, when the actor records the first operation with a label
+  `accepted` or found `sent` ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)).
+- **Scope version.** The version a thread was selected under is a 32-bit FNV-1a
+  digest of the scope's choices, its start date and its network's choices, not
+  its name and not the owner's identities, encoded by hand so it stays the same
+  across releases, and never 0. Any change the person makes to the choices
+  judges selection again, with no counter to keep ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)).
+- **Trouble.** Its kinds are `session-lost`, `expiring`, `quota-warning` and
+  `quota-full`, and each is open at most once at a time ([§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)).
+
+Source: reading 2026-12-05; [§AR-store.2](AR-store.md#2-the-record-tables), [§FS-names.4.1](../functional-spec/FS-names.md#41-the-account-namespace), [§FS-names.4.3](../functional-spec/FS-names.md#43-an-identity-reset), [§AR-rpc.2](AR-rpc.md#2-methods), [§AR-ledger.5](AR-ledger.md#5-the-generation).
+
 ## 3. The ledger tables
 
 `operation` holds one row per operation with the fields of [§AR-ledger.1](AR-ledger.md#1-an-operations-states):
@@ -234,6 +291,22 @@ record, so a Sent copy deleted later takes nothing out of the answer. Like every
 conversation, refills the cache, and answers the same rows with the same ids,
 because the ids, aliases, units, memberships and generations are in the record.
 
+### 4.1 How the mail index and the people written to are read
+
+- The ids a message names in `References` and `In-Reply-To` are indexed in a
+  side table, `mail_index_name`, whose rows go with their message's row, so a
+  selected thread is completed from the index ([§AR-networks.4](AR-networks.md#4-mail)) without reading
+  the references again.
+- The recipients of an operation recorded `accepted` are read from the `To`,
+  `Cc` and `Bcc` of its frozen bytes, in lower case, by a small header parser.
+  Which folder is Sent, whose index rows count, the caller names
+  ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)).
+- The threads already selected that the reader is given list, for each, the
+  set's aliases and its observed native ids, so a Gmail thread id may stand
+  among them though it is no `Message-ID`.
+
+Source: reading 2026-12-05; [§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none), [§AR-networks.4](AR-networks.md#4-mail), [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation).
+
 ## 5. Quota, backup and purge
 
 - **Quota.** Before each commit that grows the record, the actor compares the
@@ -277,3 +350,23 @@ message from +1 555 0142. The commit is not made, the WhatsApp session stops,
 and `wa-me` fails with its quota diagnosis. The owner raises the quota and
 reloads; the session reconnects and receives what WhatsApp queued for it,
 including that message.
+
+### 5.1 How the quota, a copy's date and purge are read
+
+- **Quota.** The record's size is the file's pages times its page size, as the
+  transaction would leave it. The quota is full once that size reaches it. A
+  commit that would take the record past it is rolled back and names the quota;
+  one that leaves it at the quota exactly is made, and the quota is then full.
+  The Mark, the Record and follow-ups commit without the check. When the
+  warning level has been passed is the actor's to raise, as the trouble
+  `quota-warning`.
+- **A copy's date.** `backup` writes the time it copied into the copy, and
+  `restore` reads the copy's date from there, or from the file's modification
+  time where a copy carries none. What a restore does to the ids and numbers
+  issued after the copy stays the Open of [§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act).
+- **Purge** also clears an operation's payload and identity bytes, which hold
+  the words its frozen bytes hold, for each operation whose unit is the purged
+  unit or a thread unit merged with it, and keeps the identity's hash. A chat
+  send's unit is the unit its message joined ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)).
+
+Source: reading 2026-12-05; [§AR-store.5](AR-store.md#5-quota-backup-and-purge), [§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source).

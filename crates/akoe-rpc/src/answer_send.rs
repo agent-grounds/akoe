@@ -36,8 +36,10 @@ pub struct SendAnswer {
     pub accepted_at: Option<Timestamp>,
     /// Whether this request made the attempt, rather than finding it made.
     pub attempted_now: bool,
-    /// The conversation it went into.
-    pub conversation: ConversationId,
+    /// The conversation it went into, whatever the outcome; `null` only for
+    /// a new mail held by a restore, which Akoe issued no id for
+    /// (§FS-interfaces.4.1, §FS-record.2.3).
+    pub conversation: Option<ConversationId>,
     /// For `rejected` the network's reason, for `unknown` the note.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,

@@ -52,6 +52,24 @@ not start from the server's next UID or depend on `\Seen`.
 
 Source: V-A04, V-A05, V-C05; ephor's FS-001-forge-interface.6, rule 1.
 
+#### 1.2.1 What a source that cannot vouch says
+
+After the account's name ([§FS-interfaces.1.1.1](FS-interfaces.md#111-how-akoe-forge-is-named-and-how-it-fails)), a source that cannot vouch
+says why:
+
+- `cannot vouch: no network evidence for <n>s`, a lease past its maximum age
+  ([§FS-record.3.7](FS-record.md#37-a-lease-has-a-maximum-age));
+- `cannot vouch: the session has not caught up`, a keeper that holds no lease
+  yet;
+- `cannot vouch: the session ended`;
+- `messages <interval> cannot be recovered`, a gap ([§FS-record.3.4](FS-record.md#34-gaps));
+- `<what> did not finish`, such as `read of Sent did not finish`;
+- `record quota <bytes> bytes reached` ([§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source));
+- `cannot vouch: a native thread's parent room cannot be established, and this scope does not read every room with all`
+  ([§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it)).
+
+Source: reading 2026-12-05; [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation), [§FS-record.3.2](FS-record.md#32-the-vouching-lease), [§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it).
+
 ## 2. The per-account record
 
 ### 2.1 One store per account
@@ -255,6 +273,14 @@ kept failing with `wa-me: cannot vouch` after the acknowledgement.
 
 Source: V-A05, matters V-A17, matters V-C10, matters ruling V-D03; settled 2026-10-13, amended 2026-12-05 because an acknowledgement records the interval for good and vouches for nothing now, so the source answers again only once the keeper observes the account.
 
+#### 3.4.1 How an interval is written
+
+An interval is written `between <from> and <to>`, each time to the minute,
+`2026-03-01T08:00Z`, when its seconds are zero, and otherwise in full RFC 3339,
+`2026-03-01T08:00:07Z`.
+
+Source: reading 2026-12-05; [§FS-record.3.4](FS-record.md#34-gaps).
+
 ### 3.5 A kill loses no received message
 
 A message the network handed to Akoe is not lost if Akoe is killed before
@@ -300,6 +326,13 @@ refresh at 10:01:30 still answers, and one at 10:02:01 fails with `wa-me: cannot
 vouch: no network evidence for 121s`.
 
 Source: V-A05; settled 2026-10-13.
+
+#### 3.7.1 Where a maximum lease age is set
+
+The maximum lease age is `max_lease_age_seconds`, set on a keeper's account,
+WhatsApp or Signal. Any other account holds no lease, and refuses it.
+
+Source: reading 2026-12-05; [§FS-record.3.7](FS-record.md#37-a-lease-has-a-maximum-age).
 
 ## 4. Retirement and quotas
 
@@ -421,6 +454,23 @@ already recorded stays, and `akoe:attention` under `me` lists `wa-me`'s quota.
 
 Source: V-A07, matters ruling V-D03; settled 2026-12-05; reading where matters is silent: a full quota refuses new operations and never an admitted operation's outcome.
 
+#### 4.3.1 How a quota is written and when it is full
+
+- `quota` is written in bytes, or as a whole number with `B`, `KiB`, `MiB`,
+  `GiB` or `TiB`, such as `"2 GiB"`. `quota_warning` is written the same way,
+  or as a percentage of the quota from 1% to 99%; it must be below the quota,
+  and is declared only beside one.
+- The quota is full once the record reaches it, and the warning level is passed
+  once the record is past it.
+- What would take the record past the quota is not recorded, and the source
+  fails; what leaves it at the quota exactly is, and the quota is then full.
+
+**Example.** `wa-me` declares `quota = "2 GiB"` and `quota_warning = "90%"`.
+`akoe:attention` lists its quota once the record passes 90% of 2 GiB, and the
+source fails once the record holds 2147483648 bytes.
+
+Source: reading 2026-12-05; [§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source).
+
 ## 5. Receiving has no side effects
 
 Reading through Akoe leaves no trace a contact, or the owner's other clients,
@@ -505,6 +555,14 @@ within 7 days`. A message edited three weeks after it was sent keeps its old
 words in the answer, as the owner was told.
 
 Source: V-A16; settled 2026-10-13.
+
+#### 6.3.1 Where an edit window is set
+
+The edit window is `edit_window_days`, a whole number of days, set on a Slack
+or Discord account. Any other account refuses it: mail is never edited, and
+WhatsApp, Signal and Matrix report edits as they arrive.
+
+Source: reading 2026-12-05; [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated).
 
 ### 6.4 A late edit or deletion stays in its unit and brings it back
 
@@ -614,6 +672,16 @@ the exclusion.
 
 Source: matters V-A01, matters V-A02, matters V-A03, matters V-A07, matters V-A13, matters V-A17; ephor's FS-001-forge-interface.1; settled 2026-12-05; reading where matters is silent: an excluded mail sender selects no thread, and a thread selected otherwise stays whole.
 
+#### 7.1.1 Where attention is chosen
+
+A chat account chooses its rooms' attention once, in its `[attention]` table,
+each room spelled as `akoe config show` lists it and set to `all`, `addressed`
+or `none`, and the choice applies to every scope of the account. A room must be
+one of the account's network. A mail account refuses `[attention]`: it chooses
+no attention per room.
+
+Source: reading 2026-12-05; [§FS-record.7](FS-record.md#7-declared-scope), [§FS-record.7.1](FS-record.md#71-attention-per-room-and-exclusion-by-name).
+
 ### 7.2 The mail scope offered at activation
 
 A mail account's activation offers two choices, the filtered one first, and
@@ -662,3 +730,26 @@ and `akoe config show` reports the scope as "all delivered mail, from the
 beginning".
 
 Source: V-A16, matters V-A04 (claude-r2-15 and codex-r2-03: a list address the owner wrote to brings that list back in; codex-r2-03 and codex-r3-09: every selected unretired thread is reported thereafter, the durable-selection rule), matters V-A17; settled 2026-10-13, amended 2026-12-05 because "To or Cc without a List-Id" kept most bulk mail and dropped list mail from people the owner writes to; reading where matters is silent: a list is recognised by its `List-Post` address, and a change the person makes to the declared scope judges selection again.
+
+### 7.3 How a scope is written, and how activation writes it
+
+- A mail scope declares `folders`, required and not empty; `sent` and
+  `archive`, neither among `folders` and each a folder of its own; `selection`,
+  `filtered` or `all-delivered`, which has no default, since nothing is chosen
+  for the person; `start_date`, which `filtered` requires; and
+  `excluded_senders`.
+- A chat scope declares `selection`, `direct`, `rooms`, `both` or `named`, with
+  `direct` and `rooms` lists for `named`, and `excluded` for the direct chats
+  it leaves out.
+- An account file with no `[[scope]]` is declared but not activated: it reads
+  nothing, and `akoe config sources` prints no block for it. `akoe pair` writes
+  the scope the person confirmed into the account's file, keeping an existing
+  scope's provider, since a provider name is permanent ([§FS-interfaces.1.2](FS-interfaces.md#12-each-source-has-its-own-block)). It
+  rewrites the whole file in a fixed layout, so comments in it are lost.
+- The all-delivered choice says it leaves out nothing delivered to the folders
+  it reads.
+- A stream's message is dated for the start date by the UTC day of its sent
+  time. One dated before it, delivered late, joins no unit, and an owner's
+  answer never brings it in.
+
+Source: reading 2026-12-05; [§FS-record.7](FS-record.md#7-declared-scope), [§FS-record.7.2](FS-record.md#72-the-mail-scope-offered-at-activation), [§FS-interfaces.1.2](FS-interfaces.md#12-each-source-has-its-own-block), [§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes).

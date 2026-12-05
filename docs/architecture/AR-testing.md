@@ -148,6 +148,50 @@ conformance test fails if that connection's log holds any `SELECT`, `STORE` or a
 fetch without `PEEK`. A settle logs `SELECT INBOX` and `UID MOVE … Archive` on a
 connection of its own, and the test fails if that log holds a `STORE`.
 
+### 3.1 How the kit reads its checks
+
+- **One submission** is counted whenever any byte of the message's content
+  reaches the peer: for SMTP, a `DATA` whose content began. A fault before that
+  point leaves 0, and every later fault, and acceptance, exactly 1, counted
+  again after a quiet period and after each follow-up.
+- **Classification** knows seven points of failure: `unreachable`, `handshake`
+  and `destination` are `rejected` with nothing submitted; `content`, the
+  network refusing the message itself as with a 550 to its data, is `rejected`
+  though submitted; `transfer`, `reset` and `silence` are `unknown`. A peer may
+  say a point does not exist in its exchange, but scripts acceptance and at
+  least one `rejected` and one `unknown` point.
+- **Commit before acknowledgement** is the only keeper path the kit accepts, as
+  this section asks; an adapter that relies on redelivery, which [§AR-networks.2](AR-networks.md#2-the-adapter-traits)
+  allows with the kill-and-replay proof, fails it. A refused commit ends the
+  session, and the message stays unacknowledged.
+- **A reader** skips the commit and lease checks, since it acknowledges nothing
+  and holds no lease; a reader that offers a keeper fails.
+- **A mention of another member.** `akoe-net` may not depend on `akoe-units`,
+  so the kit asserts what the cutter reads: the mention decodes as the member's
+  id and does not address the owner. A network with no native mentions, mail,
+  skips it.
+- **Edits.** The first time is kept when no later report of the edited message
+  has another sent time, and no marker when the revision's words are the peer's
+  new words exactly. A placed time sits exactly on the network's step, and for
+  a sub-second precision has a sub-second part that is not zero. A tombstone's
+  text, and any later report of the message, hold none of the words the earlier
+  reception saw.
+- **Rooms.** A mail room is each account's own label room, read from the
+  ledger, so for mail the two-account comparison is skipped; every other
+  network needs a second account. The fake reports a mail thread as direct.
+  That a thread with no parent is reported only from a scope that reads every
+  room with `all` is shown at the daemon.
+- **Settle.** The kit cannot see connections, so a settle's own `SELECT` and
+  move are not among the peer's visible acts, and a flag it set would be. The
+  id and the generation belong to the store; at the adapter the kit finds the
+  thread whole in one conversation, with the later reply. A network that cannot
+  settle passes as the actor's refusal, and an account without an archive
+  refuses, or states it cannot settle.
+- **Connections.** A session's receiving connection is the one it committed its
+  `Frontier` on ([§AR-networks.3.1](AR-networks.md#31-which-connection-is-the-receiving-one)).
+
+Source: reading 2026-12-05; [§AR-testing.3](AR-testing.md#3-adapter-conformance), [§AR-networks.2](AR-networks.md#2-the-adapter-traits), [§AR-networks.3](AR-networks.md#3-the-lease), [§AR-crates.1](AR-crates.md#1-the-crates).
+
 ## 4. End-to-end tests prove the functional spec
 
 An end-to-end test starts the built `akoed` with a temporary home and socket
@@ -210,6 +254,24 @@ submissions.
 `messages` fails. `akoe ack-gap` while the fake session produces no network
 evidence leaves `messages` failing as unable to vouch. Once the fake session
 renews its lease, `messages` answers, and `akoe config show` lists the interval.
+
+### 4.1 How a test's `akoed` is set up
+
+- `AKOE_HOME` names the home in place of `/var/lib/akoe`, and `AKOE_SOCKET_DIR`
+  the socket directory in place of `/run/akoe`, for `akoed` and the clients
+  alike. Neither falls back to `$HOME`, which would be the owner's
+  ([§FS-privacy.2.1](../functional-spec/FS-privacy.md#21-configuration-secrets-and-record)).
+- A fake account is scripted through a directory of its own: `commands.jsonl`,
+  which the fake applies before every call, and `records.jsonl`, which it
+  appends to. `akoed` decides where the directory lives. With the real clock
+  the fake reads its monotonic time from a function `akoed` supplies, so its
+  evidence shares the actor's clock.
+- The fake's own choices: a hang whose release is dropped answers `unknown`, as
+  an adapter's timeout would; silence answers `unknown` at once; and steps a
+  session left unplayed wait for the next session, until a new scene is
+  scripted.
+
+Source: reading 2026-12-05; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-overview.2](AR-overview.md#2-users-groups-and-sockets), [§FS-privacy.2.1](../functional-spec/FS-privacy.md#21-configuration-secrets-and-record).
 
 ## 5. Kill points
 
@@ -297,6 +359,15 @@ it carries the forge change the new contract calls for: the move to 00f25c3b26
 carried the typed `refused`, and the move to 2a23f22a3a carries what the
 2026-12-05 verdict read there.
 
+### 6.1 What the ephor request builders send
+
+The builders send a block's `timeout_seconds` when it is positive, and
+otherwise 30, ephor's default `provider_timeout_seconds` at 2a23f22a3a; the
+capabilities probe sends 15. They always send `"tickets": []`, as ephor
+serializes it, and `user` only where a test asks for it.
+
+Source: reading 2026-12-05; [§AR-testing.6](AR-testing.md#6-the-ephor-contract); ephor's FS-001-forge-interface at 2a23f22a3a.
+
 ## 7. Measurements
 
 Some promises are numbers nobody has measured yet. Each is measured by the
@@ -329,6 +400,14 @@ integration and end-to-end tests, the ephor schema suite, `grund check` and
 `fissile check`, on Linux. The network layer and the ephor loop run nightly and
 before a release; the keeper proof and the addressed-room proof run by hand.
 Akoe runs on Linux only: it depends on Unix users, peer credentials and systemd.
+
+### 9.1 The gates are pinned
+
+CI installs pinned releases of `grund` and of `fissile`, `fissile` at 0.11.3
+with its built-in defaults, so a release of either never moves a gate under a
+pull request.
+
+Source: reading 2026-12-05; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-crates.3](AR-crates.md#3-the-toolchain).
 
 ## 10. The addressed-room proof
 

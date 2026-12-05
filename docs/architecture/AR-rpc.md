@@ -23,6 +23,23 @@ with `"progress": …`.
 `{"v":1,"method":"operation","account":"mail-me","number":41}` to `read.sock`
 and reads `{"ok":{"number":41,"state":"accepted",…}}`.
 
+### 1.1 `pair` reads the person's answers on its own connection
+
+`pair` is the one method whose client writes more than its request. Each
+progress object is `{"progress": {"kind": …}}`, of kind `qr`, `code`, `prompt`,
+which carries `secret` for a password the client does not echo, `choice` or
+`confirm`. Each of the last three waits for one line from the client on the
+same connection, `{"answer": …}`, before `akoed` writes its next: the text
+typed at a prompt, the ids of the options chosen, or yes or no to the
+confirmation. A no ends the pairing and writes nothing ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)).
+
+**Example.** Pairing `mail-small`, `akoed` writes a `prompt` with
+`"secret": true`. The client reads the app password with echo off and writes
+`{"answer": {"kind": "text", "text": "…"}}`, and only then does `akoed` connect
+to the server ([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act)).
+
+Source: reading 2026-12-05; [§AR-rpc.2](AR-rpc.md#2-methods)'s `pair` row, which needs the person's choices and confirmation while [§AR-rpc.1](AR-rpc.md#1-framing) frames one request per connection; [§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act).
+
 ## 2. Methods
 
 Each method is answered on one socket only, and what it answers is decided in
@@ -183,6 +200,41 @@ which `akoe-forge` never parses ([§AR-forge.1](AR-forge.md#1-invocation)).
 resolve mail-me 10 sent|not-sent`, asking for the person. The merge is not an
 item. Once operation 10 has a finding the list is empty, and the row goes.
 
+### 2.5 What the wire carries where the table is silent
+
+- **Names.** A method is named on the wire as the table names it, so
+  `akoe config show` sends `config-show` and `akoe config sources` sends
+  `config-sources`.
+- **`messages`** answers `{"precision": …, "units": […]}`: beside the units,
+  the finest step its network's times carry, so `akoe-forge` keeps `when`
+  unique per author ([§AR-forge.2](AR-forge.md#2-messages)) without asking again.
+- **`operation`** answers the operation's `state`, as [§AR-rpc.1](AR-rpc.md#1-framing)'s example
+  shows, and its `outcome`, as [§FS-interfaces.4.3](../functional-spec/FS-interfaces.md#43-akoe-operation) shows; the outcome is null
+  while the operation is `admitted` or `attempting`.
+- **`wait`** answers the cursor as a string no client reads into: `akoed` alone
+  spells and compares it. Beside `cursor` and `conversations` it answers
+  `inbound`, whether a message from someone other than the owner was first
+  observed after the cursor, and `incomparable`, whether the cursor was one
+  Akoe can no longer compare. `akoe` exits 0 when either holds, and 75
+  otherwise ([§FS-interfaces.4.4](../functional-spec/FS-interfaces.md#44-akoe-wait)).
+- **`send`** answers `ok` whatever the outcome, `rejected` included, because
+  its answer names the conversation whatever the outcome ([§FS-interfaces.4.1](../functional-spec/FS-interfaces.md#41-akoe-send));
+  the error `rejected` serves `reply` alone ([§AR-forge.3](AR-forge.md#3-reply)). Under a restore's
+  hold a new mail is answered with `"operation": null` and
+  `"conversation": null`: nothing was admitted, so no id was issued
+  ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act)).
+- **`retire` and `purge`** take `{"account": …, "unit": …}` or `{"row": …}`,
+  the row key as ephor shows it ([§AR-rpc.2.2](AR-rpc.md#22-a-row-key-is-resolved-in-akoed)).
+- **`ack-gap`** takes the receipt's period as a whole number of days, or none.
+- **`config-sources`** carries `sources`, `fallback_sources` and `providers` in
+  ephor's own shapes, as JSON rather than as Akoe's types, because [§AR-forge.5](AR-forge.md#5-source-blocks)
+  gives them by example.
+- **`attention`** items also carry `item`, naming what each is: `operation`,
+  `gap`, `pairing`, `quota`, `restored` or `receipt`, beside the fields
+  [§AR-forge.7](AR-forge.md#7-the-akoeattention-answer) shows, since `kind` already names an operation's kind.
+
+Source: reading 2026-12-05; [§AR-rpc.2](AR-rpc.md#2-methods)'s table and [§AR-rpc.4](AR-rpc.md#4-versions), under which a field is only ever added; [§FS-interfaces.4](../functional-spec/FS-interfaces.md#4-the-command-line-for-programs).
+
 ## 3. Error codes
 
 | Code | Meaning | `akoe` exits |
@@ -221,6 +273,19 @@ lead-12-outreach-1 is operation 41 with a different body`. A reply through
 `akoe-forge` on `slack-ag-rooms`, whose account `slack-ag` cannot send, is
 answered `refused` too, and `akoe-forge` prints `{"status": "refused", "note":
 "slack-ag: this account cannot send; nothing sent"}` with exit 0.
+
+### 3.1 What answers the cases the table leaves out
+
+- A request `akoed` cannot read, or one of a version it does not speak, is
+  answered `internal`: the clients and `akoed` ship from one release
+  ([§AR-rpc.4](AR-rpc.md#4-versions)), so it is a defect on one side of the socket. For an unknown
+  version the error also carries `versions`, the versions `akoed` speaks.
+- `resolve` refuses a finding that differs from the one an operation already
+  has, and a finding on an operation that is not `unknown`; both are `refused`.
+  A number the ledger lacks is `not-found` of `operation`. The same finding
+  again is done ([§AR-ledger.6.1](AR-ledger.md#61-a-finding-asked-for-again)).
+
+Source: reading 2026-12-05; [§AR-rpc.3](AR-rpc.md#3-error-codes), [§AR-rpc.4](AR-rpc.md#4-versions), [§AR-ledger.6](AR-ledger.md#6-resolving-an-unknown).
 
 ## 4. Versions
 

@@ -23,6 +23,33 @@ side. `"command": "akoe forge"` fails as a missing executable.
 
 Source: V-A10, V-C13; matters V-A13, matters V-C12; ephor's DF-004-settle-at-the-source (2026-10-08); amended 2026-12-05 because ephor's forge contract has since gained settle, so the reader's `s` can put a mail thread away at its server.
 
+#### 1.1.1 How `akoe-forge` is named and how it fails
+
+- Every block's `command` is the `forge` path `akoe.toml` names, an absolute
+  path, `/usr/bin/akoe-forge` unless it names another. It is never worked out
+  from where the executable is installed, so the blocks depend on the
+  configuration alone ([§FS-interfaces.2.3](FS-interfaces.md#23-a-budget-of-about-ten-sources)).
+- `akoe-forge` exits 64 for a subcommand it does not take, and for any number
+  of arguments but one.
+- A request it cannot read exits 1 with `<account>: failed: <why>`, or
+  `akoe-forge: failed: <why>` when it names no account `akoe-forge` can read.
+- `akoed` unreachable, a socket whose permissions refuse the caller, or a
+  connection that breaks, exits 69. A socket that refuses by its permissions
+  says `<account>: cannot connect to akoed at <path>: permission denied`, never
+  `connection refused`, so ephor does not take a missing group membership for
+  Akoe being down. A request on the wrong socket, a defect in `akoed`, or an
+  answer `akoe-forge` cannot read exits 70, and every other failure exits 1.
+- Every failure line carries a word ephor looks for in it: `failed`, `refused`,
+  `cannot` or `unable to`. A diagnosis that holds none is given one in front,
+  `cannot vouch: ` when the source cannot vouch, `refused: ` for a refusal, and
+  `failed: ` otherwise. So the read of [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation) reaches ephor as
+  `mail-me: cannot vouch: read of Sent did not finish`, and the quota of
+  [§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source) as
+  `wa-me: cannot vouch: record quota 2147483648 bytes reached`. `akoe` and
+  `akoe status` give the diagnosis without it.
+
+Source: reading 2026-12-05; [§FS-interfaces.1.1](FS-interfaces.md#11-akoe-forge-takes-ephors-subcommands), [§FS-interfaces.2.3](FS-interfaces.md#23-a-budget-of-about-ten-sources), [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation), [§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source); ephor's FS-001-forge-interface at 2a23f22a3a.
+
 ### 1.2 Each source has its own block
 
 ephor hands each source's configuration block to `akoe-forge` verbatim, as the
@@ -56,6 +83,21 @@ stay under `wa-me-rooms:<id>`, and `chat-me` would be private only once listed
 again.
 
 Source: V-A10, V-C13, matters V-A16 (claude-r1-33 and codex-r1-18: explicit `account` and `scope` keys), matters V-A17; settled 2026-10-13 and 2026-12-05; reading where matters is silent: an unsplit account's one scope is named `all` unless configured otherwise.
+
+#### 1.2.1 Names, and a block without a scope
+
+- An account, provider, scope or project name is a letter or digit followed by
+  letters, digits, `.`, `_` and `-`, at most 64 bytes. A caller key, and a
+  native, stream or person id, is any text that is not empty and holds no
+  whitespace or control character.
+- Every `[[scope]]` names its `provider` itself; it is never derived from the
+  account's name, and no two scopes of any accounts share one. A scope's `name`
+  is `all` unless given.
+- `akoe-forge` refuses a `messages` or `settle` request whose block names no
+  `scope` as a request it cannot read, and never takes `all` in its place.
+  `reply` reads only `account`, since the descriptor names the conversation.
+
+Source: reading 2026-12-05; [§FS-interfaces.1.2](FS-interfaces.md#12-each-source-has-its-own-block), [§FS-names.1.1](FS-names.md#11-network-native-where-that-is-enough).
 
 ### 1.3 Capabilities do not depend on configuration
 
@@ -143,6 +185,22 @@ conversation.
 
 Source: V-A09, matters V-A15, matters V-A16, matters V-C06; settled 2026-12-05; reading where matters is silent: a scope split by ownership may name direct chats, and any scope that holds a direct conversation is proposed private, as codex-r1-16 leaves ownership and direct-message scope to the site.
 
+#### 2.2.1 How ownership and a split are declared
+
+- `ownership` is `own` or `organization`, and `own` when the account's file
+  does not say: the cautious choice, under which every source of the account is
+  proposed private and claimed by `me`.
+- An organization account's direct scope has no key of its own. It is the scope
+  that catches every direct conversation no other scope names: a chat scope
+  selecting `direct` or `both`, or a mail scope with `labels = "none"` or no
+  labels. So an unsplit organization account selecting `both` is wholly private
+  and falls under `me`.
+- A scope's `project` names the project that owns it. It is refused on any
+  scope of an own account and on an organization account's direct scope, which
+  both fall under `me` ([§FS-privacy.5.4](FS-privacy.md#54-personal-sources-reach-site-wide-placement-last)).
+
+Source: reading 2026-12-05; [§FS-interfaces.2.2](FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation), [§FS-privacy.5.1](FS-privacy.md#51-ownership-follows-the-source), [§FS-privacy.5.4](FS-privacy.md#54-personal-sources-reach-site-wide-placement-last).
+
 ### 2.3 A budget of about ten sources
 
 One owner has roughly six to ten sources; ten is a budget for configuration,
@@ -186,6 +244,20 @@ attention", "format": "answer"}]}` as `me`'s providers. The owner pastes what
 they agree with.
 
 Source: V-A10; matters V-A14, matters V-A16, matters V-A17, matters V-C06, matters ruling V-D03; settled 2026-10-13, amended 2026-12-05 because the person needs the private list, the fallback claims, `me`'s status provider and the rooms seen proposed beside the blocks, so the printer prints one object.
+
+#### 2.3.1 Claims, timeouts and rooms where the printer is silent
+
+- `fallback_sources` always carries `me`, and also a key for each project that
+  owns a scope, holding that scope's source, such as
+  `{"crop-warden": ["wa-org-crop"]}` ([§FS-interfaces.2.2](FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation)). The rooms scope of
+  an organization's account that names no project is claimed by no one.
+- `timeout_seconds` is 60 for mail, Slack, Discord and Matrix, which read the
+  network during each request, and 30, ephor's default, for WhatsApp and
+  Signal, whose keepers answer from the record. An account may set its own with
+  `timeout_seconds`, which the measurements may yet move.
+- `rooms_seen` lists each room's accounts once each, sorted by name.
+
+Source: reading 2026-12-05; [§FS-interfaces.2.2](FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation), [§FS-interfaces.2.3](FS-interfaces.md#23-a-budget-of-about-ten-sources), [§FS-loop.1.3](FS-loop.md#13-giving-ephor-the-sources).
 
 ## 3. The forge answers
 
@@ -347,6 +419,20 @@ the reply, and the row comes back.
 
 Source: matters V-A13, matters V-A17, matters V-C04, matters V-C12; ephor's DF-004-settle-at-the-source and FS-001-forge-interface.1 (settle, 2026-10-08); settled 2026-12-05.
 
+#### 3.3.1 What a refused settle says
+
+After `<account>: refused: settle: `, a refused settle says why:
+
+- `a chat is never archived`, for a stream;
+- `a <network> thread has no archive of the owner's own`, on Slack, Discord or
+  Matrix;
+- `no archive folder in this account's scope`;
+- `this IMAP server does not offer MOVE`;
+- `settle on Gmail waits for a Gmail test account to prove the move`;
+- `the server refused the move: <the server's reason>`, where nothing moved.
+
+Source: reading 2026-12-05; [§FS-interfaces.3.3](FS-interfaces.md#33-settle).
+
 ### 3.4 Titles, links, reactions and attachments
 
 The rest of a unit's shape says what the network says, and invents nothing.
@@ -466,6 +552,26 @@ lead-12-outreach-1 --to orders@supplier.example.org --subject "Seed potatoes"
 
 Source: V-A17, V-A20, matters V-A01, matters V-A15; settled 2026-10-13 and 2026-12-05; reading where matters is silent: a new mail's conversation is issued when its operation is admitted.
 
+#### 4.1.1 Recipients, the body, and answers the example leaves out
+
+- The recipients are part of the payload in the order given: `--to a --to b`
+  and `--to b --to a` are different payloads, so the same key with the order
+  changed is refused.
+- The body file must be UTF-8. One that is not, or cannot be read, exits 64,
+  and nothing is admitted.
+- With `--reply-to`, the recipients and subject are the conversation's
+  ([§FS-sending.11.1](FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message)), so `--to`, `--cc` and `--subject` are refused beside it.
+  A chat `--reply-to` send names the stream's id as its `conversation`, which
+  `akoe thread` prints whole, whichever unit the message joins.
+- Under a restore's hold a new mail is answered `unknown` with
+  `"operation": null` and `"conversation": null`, since nothing was admitted
+  and no id issued ([§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act)), and exits 6.
+- An operation a person found `sent` is answered `accepted`, with
+  `"accepted_at": null`, since the network never acknowledged it, and a `note`
+  saying a person found it sent. It exits 0.
+
+Source: reading 2026-12-05; [§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send), [§FS-sending.7](FS-sending.md#7-new-outbound-mail-takes-a-caller-key), [§FS-sending.10.1](FS-sending.md#101-a-reconciled-receipt-says-the-send-was-accepted-earlier), [§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act).
+
 ### 4.2 `akoe thread`
 
 `akoe thread --account <account> <conversation>` prints a conversation as JSON.
@@ -520,6 +626,15 @@ mail-sourcing --key lead-12-outreach-1`, reads `"outcome": "unknown"` with exit
 
 Source: V-A18, matters V-A15; settled 2026-10-13 and 2026-12-05; reading where matters is silent: the exit follows the recorded outcome and finding, and a restore's hold answers what the copy lacks.
 
+#### 4.3.1 An operation still in flight
+
+An operation still admitted or being attempted has no outcome yet.
+`akoe operation` prints it with `"outcome": null` and exits 6, as for an
+`unknown`, so a program takes it neither for success nor for a definite
+failure.
+
+Source: reading 2026-12-05; [§FS-interfaces.4](FS-interfaces.md#4-the-command-line-for-programs), [§FS-interfaces.4.3](FS-interfaces.md#43-akoe-operation).
+
 ### 4.4 `akoe wait`
 
 `akoe wait --account <account> --after <cursor>` observes the account once, as
@@ -540,6 +655,42 @@ anything. The next day it exits 0 with `{"cursor": "c:1847", "conversations":
 ["k9"]}`.
 
 Source: V-A18, matters V-A01; settled 2026-10-13 and 2026-12-05; reading where matters is silent: the cursor counts observations, so a restore, not a UIDVALIDITY change, is what makes it incomparable.
+
+#### 4.4.1 What `akoe wait` prints, and its first cursor
+
+- `akoe wait` prints `{"cursor", "conversations", "inbound", "incomparable"}`:
+  `inbound` says whether someone other than the owner wrote after the cursor,
+  and `incomparable` whether the cursor was one Akoe can no longer compare. It
+  exits 0 when either holds, and 75 otherwise.
+- `--after` is required. A caller with no cursor yet passes an empty one,
+  `--after ""`, which Akoe cannot compare, so it is answered 0 with a cursor to
+  keep.
+
+**Example.** crop-warden's first poll, `--after ""`, exits 0 with
+`"cursor": "c:1841"` and `"incomparable": true`; it keeps `c:1841` for the
+next.
+
+Source: reading 2026-12-05; [§FS-interfaces.4.4](FS-interfaces.md#44-akoe-wait).
+
+### 4.5 What `akoe` prints when it fails
+
+- The four program commands print their answer as one JSON line on stdout. A
+  failure is one line on stderr.
+- A refusal is `<account>: refused: <diagnosis>`, a network's rejection
+  `<account>: rejected: <message>`, and a source that cannot vouch, something
+  not found, or a defect in `akoed`, `<account>: <message>`. A command that
+  names no account writes `akoe` in its place.
+- `akoed` unreachable is `akoe: <socket>: <the system's reason>`, such as
+  `akoe: /run/akoe/read.sock: connection refused`, and a socket whose
+  permissions refuse the caller is
+  `akoe: <socket>: permission denied; run it as sudo -u akoe akoe <the same arguments>`;
+  both exit 69. A request on the wrong socket is `akoe: <message>`, and exits
+  77.
+- A usage error exits 64: an option `akoe` does not take, a body file that
+  cannot be read or is not UTF-8, or a `--reply-to` that is not JSON. `--help`
+  and `--version` exit 0.
+
+Source: reading 2026-12-05; [§FS-interfaces.4](FS-interfaces.md#4-the-command-line-for-programs), [§FS-privacy.2.2](FS-privacy.md#22-akoes-own-unix-user).
 
 ## 5. Labels are the sender's act
 
@@ -620,6 +771,16 @@ Archive, and Sent, and lists the `wa-me` gap acknowledged from
 2026-12-01T08:00Z.
 
 Source: V-A07, V-A16, V-A21, matters V-A03, matters V-A05, matters V-A14, matters V-A16, matters V-C05, matters V-C10, matters ruling V-D03; the owner's choice of 2026-10-13; settled 2026-10-13, amended 2026-12-05 because `akoe ack-gap` now records the interval for good, and the source answers again only once it observes the account now.
+
+### 7.1 What a person's command prints
+
+- A person's commands, `akoe status`, `akoe config show` and
+  `akoe config sources` print `akoed`'s answer as indented JSON, `{}` for a
+  command that is done, so a person can read it or paste it.
+- `akoe backup <dir>` and `akoe restore <dir>` make `<dir>` absolute before
+  sending it, since `akoed` does not run in the person's working directory.
+
+Source: reading 2026-12-05; [§FS-interfaces.7](FS-interfaces.md#7-commands-for-a-person), [§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act).
 
 ## 8. Akoe's own troubles reach the feed as one status row
 
@@ -709,3 +870,20 @@ asks for the owner, and the `me` row's `fallback_sources` would not have placed
 it.
 
 Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A17, matters ruling V-D03; ephor's FS-006-project-interface.4 and FS-008-attribution.3 (2026-12-05); settled 2026-12-05; reading where matters is silent: a restore's hold is an active incident that blocks every send, so the row lists it, as V-C13 requires something to ask while a send is held.
+
+### 8.1 The title's words, and a run at a terminal
+
+- The title is `Akoe: 1 needs you: <the first asking item>`, or
+  `Akoe: <n> need you: …` for more than one; with only receipts listed it is
+  `Akoe: nothing needs you: <the first item>`.
+- After its account, an item reads
+  `operation <n> may have reached the network`,
+  `messages <interval> cannot be recovered`, `pairing: <trouble>`,
+  `record quota <bytes> bytes reached` or `restored from a copy of <date>`, and
+  a receipt reads `messages <interval> acknowledged as lost`.
+- Each item also carries `item`, naming which of these it is.
+- With no `$EPHOR_ANSWER`, as when a person runs it at a terminal,
+  `akoe attention` prints the envelope on stdout. A file it cannot write exits
+  70 with `akoe: cannot write the answer to <path>: <why>`.
+
+Source: reading 2026-12-05; [§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), [§FS-record.3.4](FS-record.md#34-gaps).
