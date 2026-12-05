@@ -43,34 +43,27 @@ fn the_mail_block_ephor_pastes() {
 
 #[test]
 fn seven_blocks_from_mail_me_to_discord_ag_rooms() {
-    // §AR-forge.5's and §FS-interfaces.2.3's example: the specs' seven sources.
-    let c = ten();
+    // §AR-forge.5's and §FS-interfaces.2.3's example: the specs' seven sources, the
+    // ten-source fixture without the organization's WhatsApp.
+    let main = fixture::MAIN.replace(", \"wa-org\"]", "]");
+    let c = load(&main, &fixture::ACCOUNTS[..5]);
     let p = c.proposal();
     let blocks: Vec<&str> = p.sources.iter().map(|b| b.provider.as_str()).collect();
-    assert_eq!(&blocks[..7], &fixture::PROVIDERS[..7]);
+    assert_eq!(blocks, &fixture::PROVIDERS[..7]);
     assert!(p.sources.iter().all(|b| b.command == "/usr/bin/akoe-forge"));
-    let private = names(&p.private_sources);
-    for s in [
+    let five = [
         "mail-me",
         "wa-me-direct",
         "wa-me-rooms",
         "signal-me",
         "slack-ag-direct",
-    ] {
-        assert!(private.contains(&s), "{s}");
-    }
-    assert!(!private.contains(&"slack-ag-rooms"));
-    assert!(!private.contains(&"discord-ag-rooms"));
-    let me = names(&p.fallback_sources["me"]);
+    ];
+    assert_eq!(p.private_json(), five);
+    assert_eq!(p.fallback_json(), json!({"me": five}));
     assert_eq!(
-        &me[..5],
-        [
-            "mail-me",
-            "wa-me-direct",
-            "wa-me-rooms",
-            "signal-me",
-            "slack-ag-direct"
-        ]
+        p.providers_json(),
+        json!({"me": [{"provider": "custom-status", "command": "akoe attention",
+                       "format": "answer"}]})
     );
     // The rooms seen, which `akoed` reads from the stores, sorted with who saw them.
     let slack: Room = "slack:T024BE7LD/C0123ABCD".parse().unwrap();
@@ -172,6 +165,39 @@ fn two_sources_of_one_account_name_it_with_their_scopes() {
     assert_eq!(r.sources[2].provider.as_str(), "chat-me");
     assert!(names(&r.private_sources).contains(&"chat-me"));
     assert!(!names(&r.private_sources).contains(&"wa-me-rooms"));
+}
+
+#[test]
+fn a_split_slack_account_shares_its_connection() {
+    // §FS-interfaces.2.2's first example: slack-ag-direct and slack-ag-rooms are one
+    // account, so they share its token and fail together when it fails; a recipe on
+    // slack-ag-direct answers direct conversations and not channels.
+    let c = ten();
+    let (direct, _) = c
+        .source_by_provider(&"slack-ag-direct".parse().unwrap())
+        .unwrap();
+    let (rooms, _) = c
+        .source_by_provider(&"slack-ag-rooms".parse().unwrap())
+        .unwrap();
+    assert_eq!(direct.name, rooms.name);
+    let dm = "D0123ABCD".parse().unwrap();
+    let channel: Room = "slack:T024BE7LD/C0123ABCD".parse().unwrap();
+    let held = direct.source_holding(akoe_config::VenueRef::Direct(&dm));
+    assert_eq!(held.unwrap().provider.as_str(), "slack-ag-direct");
+    let held = direct.source_holding(akoe_config::VenueRef::Room(&channel));
+    assert_eq!(held.unwrap().provider.as_str(), "slack-ag-rooms");
+    let p = c.proposal();
+    assert!(names(&p.private_sources).contains(&"slack-ag-direct"));
+    assert!(!names(&p.private_sources).contains(&"slack-ag-rooms"));
+    // A row key's provider resolves to its account and scope (§AR-rpc.2.2).
+    let (acct, src) = c
+        .source_by_provider(&"wa-me-direct".parse().unwrap())
+        .unwrap();
+    assert_eq!(
+        (acct.name.as_str(), src.scope.name.as_str()),
+        ("wa-me", "direct")
+    );
+    assert!(c.source_by_provider(&"chat-me".parse().unwrap()).is_none());
 }
 
 #[test]

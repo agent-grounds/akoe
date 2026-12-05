@@ -74,7 +74,7 @@ pub(crate) fn parse(
         }
         Some(p)
     });
-    let start_date = t.take("start_date").map(|i| (i.date(doc), i));
+    let start_date = t.take("start_date").map(|i| i.date(doc));
     let choices = match network {
         Network::Mail => mail::scope(doc, &mut t).map(NetworkScope::Mail),
         _ => chat::scope(doc, &mut t, network, attention).map(NetworkScope::Chat),
@@ -83,7 +83,7 @@ pub(crate) fn parse(
     t.finish(doc);
     let start_date = match start_date {
         None => None,
-        Some((d, _)) => Some(d?),
+        Some(d) => Some(d?),
     };
     let network = choices?;
     if let NetworkScope::Mail(m) = &network
