@@ -3,16 +3,22 @@
 //!
 //! It reads the workspace's manifests with `cargo metadata --no-deps`, follows
 //! each client's normal dependencies through the workspace, and refuses any
-//! crate of the daemon's side, or a direct dependency on a network or storage
-//! library, anywhere on that path.
+//! crate of the daemon's side, any adapter (every `akoe-net*` crate, the ones
+//! still to come included), the test kit, or a direct dependency on a network
+//! or storage library, anywhere on that path. The test kit and its stub daemon
+//! stay dev-dependencies, which a built client never links.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
 const CLIENTS: [&str; 2] = ["akoe-cli", "akoe-forge"];
 
-const FORBIDDEN: [&str; 16] = [
+/// Every adapter crate, and the adapter traits, start with this.
+const ADAPTERS: &str = "akoe-net";
+
+const FORBIDDEN: [&str; 17] = [
     "akoe-daemon",
+    "akoe-testkit",
     "akoe-store",
     "akoe-ledger",
     "akoe-units",
@@ -70,7 +76,7 @@ fn the_clients_reach_no_store_adapter_or_network_library() {
             };
             for dep in deps {
                 assert!(
-                    !FORBIDDEN.contains(&dep.as_str()),
+                    !FORBIDDEN.contains(&dep.as_str()) && !dep.starts_with(ADAPTERS),
                     "{client} reaches {dep} through {name}"
                 );
                 if seen.insert(dep.clone()) {
