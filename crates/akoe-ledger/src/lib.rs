@@ -4,8 +4,8 @@
 //! The ledger holds the rules and reaches the store and the adapter only
 //! through traits, so it is tested without a network or a disk
 //! (§AR-testing.2): the store as [`LedgerStore`], one transaction at a time,
-//! which `akoe-store` implements over the account's SQLite file, and the
-//! network as `akoe_net::Sender`.
+//! which `akoed` implements over `akoe-store`'s SQLite file, and the network as
+//! `akoe_net::Sender`.
 //!
 //! - [`admit`] runs admission in one transaction, its lookup before every
 //!   refusal (§AR-ledger.2); a refusal writes nothing.

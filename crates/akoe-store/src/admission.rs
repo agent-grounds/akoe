@@ -43,6 +43,9 @@ pub struct StaleFact {
     /// native id, so the actor can read them after the transaction
     /// (§AR-ledger.2).
     pub message: Option<NativeId>,
+    /// The native id of the message a message, an edit or a deletion names,
+    /// whether or not its words are kept.
+    pub native_id: Option<NativeId>,
 }
 
 enum Fact {
@@ -52,6 +55,10 @@ enum Fact {
     Accepted(Box<OperationRecord>),
     Join(usize),
 }
+
+/// A stale fact's cause, the message whose words the actor may read, and the
+/// native id of the message it names.
+type Named = (StaleCause, Option<NativeId>, Option<NativeId>);
 
 /// The columns a message, an edit or a deletion is named by.
 struct Changed {
@@ -184,11 +191,14 @@ impl Tx<'_> {
             return Ok(None);
         };
         let generation = Generation(u(fg));
-        let (cause, message) = match fact {
+        let (cause, message, native_id) = match fact {
             Fact::Message(id) => self.message_cause(id)?,
             Fact::Revision(id) => self.revision_cause(id)?,
-            Fact::Tombstone(id) => (self.tombstone_cause(id)?, None),
-            Fact::Accepted(op) => (accepted_cause(*op), None),
+            Fact::Tombstone(id) => {
+                let (cause, native) = self.tombstone_cause(id)?;
+                (cause, None, Some(native))
+            }
+            Fact::Accepted(op) => (accepted_cause(*op), None, None),
             Fact::Join(n) => {
                 let join = &lineage.joins[n];
                 let other = self.conversation_known(join.named)?.reported;
@@ -198,6 +208,7 @@ impl Tx<'_> {
                         found_at: join.found_at,
                     },
                     None,
+                    None,
                 )
             }
         };
@@ -205,53 +216,55 @@ impl Tx<'_> {
             cause,
             generation,
             message,
+            native_id,
         }))
     }
 
-    fn message_cause(&self, id: i64) -> Result<(StaleCause, Option<NativeId>)> {
+    fn message_cause(&self, id: i64) -> Result<Named> {
         let c = self.changed(
             "SELECT o.author, o.unit, o.sent_at, COALESCE(o.words, c.words), o.native_id
              FROM observed o LEFT JOIN chat_cache c ON c.observed = o.id WHERE o.id = ?1",
             id,
         )?;
-        let message = c.text.is_none().then_some(c.native);
+        let message = c.text.is_none().then(|| c.native.clone());
         let cause = StaleCause::Message {
             author: c.author,
             unit: self.stream_unit_key(c.unit)?,
             at: c.at,
             words: c.text,
         };
-        Ok((cause, message))
+        Ok((cause, message, Some(c.native)))
     }
 
-    fn revision_cause(&self, id: i64) -> Result<(StaleCause, Option<NativeId>)> {
+    fn revision_cause(&self, id: i64) -> Result<Named> {
         let c = self.changed(
             "SELECT o.author, o.unit, r.at, r.words, o.native_id
              FROM revision r JOIN observed o ON o.id = r.observed WHERE r.id = ?1",
             id,
         )?;
-        let message = c.text.is_none().then_some(c.native);
+        let message = c.text.is_none().then(|| c.native.clone());
         let cause = StaleCause::Revision {
             author: c.author,
             unit: self.stream_unit_key(c.unit)?,
             at: c.at,
             words: c.text,
         };
-        Ok((cause, message))
+        Ok((cause, message, Some(c.native)))
     }
 
-    fn tombstone_cause(&self, observed: i64) -> Result<StaleCause> {
+    fn tombstone_cause(&self, observed: i64) -> Result<(StaleCause, NativeId)> {
         let c = self.changed(
             "SELECT o.author, o.unit, t.at, t.deletion_text, o.native_id
              FROM tombstone t JOIN observed o ON o.id = t.observed WHERE t.observed = ?1",
             observed,
         )?;
-        Ok(StaleCause::Tombstone {
+        let cause = StaleCause::Tombstone {
             author: c.author,
             unit: self.stream_unit_key(c.unit)?,
             at: c.at,
             shown: c.text.unwrap_or_else(|| MESSAGE_DELETED.to_owned()),
-        })
+        };
+        Ok((cause, c.native))
     }
 
     fn changed(&self, sql: &str, id: i64) -> Result<Changed> {

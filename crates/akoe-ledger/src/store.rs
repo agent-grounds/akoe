@@ -1,9 +1,10 @@
 //! The store as the ledger sees it: one transaction at a time over the ledger
 //! tables and the facts that move a generation (§AR-ledger, §AR-store.3).
 //!
-//! `akoe-store` implements these traits over the account's SQLite file, where
-//! a transaction is a SQLite transaction; the ledger's tests implement them in
-//! memory (§AR-testing.2). The ledger writes no SQL and holds no connection. A
+//! `akoed` implements these traits over `akoe-store`'s SQLite file, where a
+//! transaction is a SQLite transaction, since the store depends on the model
+//! alone (§AR-crates.1); the ledger's tests implement them in memory
+//! (§AR-testing.2). The ledger writes no SQL and holds no connection. A
 //! transaction dropped without [`LedgerTx::commit`] writes nothing, which is
 //! how a refusal leaves no trace (§AR-ledger.2).
 

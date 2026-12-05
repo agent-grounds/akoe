@@ -38,24 +38,30 @@ pub(super) fn write<T: LedgerTx>(
     }
     op.state = next;
     op.outcome_at = Some(now);
+    let mut owed = Vec::new();
     match attempt {
         Attempt::Accepted { network_id } => {
             op.network_id = network_id.clone();
-            accepted(tx, account, &mut op, now)?;
+            owed = accepted(tx, account, &mut op, now)?;
         }
         Attempt::Rejected { why } | Attempt::Unknown { why } => op.diagnosis = Some(why.clone()),
     }
     tx.update_operation(&op)?;
+    // A follow-up is owed by an operation recorded `accepted`, so it follows the outcome.
+    for kind in &owed {
+        tx.insert_follow_up(op.number, kind)?;
+    }
     Ok(op)
 }
 
-/// What acceptance writes beside the outcome (§AR-ledger.3, §AR-ledger.5).
+/// What acceptance writes beside the outcome, and the follow-ups it owes
+/// (§AR-ledger.3, §AR-ledger.5).
 fn accepted<T: LedgerTx>(
     tx: &mut T,
     account: &Account,
     op: &mut OperationRecord,
     now: Timestamp,
-) -> Result<(), LedgerError> {
+) -> Result<Vec<FollowUpKind>, LedgerError> {
     let conversation = tx.conversation(op.conversation)?.ok_or_else(|| {
         LedgerError::Inconsistent(format!("operation {} names no conversation", op.number))
     })?;
@@ -80,24 +86,21 @@ fn accepted<T: LedgerTx>(
                 op.unit = unit;
             }
         }
-        return Ok(());
+        return Ok(Vec::new());
     }
+    let mut owed = Vec::new();
     if let Some(folder) = &account.filing.sent_folder {
-        let filing = FollowUpKind::SentFiling {
+        owed.push(FollowUpKind::SentFiling {
             folder: folder.clone(),
-        };
-        tx.insert_follow_up(op.number, &filing)?;
+        });
     }
     if let Some(label) = op.label().map(str::to_owned) {
         if account.filing.server_labels {
-            tx.insert_follow_up(
-                op.number,
-                &FollowUpKind::Label {
-                    label: label.clone(),
-                },
-            )?;
+            owed.push(FollowUpKind::Label {
+                label: label.clone(),
+            });
         }
         tx.note_label(conversation.key, &label)?;
     }
-    Ok(())
+    Ok(owed)
 }

@@ -5,6 +5,7 @@
 
 mod common;
 mod conformance;
+mod kit;
 mod reader;
 mod record;
 mod sender;

@@ -1,7 +1,8 @@
-//! Mail-specific conformance, while akoe-net's shared kit is a stub: the
-//! adapter's facts, TLS on every connection with no credential sent before
-//! the certificate verifies, and an observation that changes nothing
-//! (§AR-networks.2, §AR-networks.4, §FS-privacy.1, §AR-testing.3).
+//! Conformance: akoe-net's shared kit over the scripted peers, and what is
+//! mail's alone: the adapter's facts, TLS on every connection with no
+//! credential sent before the certificate verifies, and an observation that
+//! changes nothing (§AR-networks.2, §AR-networks.4, §FS-privacy.1,
+//! §AR-testing.3).
 
 use akoe_model::Network;
 use akoe_model::scope::MailSelection;
@@ -9,7 +10,31 @@ use akoe_net::{Adapter, Sender};
 use akoe_net_mail::{Security, Trust};
 use akoe_testkit::{ImapConfig, Mail, SmtpConfig, TestCa};
 
+use akoe_net::conformance::{self, Check, Verdict};
+
 use crate::common::{World, changes, observe_fresh, scope};
+use crate::kit::MailPeer;
+
+/// Every check of the shared kit holds for mail, or does not apply to a
+/// reader: the lease and acknowledgement checks are a keeper's, and mail has
+/// no native mentions (§AR-testing.3).
+#[tokio::test]
+async fn the_shared_conformance_kit_holds() {
+    let mut peer = MailPeer::new().await;
+    let report = conformance::run(&mut peer).await;
+    assert!(report.ok(), "{report}");
+    for check in [
+        Check::CommitBeforeAck,
+        Check::LeaseFromSession,
+        Check::OtherMentionSelectsNothing,
+    ] {
+        assert!(
+            matches!(report.verdict(check), Some(Verdict::Skipped(_))),
+            "{check:?}: {report}"
+        );
+    }
+    assert_eq!(report.passed.len(), 6, "{report}");
+}
 
 /// The mail adapter reads, sends and settles, keeps no words, and reports no
 /// edits (§AR-networks.2).

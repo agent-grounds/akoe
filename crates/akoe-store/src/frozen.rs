@@ -1,10 +1,14 @@
 //! The recipients of an accepted mail operation, read from its frozen bytes,
 //! which count among the people the owner has written to (§AR-store.4,
-//! §FS-record.7.2).
+//! §FS-record.7.2), and its headers, which a reply to it is rendered against
+//! until a read shows it (§AR-networks.4).
 //!
 //! The bytes are the RFC 5322 message Akoe rendered. Only the header section
 //! is read: its folded lines are joined, and the addresses of `To`, `Cc` and
 //! `Bcc` are taken from their angle brackets, or as they stand, in lower case.
+
+use akoe_model::NativeId;
+use akoe_model::mail::MailHeaders;
 
 /// The `To`, `Cc` and `Bcc` addresses of a frozen mail, lower case.
 pub(crate) fn recipients(bytes: &[u8]) -> Vec<String> {
@@ -16,6 +20,39 @@ pub(crate) fn recipients(bytes: &[u8]) -> Vec<String> {
         }
     }
     out
+}
+
+/// The threading and reply headers of a frozen mail; its `Subject` as Akoe
+/// wrote it.
+pub(crate) fn mail_headers(bytes: &[u8]) -> MailHeaders {
+    let text = String::from_utf8_lossy(bytes);
+    let fields = headers(&text);
+    let value = |name: &str| {
+        fields
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    };
+    let ids = |name: &str| -> Vec<NativeId> {
+        value(name)
+            .map(|v| {
+                v.split_whitespace()
+                    .filter_map(|t| t.parse().ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let addrs = |name: &str| value(name).map(addresses).unwrap_or_default();
+    MailHeaders {
+        message_id: ids("Message-ID").into_iter().next(),
+        references: ids("References"),
+        in_reply_to: ids("In-Reply-To"),
+        subject: value("Subject").map(str::to_owned),
+        from: addrs("From"),
+        reply_to: addrs("Reply-To"),
+        to: addrs("To"),
+        cc: addrs("Cc"),
+    }
 }
 
 /// The header fields, unfolded, up to the blank line that ends them.
@@ -95,5 +132,25 @@ mod tests {
             ]
         );
         assert!(recipients(b"Subject: none\n\nbody").is_empty());
+    }
+
+    #[test]
+    fn a_frozen_mail_gives_the_headers_a_reply_needs() {
+        // §AR-networks.4: Akoe's own accepted mail, before a read shows it.
+        let mail = "From: Owner <owner@example.org>\r\n\
+                    To: Bo <bo@example.com>\r\n\
+                    Subject: Re: Order 12\r\n\
+                    Message-ID: <akoe.10.ab@example.org>\r\n\
+                    In-Reply-To: <b1@example.com>\r\n\
+                    References: <a1@example.com>\r\n <b1@example.com>\r\n\
+                    \r\n\
+                    Message-ID: <body@example.org>\r\n";
+        let h = mail_headers(mail.as_bytes());
+        assert_eq!(h.message_id.unwrap().as_str(), "<akoe.10.ab@example.org>");
+        assert_eq!(h.references.len(), 2);
+        assert_eq!(h.in_reply_to[0].as_str(), "<b1@example.com>");
+        assert_eq!(h.from, ["owner@example.org"]);
+        assert_eq!(h.to, ["bo@example.com"]);
+        assert_eq!(h.subject.as_deref(), Some("Re: Order 12"));
     }
 }

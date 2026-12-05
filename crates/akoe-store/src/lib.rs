@@ -26,6 +26,7 @@ mod files;
 mod followup;
 mod frozen;
 mod ledger;
+mod ledger_rows;
 mod mail_index;
 mod members;
 mod merge;
