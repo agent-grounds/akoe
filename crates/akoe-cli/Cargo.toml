@@ -26,6 +26,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 time.workspace = true
 
+# The stub daemon and ephor's vendored answer schema (AR-testing.6).
 [dev-dependencies]
+akoe-testkit.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
