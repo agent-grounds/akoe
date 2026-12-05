@@ -131,7 +131,7 @@ fn raw(r: &Row<'_>) -> rusqlite::Result<Raw> {
 impl Tx<'_> {
     /// The unit `id`.
     pub fn unit(&self, id: UnitId) -> Result<Option<UnitRecord>> {
-        let mut units = self.units_where("u.id = ?1", i(id.0))?;
+        let mut units = self.units_where("u.id = ?1", [i(id.0)])?;
         Ok(units.pop())
     }
 
@@ -143,12 +143,12 @@ impl Tx<'_> {
     /// Every unit of a conversation, by ordinal: a stream's closed and retired
     /// units included, as `thread` answers (§AR-rpc.2.1).
     pub fn units_of(&self, key: ConversationKey) -> Result<Vec<UnitRecord>> {
-        self.units_where("u.conversation = ?1", i(key.0))
+        self.units_where("u.conversation = ?1", [i(key.0)])
     }
 
     /// Every unit, by conversation and ordinal.
     pub fn units(&self) -> Result<Vec<UnitRecord>> {
-        self.units_where("?1 = ?1", 0)
+        self.units_where("1", [])
     }
 
     /// The units a source may report: not retired, and holding at least one
@@ -161,13 +161,13 @@ impl Tx<'_> {
             .collect())
     }
 
-    fn units_where(&self, clause: &str, arg: i64) -> Result<Vec<UnitRecord>> {
+    fn units_where(&self, clause: &str, args: impl rusqlite::Params) -> Result<Vec<UnitRecord>> {
         let sql = format!(
             "SELECT {COLUMNS} FROM unit u WHERE {clause} ORDER BY u.conversation, u.ordinal"
         );
         let raws = {
             let mut st = self.conn().prepare_cached(&sql)?;
-            st.query_map([arg], raw)?
+            st.query_map(args, raw)?
                 .collect::<rusqlite::Result<Vec<_>>>()?
         };
         let epoch = self.epoch()?;

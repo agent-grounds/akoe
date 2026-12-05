@@ -109,12 +109,12 @@ impl Tx<'_> {
 
     /// Every follow-up still pending, oldest first: the actor's next pass.
     pub fn pending_follow_ups(&self) -> Result<Vec<FollowUpRecord>> {
-        self.follow_ups_where("state = 'pending' AND ?1 = ?1", 0)
+        self.follow_ups_where("state = 'pending'", [])
     }
 
     /// The follow-ups of one operation.
     pub fn follow_ups_of(&self, operation: OperationNumber) -> Result<Vec<FollowUpRecord>> {
-        self.follow_ups_where("operation = ?1", i(operation.0))
+        self.follow_ups_where("operation = ?1", [i(operation.0)])
     }
 
     /// Records a try that did not finish; the follow-up stays pending.
@@ -144,11 +144,15 @@ impl Tx<'_> {
         Ok(())
     }
 
-    fn follow_ups_where(&self, clause: &str, arg: i64) -> Result<Vec<FollowUpRecord>> {
+    fn follow_ups_where(
+        &self,
+        clause: &str,
+        args: impl rusqlite::Params,
+    ) -> Result<Vec<FollowUpRecord>> {
         let sql = format!("SELECT {COLUMNS} FROM follow_up WHERE {clause} ORDER BY id");
         let mut st = self.conn().prepare_cached(&sql)?;
         let rows = st
-            .query_map([arg], record)?
+            .query_map(args, record)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
     }

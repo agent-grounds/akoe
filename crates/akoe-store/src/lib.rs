@@ -10,9 +10,9 @@
 //!
 //! It depends on the model alone, so the types it shares with the adapters
 //! live there: `akoe_model::message` for what an adapter observed and
-//! `akoe_model::mail::MailIndexRow` for the mail index. The daemon implements
-//! `akoe_net::ReadCache` over it, and `akoe-ledger`'s store trait. Its log
-//! lines name keys, counts and outcomes, never content (§AR-overview.6).
+//! `akoe_model::mail::MailIndexRow` for the mail index, so the daemon can
+//! implement `akoe_net::ReadCache` over it. Its log lines name keys, counts
+//! and outcomes, never content (§FS-privacy.2.3).
 
 mod account;
 mod admission;
