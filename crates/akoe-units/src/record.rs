@@ -11,8 +11,8 @@
 //! (§FS-names.4.2), once, when the message is first recorded.
 
 use akoe_model::message::{ObservedMessage, Reaction, TaskState};
-use akoe_model::{AttentionMode, NativeId, PersonId, ScopeName, Seal, Timestamp, UnitKind};
-use akoe_model::{UnitKey, UnitOrdinal};
+use akoe_model::{AttentionMode, NativeId, PersonId, ScopeName, Seal, StreamId, Timestamp};
+use akoe_model::{UnitKey, UnitKind, UnitOrdinal};
 
 /// One message of a stream, as the cutter reads it (§AR-testing.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,7 +71,7 @@ pub struct Unit {
 
 impl Unit {
     /// Its reported key, `<stream id>~<n>` (§FS-names.1.5).
-    pub fn key(&self, stream: &akoe_model::StreamId) -> UnitKey {
+    pub fn key(&self, stream: &StreamId) -> UnitKey {
         UnitKey::new(stream.clone(), self.ordinal)
     }
 

@@ -10,8 +10,7 @@
 //! cut in order. A membership is written once and never revised: only a
 //! message with no unit ever gains one (§AR-store.2.1).
 
-use akoe_model::NativeId;
-use akoe_model::{Seal, SealReason, Timestamp, UnitKind, UnitOrdinal};
+use akoe_model::{NativeId, Seal, SealReason, Timestamp, UnitKind, UnitOrdinal};
 
 use crate::close;
 use crate::reading::{Moment, Reading};
@@ -44,7 +43,7 @@ pub enum Placement {
 }
 
 impl Placement {
-    /// The placement as one word, which a log may carry (§FS-privacy.3).
+    /// The placement as one word, which a log may carry (§FS-privacy.2.3).
     pub fn word(self) -> &'static str {
         match self {
             Placement::Joined(_) => "joined",
@@ -86,8 +85,8 @@ pub struct Cut {
     pub sealed: Option<Sealed>,
     /// The unit the message opened, if it opened one.
     pub opened: Option<Unit>,
-    /// The memberships to write, in recording order: the message itself, and
-    /// for an owner's answer in an exchange the room messages it brings in.
+    /// The memberships to write, in recording order: for an owner's answer in
+    /// an exchange the room messages it brings in, then the message itself.
     pub joins: Vec<Join>,
 }
 

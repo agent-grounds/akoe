@@ -73,7 +73,7 @@ fn a_loaded_stream_keeps_the_invariants_of_its_units() {
 
 #[test]
 fn a_records_error_names_no_network_id() {
-    // §FS-privacy.3: what may reach a log carries no network id.
+    // §FS-privacy.2.3: what may reach a log carries no network id.
     let text = StreamError::Duplicate.to_string() + &StreamError::UnknownUnit(n(4)).to_string();
     assert!(!text.contains("m1") && text.contains("~4"));
     assert_eq!(Placement::Waiting(n(2)).word(), "waiting");

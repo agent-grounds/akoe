@@ -286,7 +286,11 @@ fn numbering_continues_from_the_last_unit() {
     // §FS-names.1.5: ordinals are issued and never changed or reused.
     let stream = Stream::load(vec![sealed(7, "11-30 12:00")], vec![], vec![]).unwrap();
     let mut fx = Fx::new(stream, Reading::direct());
-    assert_eq!(fx.place(fx.m(ANA, "12-01 09:00")), Placement::Opened(n(8)));
+    let (_, cut) = fx.put(fx.m(ANA, "12-01 09:00"));
+    assert_eq!(cut.placement, Placement::Opened(n(8)));
+    let chat = "15550142@s.whatsapp.net".parse().unwrap();
+    let key = cut.opened.unwrap().key(&chat).to_string();
+    assert_eq!(key, "15550142@s.whatsapp.net~8");
 }
 
 #[test]

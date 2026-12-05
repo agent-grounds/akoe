@@ -3,19 +3,19 @@
 //! (§AR-crates.1, §AR-store.2.1).
 //!
 //! The actor loads them from the store and commits what the cutter returns.
-//! The records from the newest unit's first message on are enough, since only
-//! the open unit takes members and an exchange reaches back no further than
-//! its opening message (§FS-names.1.6). A closed unit stays reported, and only
-//! the newest unit carries the live reply descriptor (§FS-names.1.5).
+//! To cut, the newest unit and the messages recorded from the open unit's
+//! first message on are enough, since only the open unit takes members and an
+//! exchange reaches back no further than its opening message (§FS-names.1.6).
+//! A closed unit stays reported, and only the newest unit carries the live
+//! reply descriptor (§FS-names.1.5).
 
 use akoe_model::message::{Reaction, TaskState};
 use akoe_model::{NativeId, Timestamp, UnitKind, UnitOrdinal};
 
-use crate::record::Owner;
-use crate::record::{Message, OwnerReaction, Recorded, Unit};
+use crate::record::{Message, Owner, OwnerReaction, Recorded, Unit};
 
 /// Records that break the invariants of §AR-store.2.1. Its text names
-/// ordinals only, never a network id, so it may reach a log (§FS-privacy.3).
+/// ordinals only, never a network id, so it may reach a log (§FS-privacy.2.3).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StreamError {
     /// Ordinals that do not strictly increase.

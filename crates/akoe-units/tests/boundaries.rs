@@ -123,6 +123,11 @@ fn switching_from_addressed_to_all_seals_the_exchange_and_the_next_message_opens
     fx.reading = Reading::room(AttentionMode::All);
     let (_, cut) = fx.put(fx.m(CY, "12-01 10:30"));
     assert_eq!(cut.sealed, forced(1, "12-01 10:30", SealReason::Mode));
+    assert_eq!(
+        fx.stream.reported(&fx.reading),
+        [n(1), n(2)],
+        "Bo still waits"
+    );
     assert_eq!(cut.placement, Placement::Opened(n(2)));
     assert_eq!(cut.opened.unwrap().kind, UnitKind::Episode);
     assert_eq!(fx.unit_of(&waiting), None, "never brought in");
