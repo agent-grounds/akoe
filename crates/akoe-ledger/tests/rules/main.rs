@@ -8,6 +8,7 @@ mod attempt;
 mod five_cases;
 mod fixtures;
 mod generation;
+mod keys;
 mod memory;
 mod never;
 mod resolve;

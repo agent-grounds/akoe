@@ -177,10 +177,10 @@ pub async fn attempt<S: LedgerStore>(
 /// (§AR-overview.4.2). An admitted request comes back as
 /// [`Admission::Answered`] with its outcome; this never returns
 /// [`Admission::Admitted`].
-pub async fn admit_and_attempt<S: LedgerStore>(
+pub async fn admit_and_attempt<'s, 'd: 's, S: LedgerStore>(
     store: &mut S,
     account: &Account,
-    sender: Option<&mut (dyn Sender + 'static)>,
+    sender: Option<&'s mut (dyn Sender + 'd)>,
     request: &Request,
     clock: &dyn Clock,
     kill: &mut dyn KillSwitch,

@@ -168,14 +168,20 @@ fn send_destination<T: LedgerTx>(
         (None, Some(stream)) if account.on_stream() => tx.find_stream(stream)?,
         _ => None,
     };
-    let conversation = match known {
-        Some(key) => Some(tx.conversation(key)?.ok_or_else(|| {
-            LedgerError::Inconsistent(format!("conversation {key} has an operation and no row"))
-        })?),
-        None => None,
-    };
+    let conversation =
+        match known {
+            Some(key) => Some(tx.conversation(key)?.ok_or_else(|| {
+                LedgerError::Inconsistent(format!("conversation {key} has no row"))
+            })?),
+            None => None,
+        };
     if let Some(held) = held(tx, account, conversation.as_ref())? {
         return Ok(Err(held));
+    }
+    if account.on_stream() && conversation.is_none() && stream.is_none() {
+        return Err(LedgerError::Inconsistent(
+            "a chat send names no contact's or group's stream".to_owned(),
+        ));
     }
     Ok(Ok(Destination {
         conversation,
