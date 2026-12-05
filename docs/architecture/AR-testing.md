@@ -14,6 +14,7 @@ gates below pass.
 | end-to-end | `tests/e2e/` | FS, never AR | every push, with the fakes |
 | network | `tests/network/` | FS | nightly, against test servers and test accounts |
 | keeper proof | `tests/keeper-proof/` | [§GRUND-akoe.3](../grund.md#3-when-it-shrinks) | by hand, before a release and after a library bump |
+| addressed-room proof | `tests/room-proof/` | [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange) | by hand, before a release and after a WhatsApp library bump; three test numbers ([§AR-testing.10](AR-testing.md#10-the-addressed-room-proof)) |
 
 The workspace's root package `akoe-acceptance` owns the `tests/` targets.
 Nothing in `tests/` holds a real name, address, number, message or session
@@ -24,12 +25,64 @@ Nothing in `tests/` holds a real name, address, number, message or session
 `akoe-ledger` takes the store and the adapter through traits, so admission,
 the attempt protocol, recovery and the generation are tested with in-memory
 fakes. Every row of [§FS-sending.6](../functional-spec/FS-sending.md#6-the-five-cases) and every bullet of [§FS-sending.9](../functional-spec/FS-sending.md#9-what-akoe-never-does-when-sending) has a
-unit test here, and again end to end.
+unit test here, and again end to end. So does the lookup that comes before any
+refusal: with the lease lost, an admitted request still finds its recorded
+outcome, and only a new one is refused ([§FS-sending.5.6](../functional-spec/FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new)).
 
 **Example.** A unit test admits "Thanks, confirmed." at generation 3, has the
 fake adapter answer `accepted`, then submits the same request at generation 3
 after the conversation reached 5, and asserts the fake adapter saw one
 `attempt`.
+
+**Example.** Operation 7 is `accepted`, operation 10 is `unknown`, and the fake
+keeper's lease is lost. A replay of 7 is answered `accepted`, a replay of 10
+`unknown`, and a new request is refused as unable to vouch. The fake adapter
+sees no `attempt`.
+
+The cutter, `akoe-units` ([§AR-crates.1](AR-crates.md#1-the-crates)), keeps no clock, so it is tested with a
+fake clock over normalized records: each message's author and time, the ids it
+natively mentions, replies to or quotes, and how far the account vouches. Its
+fixtures land with the cutter, before any live proof. For episodes
+([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes)) they cover:
+
+- an owner message, and an owner reaction on the last message, each permitting
+  a close, and an open native task preventing one;
+- quiet counted only up to the vouched frontier, so a message delivered late
+  after downtime joins the open episode;
+- membership never revised, and numbering continuing from the last unit;
+- a closed unit still reported, and only the newest unit carrying a reply
+  descriptor;
+- left-out traffic advancing the generation.
+
+`akoe-ledger` holds the rest of the cut: a saved descriptor of an older unit is
+answered by the lookup first, and an `unknown` sent from `~3` blocks a reply
+from `~4` ([§FS-sending.3](../functional-spec/FS-sending.md#3-unknown-blocks-the-thread)).
+
+For exchanges in a room read `addressed` ([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)), the fixtures cover:
+
+- the trace of that point's example: Bo's mention, Cy's message before the
+  owner's answer, the owner's answer, the football after it, and the seal;
+- members never removed, and past the owner's latest answer only native
+  addressing joining;
+- a second answer of the owner's bringing in the room messages recorded since
+  the first;
+- one open exchange per room;
+- the seal on quiet within the exchange while the room keeps talking;
+- the seal on a change of attention mode, with numbering continued and the
+  pending exchange still reported;
+- every case that must select nothing: a mention of another member, a reply to
+  a non-owner's message, and two non-owner authors interleaving;
+- left-out traffic advancing the generation.
+
+These fixtures prove what the cutter selects from the target ids it is given.
+They do not prove that a live adapter supplies those ids; that is
+[§AR-testing.10](AR-testing.md#10-the-addressed-room-proof)'s job.
+
+**Example.** The owner answers Ana at 21:00. A fixture hands the cutter Ana's
+next message at 08:59 the next morning and asserts it joins `~3`; at 09:01 it
+opens `~4`. A second fixture stops the vouched frontier at 22:00 and delivers
+Ana's 10:30 message at 11:00, when the keeper catches up, and asserts it joins
+`~3`, not `~4`, because Akoe never vouched for the quiet past 22:00.
 
 ## 3. Adapter conformance
 
@@ -41,7 +94,26 @@ adapter and a scripted peer, that every adapter crate runs. It asserts:
 - nothing a contact or another client could see is sent on reception
   ([§FS-record.5](../functional-spec/FS-record.md#5-receiving-has-no-side-effects));
 - `commit` precedes the network's acknowledgement;
-- a lease is never granted from anything but the receiving session.
+- a lease is never granted from anything but the receiving session;
+- a native mention of a member other than the owner is decoded as that
+  member's id, and, handed to the cutter, selects nothing
+  ([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange));
+- an edit keeps the message's first time and carries no marker in its words, a
+  deletion carries none of the deleted words, and every time keeps the
+  network's full precision ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones));
+- rooms ([§FS-names.3.1](../functional-spec/FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it), [§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason)): one venue observed by two accounts
+  gives byte-identical room strings; a native thread reports its parent's room,
+  so a Discord thread under channel 42 of guild 7 is in `discord:7/42`; a thread
+  whose parent the peer withholds is reported, with no room string and
+  `"reasons": []`, only from a scope that reads every room with `all`, fails the
+  source in any other scope, and is listed as an unsupported mapping either way;
+  a group DM has a room, and a one-to-one DM and a thread in one have none;
+- `settle` ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)): the mail adapter selects the folder and moves
+  the thread to the archive folder on a connection of its own, with no `STORE`;
+  a repeat answers `{}`; the next observe reports the thread under the same id
+  and generation, and a reply delivered after the move still arrives in it. An
+  account with no archive folder in scope refuses, and so do the WhatsApp,
+  Signal, Slack, Discord and Matrix adapters.
 
 The scripted peers are:
 
@@ -50,25 +122,81 @@ The scripted peers are:
 | Mail | `akoe-testkit`'s scripted IMAP and SMTP servers, which log every command | a GreenMail container |
 | Matrix | recorded `/sync` and `/messages` exchanges | a local homeserver container |
 | Slack, Discord | a scripted WebSocket and HTTP peer from the platforms' published schemas | a test workspace and a test guild |
-| WhatsApp, Signal | a fake of the library's client trait | the keeper proof's test pairs |
+| WhatsApp, Signal | a fake of the library's client trait | the keeper proof's test pairs, and for WhatsApp a third test number for the addressed-room proof ([§AR-testing.10](AR-testing.md#10-the-addressed-room-proof)) |
+
+GreenMail and the synthetic IMAP account prove ordinary IMAP only. Gmail's own
+behavior, its thread id, its labels and its archive, waits for a Gmail test
+account. On the network layer, `s` on a GreenMail thread moves it to Archive
+and a later reply still arrives in it, and a thread opened in the test guild is
+reported in its parent channel's room. The example of [§FS-record.7](../functional-spec/FS-record.md#7-declared-scope) is played
+in the test workspace: with the start date after a channel thread's root, a
+reply after the date brings the thread in whole, its root and earlier replies
+included ([§AR-networks.5](AR-networks.md#5-slack-discord-and-matrix)).
 
 **Example.** The scripted IMAP server logs `EXAMINE INBOX`, `UID SEARCH SINCE
-1-Oct-2026` and `UID FETCH … BODY.PEEK[]`. The conformance test fails if the log
-holds any `SELECT`, `STORE` or a fetch without `PEEK`.
+1-Oct-2026` and `UID FETCH … BODY.PEEK[]` on the observe connection. The
+conformance test fails if that connection's log holds any `SELECT`, `STORE` or a
+fetch without `PEEK`. A settle logs `SELECT INBOX` and `UID MOVE … Archive` on a
+connection of its own, and the test fails if that log holds a `STORE`.
 
 ## 4. End-to-end tests prove the functional spec
 
 An end-to-end test starts the built `akoed` with a temporary home and socket
 directory as the test's own user, configured with fake accounts
 (`akoe-net-fake`, scripted per test), and drives it only through `akoe-forge`
-with ephor's requests and through `akoe`, as ephor and programs do. Each test
-cites the FS point whose example it plays. The user split itself is tested by
-an install test in a container that creates the users, groups and unit and
-checks each socket's permissions.
+with ephor's requests and through `akoe`, as ephor and programs do. The test's
+user owns every socket, the admin socket included, so a person's commands run
+without `sudo`. Each test cites the FS point whose example it plays. The user
+split itself is tested by an install test in a container that creates the
+users, groups and unit and checks each socket's permissions.
+
+The synthetic mail account reads "all delivered mail" plus Sent, so the five
+cases and the loop ([§AR-testing.6](AR-testing.md#6-the-ephor-contract)) see every message. The filtered scope the
+activation offers first ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)) is proved by fixtures of its own,
+playing that point's example: a newsletter carrying `List-Id` is left out; a
+thread begun in October with a reply on 2026-11-10 is reported with every
+message; a list mail from a correspondent the owner has written to is kept,
+even one the owner last wrote to, To, Cc or Bcc, before the start date; the
+start date is unchanged after a reload; and nothing is filtered before the
+person confirms.
+
+A fake adapter reports only what the test tells it, so a test that injects a
+gap through it is labelled a state proof of [§FS-record.3.4](../functional-spec/FS-record.md#34-gaps): it shows what an
+acknowledgement does to the declared coverage and to the record. It does not
+show that a keeper detects a gap, which only a test pair's live session shows
+([§AR-testing.8](AR-testing.md#8-the-keeper-proof)).
+
+Beside the tests that play each example, these hold rules a single example
+does not show whole:
+
+- `tests/e2e/settle.rs`, citing [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle): on the fake IMAP account,
+  `settle k1` answers `{}`, the scripted server logs the move on a connection
+  that is not an observe, the next `messages` reports `k1` unchanged, and a
+  later reply filed in Archive still arrives. On a fake WhatsApp account settle
+  exits non-zero with a diagnosis, and the store and the next answer are
+  unchanged.
+- `tests/e2e/reply_without_lease.rs`, citing [§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply): [§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules)'s
+  second example through `akoe-forge reply`, each answer typed, all with exit
+  0, and no `attempt` on the fake adapter.
+- `tests/e2e/origin.rs`, citing [§FS-names.3.4](../functional-spec/FS-names.md#34-origin-does-not-place): after `akoe send --as rhei` to
+  a fake WhatsApp contact, the next `messages` answer has that DM with no room,
+  `"reasons": []` and nothing naming rhei, and `akoe thread` shows `as: rhei`.
+- `tests/e2e/attention.rs`, citing [§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), plays its example.
+- `tests/e2e/printer.rs`, citing [§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources), on the generated ten-source
+  fixture: the proposed private sources are the personal sources plus each
+  organization account's direct scope ([§FS-privacy.5.1](../functional-spec/FS-privacy.md#51-ownership-follows-the-source)), the proposed `me`
+  fallback and the rooms seen are the ones the fixture expects, and printing
+  again after an unrelated configuration change gives the same bytes.
 
 **Example.** `tests/e2e/sending_five_cases.rs` cites [§FS-sending.6](../functional-spec/FS-sending.md#6-the-five-cases) and plays
 cases (a) to (e) with the exact JSON ephor sends, counting the fake network's
 submissions.
+
+**Example.** `tests/e2e/gap_acknowledged.rs`, a state proof, cites
+[§FS-record.3.4](../functional-spec/FS-record.md#34-gaps). The fake keeper reports a gap from 2026-12-01T08:00Z, and
+`messages` fails. `akoe ack-gap` while the fake session produces no network
+evidence leaves `messages` failing as unable to vouch. Once the fake session
+renews its lease, `messages` answers, and `akoe config show` lists the interval.
 
 ## 5. Kill points
 
@@ -86,24 +214,70 @@ makes no submission.
 
 ## 6. The ephor contract
 
-Akoe pins one ephor commit, in `tests/ephor.pin`. Two suites hold Akoe to it:
+Akoe pins one ephor commit, in `tests/ephor.pin`, no older than 2a23f22a3a
+(2026-12-05), the ephor the `akoe-matters` verdict read. It carries the typed
+`refused` reply outcome (00f25c3b26, 2026-10-17) that [§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply) answers,
+settle (ephor's DF-004, 2026-10-08), and `ephor work retire` (its
+FS-005-dispatch.36, 4a24858b92, 2026-11-12), whose refusal of a conversation
+the loop test asserts. Two suites hold Akoe to it:
 
 - **Schema.** Every answer `akoe-forge` prints in the end-to-end tests is
-  validated against ephor's `assets/ephor-forge.schema.json` and
-  `assets/ephor-answer.schema.json`, vendored from the pinned commit.
-- **The loop.** A test builds ephor at the pinned commit, writes a
-  `status.json` from `akoe config sources`, runs `ephor refresh`, reads `ephor feed
-  --json`, and posts with `ephor reply`, against `akoed` with fake accounts. It
-  plays [§FS-loop](../functional-spec/FS-loop.md#fs-loop-a-conversation-goes-round-ephors-loop-and-its-answer-comes-back-through-akoe) from the first refresh to the reply read back as the
-  owner's.
+  validated against ephor's `assets/ephor-forge.schema.json`, vendored from the
+  pinned commit: each `reply` answer, `{"status": "refused", "note": …}`
+  included, against `reply_response`, and each `settle` answer against
+  `settle_response`. The envelope `akoe attention` writes is validated against
+  `assets/ephor-answer.schema.json` from the same commit.
+- **The loop.** A test builds ephor at the pinned commit and writes a
+  `status.json`: its `sources` are the blocks `akoe config sources` prints
+  ([§AR-forge.5](AR-forge.md#5-source-blocks)), and a `custom-status` source running `akoe attention` is bound
+  under `me`, a project with no checkout. It runs `ephor refresh`, reads `ephor
+  feed --json`, and posts with `ephor reply`, against `akoed` started as in
+  [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec). It plays [§FS-loop](../functional-spec/FS-loop.md#fs-loop-a-conversation-goes-round-ephors-loop-and-its-answer-comes-back-through-akoe) from the first refresh to the reply read back
+  as the owner's, and on to retirement.
 
-The loop test also plays each turn of [§FS-loop.5](../functional-spec/FS-loop.md#5-other-turns-the-loop-can-take) whose ephor side has
-shipped, and asserts today's behavior for the one that has not: a definite
-refusal leaves ephor's saved send pending ([§FS-privacy.5.5](../functional-spec/FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)). When ephor ships
-that change, the assertion is the first thing to fail, which is the signal to
-move the pin and the forge's refusal answer together.
+Once the reply is read back, the loop test asserts that the row no longer
+waits and is still listed in `ephor feed --json`. It refreshes again with
+nothing new, and the row is still listed: no age or quiet removes it. It then
+lays a plan on the row through ephor and runs `akoe retire`. After the next
+refresh the row is gone from `ephor feed --json`, the plan shows only on ephor's
+work board, and `ephor work retire` on the row is refused as a conversation
+([§FS-loop.3.4](../functional-spec/FS-loop.md#34-an-answered-conversation-stays-until-a-person-retires-it)).
 
-Moving the pin is a change of its own, made when ephor's contract changes.
+The loop test also plays:
+
+- Akoe's own keys: the fake account reports one message carrying `"revision":
+  2`, `"edited": true` and `"deleted": false`, and `ephor feed --json` shows it
+  exactly as it shows the same message without them ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones),
+  [§FS-loop.7](../functional-spec/FS-loop.md#7-what-akoe-may-ask-of-ephor-later)). Ephor's schemas admit keys they do not name, so only the loop
+  shows that these change nothing.
+- An `unknown` resolved in ephor only ([§FS-loop.4](../functional-spec/FS-loop.md#4-when-a-send-is-unknown)): `akoe:attention` is placed
+  under `me` and needs a response. After `ephor reply <row> --resolve sent`
+  alone, the next reply on that thread is refused, naming the operation, and
+  `akoe:attention` still lists the operation, flagged. After `akoe resolve`, the
+  operation leaves the list and the row is omitted.
+- The rest of `akoe:attention` ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)): a merge of two issued ids
+  alone ([§FS-names.1.4](../functional-spec/FS-names.md#14-merged-threads-keep-both-ids)) produces no row, and an acknowledged gap's receipt
+  alone gives a row that does not need a response. The test checks that no
+  other `custom-status` source under `me` uses the key `akoe:attention`,
+  because ephor makes the matter key the row's id.
+- Every turn of [§FS-loop.5](../functional-spec/FS-loop.md#5-other-turns-the-loop-can-take), including a stale refusal only Akoe saw: Akoe
+  answers `refused`, and ephor ends its saved send as not sent and keeps the
+  draft ([§FS-privacy.5.5](../functional-spec/FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)).
+- Settle ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)): `s` on a mail row writes ephor's done mark,
+  and the row comes back with the next reply; `s` on a chat row is refused.
+
+**Example.** `p` on "See you Monday" times out after the final `.` at the fake
+SMTP peer, and operation 10 is `unknown`. The next refresh shows
+`akoe:attention` under `me`, needing a response. `ephor reply mail-me:k1
+--resolve sent` alone leaves it there, and the next draft on `k1` is answered
+`{"status": "refused", "note": "mail-me: blocked: operation 10 may have been
+accepted; nothing sent"}`. After `akoe resolve mail-me 10 sent`, the next refresh shows no
+`akoe:attention` row, and a new draft on `k1` posts.
+
+Moving the pin is a change of its own, made when ephor's contract changes, and
+it carries the forge change the new contract calls for: the move to 00f25c3b26
+carried the typed `refused`, and the move to 2a23f22a3a carries what the
+2026-12-05 verdict read there.
 
 ## 7. Measurements
 
@@ -111,7 +285,7 @@ Some promises are numbers nobody has measured yet. Each is measured by the
 network layer or the keeper proof and written into the FS point that names it:
 
 - the cost of a mail refresh against conversation count, which bounds the
-  timeout `akoe config sources` writes ([§FS-record.1.1](../functional-spec/FS-record.md#11-no-listener-and-no-body-store));
+  timeout `akoe config sources` writes into each block ([§FS-record.1.1](../functional-spec/FS-record.md#11-no-listener-and-no-body-store));
 - each keeper's offline window ([§FS-record.3.6](../functional-spec/FS-record.md#36-downtime));
 - ten sources refreshed by one ephor refresh ([§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources)), on the
   generated ten-source fixture.
@@ -122,7 +296,9 @@ network layer or the keeper proof and written into the FS point that names it:
 checks on a test pair: two test numbers per network, neither the owner's, held
 by a person. The script drives the Akoe side and asks the person to act on the
 test phone where a check needs a human. Its report is committed under
-`docs/proofs/` with the library versions it ran against.
+`docs/proofs/` with the library versions it ran against. On WhatsApp the same
+pair also runs the basic group trace of the addressed-room proof, which adds a
+third number for the rest ([§AR-testing.10](AR-testing.md#10-the-addressed-room-proof)).
 
 **Example.** Check 3: the script stops `akoed`, asks the person to send "Are you
 free Sunday?" from the test phone, restarts `akoed`, and passes when the next
@@ -133,5 +309,44 @@ free Sunday?" from the test phone, restarts `akoed`, and passes when the next
 Every pull request runs `cargo fmt --check`, `cargo clippy`, the unit,
 integration and end-to-end tests, the ephor schema suite, `grund check` and
 `fissile check`, on Linux. The network layer and the ephor loop run nightly and
-before a release; the keeper proof runs by hand. Akoe runs on Linux only: it
-depends on Unix users, peer credentials and systemd.
+before a release; the keeper proof and the addressed-room proof run by hand.
+Akoe runs on Linux only: it depends on Unix users, peer credentials and systemd.
+
+## 10. The addressed-room proof
+
+A WhatsApp room read with `addressed` ([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)) is proved live in a
+native group of three test numbers, none of them the owner's, each held by a
+person: the number Akoe is paired to, which stands for the owner, Bo's, and
+Cy's. The cutter's fake-clock fixtures ([§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules)) pass first and keep
+every case that must select nothing. The live proof shows what only the network
+can: that the adapter maps a native mention, reply or quote to the identity
+WhatsApp actually sends, a phone JID or a LID, across the owner's identities
+([§FS-names.4.2](../functional-spec/FS-names.md#42-the-owners-identities-and-mine)), both when it names the owner and when it names someone else.
+
+`tests/room-proof/` is a runbook and a script, like the keeper proof's. The
+script asks the people to act, and passes when the next `messages` answers show:
+
+- (a) Bo mentions the owner and the owner answers: one exchange holds both;
+- (b) Bo quotes the owner's message: it joins the exchange;
+- (c) Bo quotes his own message: nothing is selected;
+- (d) Bo mentions Cy: nothing is selected;
+- (e) Cy replies to Bo's message: nothing is selected;
+- (f) the owner answers Bo's quote, then Bo and Cy keep talking, interleaved,
+  without addressing the owner: none of it joins, and once no message has
+  joined for the quiet period the exchange seals while the room goes on.
+
+The pair alone, the paired number and Bo, is enough for the keeper checks
+([§AR-testing.8](AR-testing.md#8-the-keeper-proof)) and for the basic group trace: (a), (b), (c), unaddressed
+chatter after the owner's answer left out, and the seal once the owner has
+answered. Only (d), (e) and (f) need Cy. Mail goes first: it is proved on
+GreenMail and the synthetic IMAP account, and Gmail waits for a Gmail test
+account ([§AR-testing.3](AR-testing.md#3-adapter-conformance)). Mail never waits for this proof, which binds only a
+WhatsApp room read with `addressed`. A fixture built from a WhatsApp-shaped message proves only what the network
+is believed to send, so it never stands in for Cy; the runbook cites matters
+ruling V-D02 for that. The report is committed under `docs/proofs/` with the
+library versions it ran against, as the keeper proof's is.
+
+**Example.** In the test group, Bo (+1 555 0151) writes "@Cy, are you coming?"
+and Cy (+1 555 0152) answers "On my way". The next `messages` answer holds no
+exchange for either message. Ten minutes later Bo writes "@owner, can you bring
+the projector?", and the next answer holds an exchange opened by that message.

@@ -14,7 +14,8 @@ object and a newline; then both sides close. A request carries `"v": 1` and a
 `wrong-socket`, so the socket, not the method name, is what grants.
 
 One method streams: `pair` writes progress objects (a QR payload, a pairing
-code, a prompt for a password) before its final answer, each on its own line
+code, a prompt for a password, the activation's scope choices) before its final
+answer, each on its own line
 with `"progress": …`.
 
 **Example.** `akoe operation --account mail-me 41` writes
@@ -23,31 +24,155 @@ and reads `{"ok":{"number":41,"state":"accepted",…}}`.
 
 ## 2. Methods
 
+Each method is answered on one socket only, and what it answers is decided in
+`akoed`: a client renders the answer and holds no rule of its own.
+
 | Method | Socket | Request | Answer |
 |---|---|---|---|
-| `messages` | read | account, scope | conversations, or an error naming why the source cannot vouch |
-| `thread` | read | account, conversation | one conversation with its descriptor ([§FS-interfaces.4.2](../functional-spec/FS-interfaces.md#42-akoe-thread)) |
+| `messages` | read | account, scope | the units in scope ([§AR-rpc.2.1](AR-rpc.md#21-a-unit-is-what-the-read-methods-answer)), or an error naming why the source cannot vouch |
+| `thread` | read | account, a thread's, unit's or stream's id | the thread, or for a unit's or stream's id the whole stream, with each message's unit, each unit's seal, the operations behind Akoe's own messages and the ids merged with it ([§AR-rpc.2.1](AR-rpc.md#21-a-unit-is-what-the-read-methods-answer), [§FS-interfaces.4.2](../functional-spec/FS-interfaces.md#42-akoe-thread)) |
 | `operation` | read | account, number or caller key | the operation and its evidence ([§FS-interfaces.4.3](../functional-spec/FS-interfaces.md#43-akoe-operation)) |
-| `wait` | read | account, cursor | the new cursor and the conversations that moved ([§FS-interfaces.4.4](../functional-spec/FS-interfaces.md#44-akoe-wait)) |
+| `wait` | read | account, cursor | the new cursor and the units that moved ([§FS-interfaces.4.4](../functional-spec/FS-interfaces.md#44-akoe-wait)) |
 | `status` | read | none | per account: whether it vouches and why not, gaps, quota, `unknown` operations |
-| `config-show` | read | none | each account's declared scope, senders, and what its network cannot report ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)) |
-| `config-sources` | read | none | the status.json blocks ([§AR-forge.5](AR-forge.md#5-source-blocks)) |
+| `attention` | read | none | the items of Akoe's own status row, never a merge ([§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)) |
+| `config-show` | read | none | per account: its declared scope and confirmed start date, the rooms seen with each one's attention mode, every exclusion (direct conversations, and mail senders by address), the native threads whose parent room could not be established, its allowed senders, what its network cannot report, and every acknowledged gap's interval ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope), [§FS-record.7.1](../functional-spec/FS-record.md#71-attention-per-room-and-exclusion-by-name), [§FS-names.3.1](../functional-spec/FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it), [§FS-record.3.4](../functional-spec/FS-record.md#34-gaps)) |
+| `config-sources` | read | none | what Akoe proposes for ephor's configuration: the status.json blocks, the sources to list as private, the fallback claims, `me`'s status provider, and the rooms seen ([§AR-forge.5](AR-forge.md#5-source-blocks), [§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources)) |
 | `reply` | send | account, descriptor, text | the outcome ([§AR-forge.3](AR-forge.md#3-reply)) |
 | `send` | send | account, as, caller key, recipients and subject or a descriptor, body, label | the outcome and the conversation ([§FS-interfaces.4.1](../functional-spec/FS-interfaces.md#41-akoe-send)) |
-| `pair` | admin | account | progress (a QR or a code), then the verified identity |
-| `retire`, `purge` | admin | account, conversation | done ([§FS-record.4](../functional-spec/FS-record.md#4-retirement-and-quotas)) |
+| `settle` | send | account, scope, a unit's id | done, `refused` with the account's diagnosis, or `failed` when the move did not finish ([§AR-rpc.2.3](AR-rpc.md#23-settle-acts-at-the-network-and-is-not-an-operation)) |
+| `pair` | admin | account | progress (a QR or a code, then the activation's choices, each saying what it leaves out: for mail the filtered scope with its start date filled in 30 days back, beside all delivered mail; for a chat account each room seen, `addressed` offered first, and direct chats to exclude), then the verified identity and the scope the person confirmed, which `akoed` writes to the account's configuration; no choice takes effect before that confirmation ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope), [§FS-record.7.1](../functional-spec/FS-record.md#71-attention-per-room-and-exclusion-by-name), [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)) |
+| `retire`, `purge` | admin | account and a unit's id, or a row key | done, naming the unit ([§AR-rpc.2.2](AR-rpc.md#22-a-row-key-is-resolved-in-akoed), [§FS-record.4](../functional-spec/FS-record.md#4-retirement-and-quotas)) |
 | `resolve` | admin | account, operation, `sent` or `not-sent` | done ([§AR-ledger.6](AR-ledger.md#6-resolving-an-unknown)) |
-| `ack-gap` | admin | account, gap | done ([§FS-record.3.4](../functional-spec/FS-record.md#34-gaps)) |
+| `ack-gap` | admin | account, gap, and optionally how long its receipt is listed | done ([§FS-record.3.4](../functional-spec/FS-record.md#34-gaps), [§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)) |
 | `reset-identity` | admin | account | the new epoch ([§FS-names.4.3](../functional-spec/FS-names.md#43-an-identity-reset)) |
 | `backup`, `restore` | admin | directory | the files written or restored ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act)) |
 | `release-restore` | admin | account | done |
 | `reload` | admin | none | the accounts started, stopped and changed |
 
+**Example.** `akoe config show` prints `config-show`'s answer. For `wa-me` it
+reads: direct chats and groups since 2026-11-05; the family group at `all`
+and two other groups at `addressed`; the delivery bot's chat excluded; and the
+gap from 2026-12-01T08:00Z to 2026-12-01T11:00Z, acknowledged, listed for good.
+
+### 2.1 A unit is what the read methods answer
+
+`messages` and `wait` answer units. A unit is a whole thread, mail or native,
+or one episode or exchange of a stream, whose id is `<stream>~<n>`
+([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes), [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). `thread` takes a thread's id, a unit's id or a
+stream's id, and for either of the last two answers the whole stream, closed
+and retired units included ([§FS-interfaces.4.2](../functional-spec/FS-interfaces.md#42-akoe-thread)).
+
+- A unit carries a reply descriptor only where the account can send and the
+  unit is live: a thread, or the newest unit of its stream. An older unit of a
+  stream is copy-only ([§FS-sending.4](../functional-spec/FS-sending.md#4-the-thread-generation)).
+- `thread` answers each message with its unit, its revision and whether it was
+  deleted, and each unit with when and why it sealed. Each message Akoe sent
+  also carries its operation's number and `as` project, joined from the
+  operation row by the native id the operation recorded ([§AR-ledger.1](AR-ledger.md#1-an-operations-states)).
+- `thread` names every issued id merged with the unit ([§FS-names.1.4](../functional-spec/FS-names.md#14-merged-threads-keep-both-ids)). A merge
+  is shown there and in the diagnostics, never in `attention`.
+
+**Example.** After Ana's next message opened `~4`, `thread` for `wa-me` and
+`15550142@s.whatsapp.net~3` answers the whole stream: `~3`, sealed `closed`,
+with no descriptor, and `~4` with the descriptor. The owner's "See you Friday"
+in `~3` carries `"operation": 9, "as": "rhei"`, because it went out through
+`akoe send --as rhei`.
+
+### 2.2 A row key is resolved in `akoed`
+
+`retire` and `purge` take either the account and a unit's id, or the row key
+ephor gives a message row, `<provider>:<id>`, so a site's action on that row
+can pass `$EPHOR_ITEM_ID` as it stands ([§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act)).
+
+- `akoed` resolves the provider name through the source names in its own
+  configuration, the ones `config-sources` prints. The client holds nothing, so
+  it passes the key on unparsed.
+- A provider name that no configured source has is `not-found`.
+- The answer names the unit retired or purged, so the person sees what the
+  action did.
+
+**Example.** The reader picks retire on the row
+`wa-me-direct:15550142@s.whatsapp.net~3`. `akoe retire` sends that key;
+`akoed` finds `wa-me-direct` in its configuration as account `wa-me`, scope
+`direct`, retires the episode, and answers done, naming
+`15550142@s.whatsapp.net~3`.
+
+### 2.3 `settle` acts at the network and is not an operation
+
+`settle` puts one unit away at its network, for the reader ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)).
+`akoed` answers done once the network accepted; `refused` with the account's
+diagnosis when the account cannot settle or the server refused the move, and
+nothing moved; or `failed` when the move did not finish, which asking again
+finishes ([§AR-networks.2](AR-networks.md#2-the-adapter-traits)).
+
+- It is on `send.sock`, because it changes the network for the person, and a
+  deployment that grants reading alone should not settle ([§AR-overview.2](AR-overview.md#2-users-groups-and-sockets)).
+- It is not a ledger operation: it takes no caller key, admits nothing, and
+  answers no operation number. Settling a unit already settled is done, so a
+  settle whose answer was lost is asked again.
+- An account that cannot settle refuses at the request, with its diagnosis,
+  because what `akoe-forge capabilities` declares cannot differ by account
+  ([§FS-interfaces.1.3](../functional-spec/FS-interfaces.md#13-capabilities-do-not-depend-on-configuration)). A stream refuses, and so does a thread whose network has
+  no per-thread archive of the owner's own, a Gmail account until a Gmail test
+  account has proven the move, an account whose scope reads no archive folder,
+  or an IMAP server that does not offer `MOVE`.
+- It removes nothing from Akoe's answers and closes no episode; ephor's done
+  mark clears the row.
+
+**Example.** On the IMAP account `mail-me`, `settle` for `k1` moves the thread
+to Archive and answers done; Akoe reads Archive, so a later reply still
+arrives. On `wa-me`, `settle` for `15550142@s.whatsapp.net~4` answers
+`refused` with the diagnosis `a chat is never archived`, which `akoe-forge`
+prints as `wa-me: refused: settle: a chat is never archived`
+([§AR-forge.6](AR-forge.md#6-settle)).
+
+### 2.4 `attention` lists what Akoe's status row shows
+
+`attention` answers the items of Akoe's own status row, `akoe:attention`
+([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)). `akoed` decides what is listed, and `akoe attention` only
+turns the items into ephor's custom-status answer, so one place decides.
+
+Each item names its account, the time it began, the command that resolves it,
+and whether it asks for the person. Beside the items `attention` answers when
+an item last joined or left the list, worked out from the times the record
+keeps: when each item began, and when a finding, an acknowledgement, the end of
+a receipt or the clearing of a pairing or quota trouble took one off
+([§AR-store.2](AR-store.md#2-the-record-tables)). The items are:
+
+- every `unknown` operation with no finding, whoever started it: its number,
+  whether it is a reply or a send (the operation's kind), and, for an operation
+  of kind `reply`, which came through `akoe-forge reply`, the ephor row whose
+  saved send it is, when Akoe knows it; a `send` lists no row
+  ([§FS-loop.6](../functional-spec/FS-loop.md#6-programs-go-round-without-ephor)). It always asks for the person, and it stays
+  listed after a resolution in ephor alone, because ephor tells Akoe nothing
+  ([§FS-loop.4](../functional-spec/FS-loop.md#4-when-a-send-is-unknown));
+- every gap no person has acknowledged ([§FS-record.3.4](../functional-spec/FS-record.md#34-gaps));
+- pairing or quota trouble on an account ([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source));
+- an acknowledged gap's receipt, for the period the person gave `ack-gap`,
+  which never asks for the person.
+
+No merge is listed: a merge asks nothing of the person, and `thread` and the
+diagnostics hold every one. An empty list means there is no row. No item
+carries a message's words.
+
+A reply's ephor row is the provider name of the source whose scope holds the
+unit the operation answered, the one its row records ([§AR-store.3](AR-store.md#3-the-ledger-tables)), from
+Akoe's own configuration, joined to that unit's reported id. It never comes from a request's `provider`,
+which `akoe-forge` never parses ([§AR-forge.1](AR-forge.md#1-invocation)).
+
+**Example.** Operation 10 on `mail-me` came through `akoe-forge reply` and is
+`unknown`, and Akoe has just found that `k4` names the same thread as `k3`.
+`attention` answers one item: `mail-me`, operation 10, a reply, since
+2026-12-05T09:12:00Z, row `mail-me:k1`, resolved with `sudo -u akoe akoe
+resolve mail-me 10 sent|not-sent`, asking for the person. The merge is not an
+item. Once operation 10 has a finding the list is empty, and the row goes.
+
 ## 3. Error codes
 
 | Code | Meaning | `akoe` exits |
 |---|---|---|
-| `refused` | admission refused it; nothing was admitted | 2 |
+| `refused` | admission refused it, or the account cannot do what was asked, such as `settle` on a stream; nothing was admitted or changed | 2 |
+| `failed` | a network act that is not an operation did not finish, such as a `settle` whose move was cut off; asking again finishes it | none: no `akoe` command settles |
 | `rejected` | admitted, and the network definitively refused it | 3 |
 | `cannot-vouch` | the source cannot vouch now | 4 |
 | `not-found` | no such source, account, conversation or operation | 5 |
@@ -59,10 +184,24 @@ permissions says to run the command as `sudo -u akoe`. An `unknown` outcome is
 an answer, not an error, and `akoe` prints it on stdout and exits 6, so a
 program that reads only the exit code never takes it for success
 ([§FS-interfaces.4](../functional-spec/FS-interfaces.md#4-the-command-line-for-programs)). `wait` with nothing new is an answer too, and exits 75.
+These exit codes are `akoe`'s own and stay as they are.
+
+`akoe-forge reply` answers ephor a typed outcome instead ([§AR-forge.3](AR-forge.md#3-reply)):
+`refused`, `rejected`, `cannot-vouch` and a conversation's `not-found` become
+`{"status": "refused", "note": …}` with exit 0, the note built from the error's
+message, beside `accepted` and `unknown`. Only a failure to connect, a request
+`akoe-forge` cannot parse, `not-found` for the source or account, `wrong-socket`
+and `internal` stay non-zero, because then Akoe could not answer at all: with no
+account, it has no ledger to look in.
+`akoe-forge messages` and `settle` keep every error a non-zero exit, as ephor's
+contract asks of them ([§AR-forge.1](AR-forge.md#1-invocation)).
 
 **Example.** crop-warden's `akoe send` is refused because its key is already in
 the ledger with other words. It exits 2 and prints `mail-sourcing: refused: key
-lead-12-outreach-1 is operation 41 with a different body`.
+lead-12-outreach-1 is operation 41 with a different body`. A reply through
+`akoe-forge` on `slack-ag-rooms`, which cannot send, is answered `refused` too,
+and `akoe-forge` prints `{"status": "refused", "note": "slack-ag-rooms: this
+account cannot send; nothing sent"}` with exit 0.
 
 ## 4. Versions
 

@@ -9,22 +9,26 @@ Message ids and threads are [§FS-names](FS-names.md#fs-names-a-conversations-id
 ### 1.1 No listener and no body store
 
 A mail account has no listener. Each `messages` call reads the account's
-declared incoming and Sent scopes ([§FS-record.7](FS-record.md#7-declared-scope)) from the server at that moment.
-Akoe keeps no copy of incoming message bodies; what it keeps for mail is the
-record of [§FS-record.2.2](FS-record.md#22-record-and-cache).
+declared incoming, archive and Sent folders ([§FS-record.7](FS-record.md#7-declared-scope)) from the server at
+that moment. The archive folder that settle moves threads into
+([§FS-interfaces.3.3](FS-interfaces.md#33-settle)) is part of every read, so a settled thread stays observed
+and a later reply in it arrives. Akoe keeps no copy of incoming message bodies;
+what it keeps for mail is the record of [§FS-record.2.2](FS-record.md#22-record-and-cache).
 
 **Example.** The owner's mailbox `owner@example.org` holds a supplier thread.
 Between refreshes Akoe holds no connection to the server and has no file
 containing the supplier's words; the next refresh reads them from the server.
 
 A complete read is complete for the declared scope, which may begin at a start
-date the person chose ([§FS-record.7](FS-record.md#7-declared-scope)). The read lists every message in scope
-and fetches the words only of the conversations that are not retired. What one
-read costs on a mailbox of ten thousand and of a hundred thousand messages is
-measured on synthetic mailboxes before any real account is read, and stated
-here.
+date the person chose ([§FS-record.7](FS-record.md#7-declared-scope)). The read lists every message of each
+thread the scope selects, including a selected thread's messages from before
+the start date, and fetches the words only of the conversations that are not
+retired. For the scope offered first ([§FS-record.7.2](FS-record.md#72-the-mail-scope-offered-at-activation)), the read also uses all of
+Sent, whatever its date, to know whom the owner has written to. What one read costs on a mailbox of ten
+thousand and of a hundred thousand messages is measured on synthetic mailboxes
+before any real account is read, and stated here.
 
-Source: V-A04; settled 2026-10-13.
+Source: V-A04, matters V-A04, matters V-A13; settled 2026-10-13, amended 2026-12-05 because a start date now selects whole threads and every read takes in the archive folder settle moves threads into.
 
 ### 1.2 The read is the observation
 
@@ -68,14 +72,21 @@ The store holds two kinds of data. The **record** cannot be rebuilt from the
 network and is backed up:
 
 - the conversation ids Akoe issued, and their aliases ([§FS-names.1](FS-names.md#1-conversation-ids));
+- the units Akoe issued for each stream: their ordinals, when each opened and
+  closed and why, and the unit each message was recorded into
+  ([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes), [§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). Membership was fixed against what Akoe could vouch
+  for at the time, so no later read of the network can rebuild it;
 - the operation ledger ([§FS-sending.1](FS-sending.md#1-operations-and-the-ledger));
 - the messages a keeper received ([§FS-record.3](FS-record.md#3-keepers)), which are the only record that
   they arrived;
 - each account's verified remote identity ([§FS-names.4.1](FS-names.md#41-the-account-namespace)).
 
-The record also holds each retirement, with the generation its conversation had
-when it was retired ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act)), because no network can say what a person
-retired.
+The record also holds what only a person decided, because no network can say
+it: each retirement, naming the retired unit and the last change that unit had
+when it was retired ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act)), so that a later inbound member, or an
+inbound edit or deletion, of that unit reactivates it and traffic in another unit of the same
+stream does not; and each gap a person acknowledged, with its exact interval, which stays an
+exception to the account's coverage for good ([§FS-record.3.4](FS-record.md#34-gaps)).
 
 The **cache** can be rebuilt from the network: the index of mail headers, and the
 messages of the networks read from their history ([§FS-record.3.1](FS-record.md#31-what-is-kept)). Deleting
@@ -90,7 +101,7 @@ been deleted and rebuilt, the thread would come back as `mail-me:k0` with no
 draft, and an `unknown` send on `k1` would be forgotten, so a second press could
 send twice.
 
-Source: V-A04, V-A21, V-C10; settled 2026-10-13.
+Source: V-A04, V-A21, V-C10, matters V-A01, matters V-A02, matters V-A17, matters V-C10; settled 2026-10-13, amended 2026-12-05 because a retirement now names one unit of a stream.
 
 ### 2.3 Backup is a person's act
 
@@ -104,15 +115,22 @@ A record restored with `akoe restore <dir>` may lack operations admitted after
 the copy was made, so a request that matched one of them would be sent again.
 A restored account therefore sends nothing until a person runs `akoe
 release-restore <account>`, having checked the network for what went out since
-the copy.
+the copy. The lookup still comes first ([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)): a replay of an operation
+in the restored ledger answers its recorded outcome. Anything new is held,
+because Akoe cannot tell it from an operation admitted after the copy: it
+answers `unknown`, through `akoe-forge` with exit 0 ([§FS-interfaces.3.2](FS-interfaces.md#32-reply)), so ephor
+holds the saved send for a person rather than end it as not sent.
 
 **Example.** The disk holding `/var/lib/akoe` fails. The owner restores
-yesterday's copy and pairs `mail-me` again. `p` on a draft is refused with
-`mail-me: refused: restored from a copy of 2026-10-12; check what was sent since
-and run akoe release-restore mail-me`. The owner finds this morning's reply in
-Sent, resolves the draft in ephor as sent, and releases the account.
+yesterday's copy and pairs `mail-me` again. `p` on a draft is answered
+`unknown`, with the note `mail-me: restored from a copy of 2026-10-12; this
+reply may have gone out after the copy; check what was sent since and run akoe
+release-restore mail-me`, while a replay of operation 7, accepted before the
+copy was made, still answers `accepted`. ephor holds the send. The owner finds
+this morning's reply already in Sent, resolves the held send in ephor as sent,
+and releases the account.
 
-Source: V-A04, V-A21; settled 2026-10-13.
+Source: V-A04, V-A21, matters V-A12; settled 2026-10-13, amended 2026-12-05 because a reply through `akoe-forge` now answers a typed outcome, and a restored ledger cannot show that a new request was never sent.
 
 ## 3. Keepers
 
@@ -139,7 +157,7 @@ network whose library fails them leaves scope alone; a failure of Akoe's own
 keeper core, its lease, its commit before acknowledgement or its replay after a
 kill, removes every keeper.
 
-Source: V-A01, V-A02, V-A04; settled 2026-10-13.
+Source: V-A01, V-A02, V-A04; the owner's choice of 2026-10-13; settled 2026-10-13.
 
 ### 3.2 The vouching lease
 
@@ -183,7 +201,7 @@ Source: V-A05.
 A restart, reconnect or resume that reveals an interval Akoe cannot recover
 makes the source fail, naming the account and the interval. "The network has
 no catch-up" is not proof that nothing was missed. A gap that cannot be
-backfilled stays a failure.
+backfilled stays a failure until a person acknowledges it.
 
 **Example.** The WhatsApp keeper restarts after its linked device was offline
 longer than the network queues messages for it. The source fails with
@@ -191,12 +209,32 @@ longer than the network queues messages for it. The source fails with
 recovered`, and ephor shows `wa-me` rows as stale.
 
 A person acknowledges a gap with `sudo -u akoe akoe ack-gap <account> <gap>`,
-having looked at the network for what the interval held. The acknowledgement is
-recorded, `akoe config show` lists it, and the source answers again. The forge
-answer cannot say that messages may be missing, so nothing in it marks the gap;
-the person's acknowledgement is the only way past it.
+having looked at the network for what the interval held. The acknowledgement
+records that exact interval, for good, as an exception to what the account's
+record covers: the record keeps it ([§FS-record.2.2](FS-record.md#22-record-and-cache)), and `akoe config show` lists
+it from then on. It does not vouch for now. The source answers again only once
+current observation is re-established, meaning the keeper holds its lease again
+([§FS-record.3.2](FS-record.md#32-the-vouching-lease)); a keeper that still cannot see the network keeps failing after
+the acknowledgement. The forge answer cannot say that messages may be missing,
+so nothing in it marks the gap; the person's acknowledgement is the only way
+past it.
 
-Source: V-A05; settled 2026-10-13.
+While a gap is unacknowledged, Akoe's status row `akoe:attention` lists it,
+naming the account, the interval and `akoe ack-gap`, and asks for the person
+([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)); the source still fails. A person acknowledging a gap may
+choose a period during which the row lists the interval as a receipt. The
+receipt never asks for the person and leaves the row when its period ends; the
+interval stays in the record and in `akoe config show` for good.
+
+**Example.** A keeper gap on `wa-me` from 2026-12-01T08:00Z makes `messages`
+fail, and `akoe:attention` asks for the owner. The owner checks the phone and
+acknowledges the interval, choosing a week's receipt. Once the keeper observes
+WhatsApp again, `messages` answers; the row lists the interval for that week
+without asking for anyone, and the interval is listed for good in the record and
+in `akoe config show`. Had the keeper still been cut off, `messages` would have
+kept failing with `wa-me: cannot vouch` after the acknowledgement.
+
+Source: V-A05, matters V-A17, matters V-C10, matters ruling V-D03; settled 2026-10-13, amended 2026-12-05 because an acknowledgement records the interval for good and vouches for nothing now, so the source answers again only once the keeper observes the account.
 
 ### 3.5 A kill loses no received message
 
@@ -248,49 +286,113 @@ Source: V-A05; settled 2026-10-13.
 
 ### 4.1 Retirement is a person's act
 
-A conversation leaves Akoe's answers only when a person runs `akoe retire` on
-it ([§FS-interfaces.7](FS-interfaces.md#7-commands-for-a-person)). Akoe infers no retirement, from age or from the owner having had the last
-word. Retiring hides the conversation from the source's answers and changes
-nothing in the remote mailbox or chat. A new inbound message reactivates it.
+Akoe takes a conversation out of its answers only on a person's act: a person
+runs `akoe retire` on it ([§FS-interfaces.7](FS-interfaces.md#7-commands-for-a-person)), or chooses a declared scope that leaves
+it out, a room set to `none` or a conversation excluded by name
+([§FS-record.7.1](FS-record.md#71-attention-per-room-and-exclusion-by-name)). A mail thread deleted from the server, or moved out of the folders the
+scope reads, also leaves the answer, because mail is read from the server
+([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)). Akoe infers no retirement, from age or from the owner having had the
+last word. Retirement applies to one unit: a thread, an episode or an exchange
+([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes), [§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). Retiring hides that unit from the source's answers and
+changes nothing in the remote mailbox or chat.
 
-**Example.** The owner's last WhatsApp message to a contact is "I will check
-tomorrow", and then nothing. On day 90 the contact writes. The row waits, with
-"I will check tomorrow" still in its history and in the `answer` dossier.
+Leaving Akoe's answer is also the only way a finished conversation leaves
+ephor's feed. ephor retires no conversation work itself, and it keeps a reported
+conversation that is not waiting in its all-items view and in `ephor feed`
+indefinitely; once Akoe stops reporting the conversation, its work rows leave
+the feed and stay only on ephor's work board ([§FS-loop.3.4](FS-loop.md#34-an-answered-conversation-stays-until-a-person-retires-it)). Two things that
+look like an ending are not retirements. Settling a conversation at its network
+([§FS-interfaces.3.3](FS-interfaces.md#33-settle)) leaves it in the source's answers; ephor's done mark, written
+by `m` or by an accepted settle, only clears it from the overview's unread view.
+An episode's close only fixes which messages belong to it, so the closed episode
+stays in every answer until a person retires it ([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes)).
 
-Source: V-A07.
+A retired unit comes back when it changes: when a new inbound message becomes
+its member, or when an inbound edit or deletion, one that none of the owner's
+identities made, changes one of its messages ([§FS-record.6.4](FS-record.md#64-a-late-edit-or-deletion-stays-in-its-unit-and-brings-it-back)). A message that
+arrives after an episode has closed opens the next episode. After an exchange
+has sealed, a message that addresses the owner opens the next exchange, and any
+other message joins no unit ([§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). Neither joins the closed unit, so a
+retired closed unit stays retired until someone else changes one of its own
+messages. Reactivation is judged per unit, not by the stream's generation,
+which traffic in any unit of the stream advances.
+
+**Example.** In a WhatsApp DM, Ana asks the owner to check a delivery date, and
+the owner answers "I will check tomorrow". No task is open, and after 12 vouched
+hours of quiet, episode `~3` closes. It stays reported: one `m` clears it from
+the overview's unread view, it stays in the all-items view and in `ephor feed` until a
+person retires it, and it stays in `akoe thread` and on the phone. On day 90 Ana
+writes "So, did you check?", which opens `~4`. `~4` waits, and neither its
+history nor its `answer` dossier holds "I will check tomorrow": that stays in
+`~3`.
+
+A site can offer `akoe retire` on Akoe's rows through the action menu `x` opens
+on ephor's overview, as an action in ephor's site configuration rather than a built-in key. The
+action is filtered to Akoe's message sources and runs with `"cwd": "root"`,
+which works for a row under `me` although `me` has no checkout. It is not marked
+`background`, so ephor runs it in the terminal it hands over, and it stays a
+person's command at a terminal ([§FS-interfaces.7](FS-interfaces.md#7-commands-for-a-person)).
+
+**Example.** On an old WhatsApp episode row the reader opens `x` and picks
+"retire in Akoe". ephor runs `sudo -u akoe akoe retire "$EPHOR_ITEM_ID"`, the
+row's key `<provider>:<id>`, in `me`'s registry root; sudo asks for the owner's
+password, and the episode leaves the next answer.
+
+Source: V-A07, matters V-A01, matters V-A02, matters V-A03, matters V-A05, matters V-A09, matters V-A10, matters V-A13, matters V-A17, matters V-C01, matters V-C02, matters V-C07, matters V-C14, matters ruling V-D01; ephor's FS-004-quick-actions.3; amended 2026-12-05: the example, because the episode cut leaves the old promise in the closed unit; reactivation, so that a changed retired offer reappears; and retirement now names one unit, and a narrowed declared scope also takes a conversation out.
 
 ### 4.2 Nothing is deleted or cut automatically
 
-Akoe deletes nothing automatically and caps no conversation: a reported
-conversation carries every message Akoe holds for it, because ephor's answer
-has no way to say that messages were left out. Purging a retired conversation's
-words is a separate, deliberate act.
+A reported conversation, a thread, an issued episode or an exchange, carries
+every message Akoe holds as its member. Akoe deletes nothing automatically and
+caps no unit. An exchange's members are the messages the room's chosen
+`addressed` selection admits ([§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). ephor's answer still has no way to
+say that messages were left out, so what `addressed` leaves out is stated at
+activation ([§FS-record.7.1](FS-record.md#71-attention-per-room-and-exclusion-by-name)). Akoe invents no "earlier messages" placeholder, and
+asks ephor for no count of omitted messages: today's ephor would ignore one,
+and a count alone would not make waiting or drafting safe. Purging a retired
+conversation's words is a separate, deliberate act.
 
-**Example.** A family group with 300 messages is reported with all 300. Cut to
-the last 50, it would still wait on "Are you coming Sunday?", but a drafted
-answer would read a history that silently starts in the middle.
+**Example.** A family group with 300 messages is reported as its episodes, each
+with all its members. Cut to the last 50 of its open episode, it would still
+wait on "Are you coming Sunday?", but a drafted answer would read a history
+that silently starts in the middle. A Slack thread with 300 messages is
+reported with all 300.
+
+An episode carries only its own messages. Nothing from the previous episode is
+prepended or marked as context. Context returns only if ephor gains a supported
+way to show a message as context that counts for neither placement nor waiting,
+with draft handling defined: the optional ephor change matters E1
+([§FS-loop.7.1](FS-loop.md#71-e1-a-message-shown-as-context)).
+
+**Example.** On day 90 in the example of [§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act), `~4` holds only "So, did
+you check?" and what follows; `~3`'s last turn is not copied in.
 
 A person purges a retired conversation's words with `sudo -u akoe akoe purge
 <account> <conversation>`. It refuses a conversation that is not retired, or
-that has an `unknown` operation no person has resolved. It deletes the messages
-Akoe holds, and keeps the conversation's ids, its aliases and its operations;
-each operation keeps a hash of its payload in place of the words, so an
-identical request is still recognised ([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)). A purged conversation
-that a new message reactivates starts from that message.
+that has an `unknown` operation no person has resolved; for an episode or an
+exchange, that is any such operation on its stream, where operations belong
+([§FS-sending.3](FS-sending.md#3-unknown-blocks-the-thread)). It deletes the messages Akoe holds for it, and keeps the
+conversation's ids, its aliases and its operations; each operation keeps a hash
+of its payload in place of the words, so an identical request is still
+recognised ([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)). A purged conversation that a new inbound message, or
+an inbound edit or deletion of one of its messages, reactivates starts from that
+change.
 
-Source: V-A07, V-C11; settled 2026-10-13.
+Source: V-A07, V-C11, matters V-A01, matters V-A02, matters V-A07, matters V-A09, matters V-A10, matters V-A17, matters V-C02; settled 2026-10-13, amended 2026-12-05 because the reported unit is now a thread, an issued episode or an exchange, each whole over its members.
 
 ### 4.3 A full quota fails the source
 
 An account may declare a byte quota for its record. When the quota is full, the
 source fails as a whole, naming the account and the bytes. Akoe never drops
-messages to stay under it.
+messages to stay under it. While the quota is full, or past the warning level
+the account declares beside it, Akoe's status row `akoe:attention` lists it and
+asks for the person ([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)).
 
 **Example.** `wa-me` declares a quota of 2 GiB. When it is reached, the source
-fails with `wa-me: record quota 2147483648 bytes reached`, and every message
-already recorded stays.
+fails with `wa-me: record quota 2147483648 bytes reached`, every message
+already recorded stays, and `akoe:attention` under `me` lists `wa-me`'s quota.
 
-Source: V-A07.
+Source: V-A07, matters ruling V-D03; settled 2026-12-05.
 
 ## 5. Receiving has no side effects
 
@@ -299,12 +401,14 @@ can see: no read receipts, typing indicators, presence, automatic reactions, or
 `\Seen` flags, and no label or flag written on reception. Each invariant holds
 below the library boundary too, and each has a test. A transport-level delivery
 acknowledgement that the protocol requires is kept distinct from a human read
-receipt.
+receipt. Settle is neither reading nor reception: it is the reader's own move,
+and the archive it makes is meant to show in the owner's other clients
+([§FS-interfaces.3.3](FS-interfaces.md#33-settle)). Nothing received ever settles.
 
 **Example.** A supplier's mail is read through ephor. It stays unread in the
 owner's desktop client, and no read-receipt mail goes to the supplier.
 
-Source: V-A16, V-A17.
+Source: V-A16, V-A17, matters V-C12; settled 2026-12-05.
 
 ## 6. Own messages, edits and deletions
 
@@ -326,20 +430,33 @@ Source: V-A02, V-A16, V-C05.
 Where a network reports an edit, Akoe records a new revision of the message;
 where it reports a deletion, a tombstone. Where a network cannot report them,
 Akoe says so rather than implying that nothing was edited
-([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)). An edit or a deletion advances the thread's generation
-([§FS-sending.4](FS-sending.md#4-the-thread-generation)).
+([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)). An edit or a deletion advances the generation of its thread or
+stream ([§FS-sending.4](FS-sending.md#4-the-thread-generation)).
 
 The forge answer reports a revised message in place, with the words of its
-newest revision and its first time, author and `mine` unchanged. A deleted
-message stays in place with the words `(message deleted)`. Each message also
-carries Akoe's own keys `revision`, a number from 1, and `deleted`, a boolean;
-ephor ignores keys it does not know, and `akoe thread` shows them.
+newest revision and its first time, author and `mine` unchanged; its time keeps
+the network's full precision. No marker such as "[edited]" is added to the
+words, so a drafted answer never quotes words the author did not write. A
+deleted message stays in place with the network's own deletion text where the
+network gives one, and otherwise with the neutral `(message deleted)`. It never
+shows the deleted words.
 
-**Example.** A contact on Signal edits "€100" to "€1,000". Akoe records
-revision 2 of that message, and a draft made against revision 1 is refused as
-stale ([§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused)).
+Each message also carries Akoe's own keys `revision`, a number from 1, and
+`deleted`, a boolean, and a message at revision 2 or later carries `edited:
+true`. `edited` and `deleted` are the fields of the optional ephor change
+matters E3 ([§FS-loop.7.3](FS-loop.md#73-e3-edits-and-deletions-as-fields)), sent now so that a future ephor can read them.
+Today's ephor ignores keys it does not know: such a key is safe to send and
+changes nothing ephor shows or decides, so no rule of Akoe's relies on ephor
+reading one. `akoe thread` shows them.
 
-Source: V-A16, ruling V-D04; settled 2026-10-13.
+**Example.** On Signal, Ana edits "€100" to "€1,000". Akoe records revision 2
+of that message, and a draft made against revision 1 is refused as stale,
+naming the edit ([§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused)). The message reads "€1,000" at its original time, with no
+"[edited]" prefix. It is reported with `"revision": 2` and `"edited": true`, and
+shows in ephor exactly as it would without those keys; only its words show the
+edit.
+
+Source: V-A16, ruling V-D04, matters V-A08, matters V-A17, matters V-C03; settled 2026-10-13, amended 2026-12-05 because a deleted message now shows the network's own deletion text where it gives one, and an edited message carries `edited` for the optional ephor change E3.
 
 ### 6.3 What a network cannot report is stated
 
@@ -361,29 +478,136 @@ words in the answer, as the owner was told.
 
 Source: V-A16; settled 2026-10-13.
 
+### 6.4 A late edit or deletion stays in its unit and brings it back
+
+An edit or deletion of a message in a closed episode, a sealed exchange or an
+old thread is recorded in that message's own unit, under its original key, and
+the unit's update time becomes the time of the change. It is never copied into
+the current episode. It advances the generation of its thread or stream
+([§FS-sending.4](FS-sending.md#4-the-thread-generation)), so a draft made before it, in that thread or in any unit of the
+stream, is refused and the refusal names the change ([§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused)). An inbound
+edit or deletion, one that none of the owner's identities made, brings the unit
+back if a person had retired it ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act)). Whether the unit then waits is
+ephor's to decide from its messages, as for any other.
+
+This works because units are cut from one physical stream, which keeps one
+generation; it is first useful on a network that reports edits
+([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)).
+
+**Example.** Weeks after `~3` closed, Ana edits "€100" to "€1,000" in it. `~3`
+comes back into the feed with the new words although the owner had retired it,
+`~4` is unchanged, and a draft prepared in `~4` before the edit is refused,
+naming the edit.
+
+Source: matters V-A09, matters V-A17; settled 2026-12-05.
+
 ## 7. Declared scope
 
 Which messages an account answers for is chosen when the account is activated,
 from choices that each say what they leave out. No filter applies that nobody
-chose. `akoe config show` reports the chosen scope. A chosen boundary is not a
-claim that the mail it leaves out was irrelevant, and ephor grows no newsletter
-policy.
+chose, and no choice takes effect until the person confirms it. `akoe config
+show` reports the chosen scope, every room seen with its attention mode, every
+exclusion and the archive folder. A chosen boundary is not a claim that the
+mail it leaves out was irrelevant, and ephor grows no newsletter policy. There
+is no automatic age limit: every selected conversation the person has not
+retired is reported ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act)).
 
 | Network | Choices |
 |---|---|
-| mail | the folders or labels read; "all delivered mail", or "To or Cc without a List-Id", which leaves out Bcc-only mail and mailing lists |
-| WhatsApp, Signal | direct chats, groups, or both; or a named list of either |
-| Slack, Discord | every conversation the token can see, or a named list of them |
-| Matrix | every room the account has joined, or a named list of them |
+| mail | the folders or labels read, among them the archive folder settle moves threads into, if the account names one; the scope offered first, or all delivered mail from the beginning ([§FS-record.7.2](FS-record.md#72-the-mail-scope-offered-at-activation)); senders excluded by name |
+| WhatsApp, Signal | direct chats, groups, or both, or a named list of either; each group's attention mode ([§FS-record.7.1](FS-record.md#71-attention-per-room-and-exclusion-by-name)); direct chats excluded by name |
+| Slack, Discord | every conversation the token can see, or a named list of them; each room's attention mode; direct conversations excluded by name |
+| Matrix | every room the account has joined, or a named list of them; each room's attention mode; direct rooms excluded by name |
 
-Every network's scope may also carry a start date. Nothing sent before it is
-answered, which bounds the first read of a large mailbox; the date is shown and
-chosen like any other boundary. A split account declares each of its scopes
-under a name ([§FS-interfaces.1.2](FS-interfaces.md#12-each-source-has-its-own-block)).
+A mail account that names no archive folder refuses settle
+([§FS-interfaces.3.3](FS-interfaces.md#33-settle)).
 
-**Example.** At activation the owner is offered "To/Cc and no List-Id", told
-that it leaves out Bcc-only mail and mailing lists, and picks "all delivered
-mail" instead. A supplier invoice sent through a list then appears, and
-`akoe config show` reports the scope as "all delivered mail".
+Every network's scope may also carry a start date, which bounds what every read
+of a large mailbox lists. It is a fixed calendar date the person confirms at
+activation, and it never moves: a date that advanced with time would be the age
+horizon [§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act) forbids. A start date selects whole units, not a suffix of
+their history. A thread, mail or native, with a message on or after the date
+that its scope admits is reported whole, its earlier messages included, and one
+wholly before the date is not reported. A stream is cut into units only from
+its first message on or after the date, so no episode or exchange reaches back
+before it ([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes)). A split account declares each of its scopes under a
+name ([§FS-interfaces.1.2](FS-interfaces.md#12-each-source-has-its-own-block)).
 
-Source: V-A16; settled 2026-10-13.
+**Example.** `slack-ag`'s start date is 2026-11-05. A channel thread begun in
+October that got a reply on 2026-11-10 is reported with every message, the
+October ones included; a thread whose last message is from October is not
+reported. In March the date is still 2026-11-05.
+
+Source: V-A16, matters V-A03, matters V-A04, matters V-A13, matters V-A17, matters V-C02; settled 2026-10-13, amended 2026-12-05 because a start date now selects whole units and never moves, and the scope names the archive folder settle needs.
+
+### 7.1 Attention per room and exclusion by name
+
+For each room, the person chooses whether Akoe reports everything in it, only
+what addresses the owner, or nothing:
+
+- `all` reports the room's native threads, and its stream cut into episodes
+  ([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes));
+- `addressed` reports the room's stream as exchanges, each opened by a native
+  mention, reply or quote of the owner ([§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)), and of its native threads
+  those in which a message addresses the owner natively or one of the owner's
+  identities wrote, each whole and never cut ([§FS-names.1.1](FS-names.md#11-network-native-where-that-is-enough));
+- `none` reports nothing from the room.
+
+This is a choice of what the source reports, which ephor leaves to the source
+("the conversations addressed to the user"); it is not waiting policy, which
+stays ephor's. The activation offers `addressed` first and shows what it would
+leave out. Nothing is excluded until the person chooses, so a room with no
+chosen mode is read as `all`. A change of a room's mode seals its open unit, and
+the numbering continues ([§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)).
+
+A direct conversation has no attention mode, but the person may exclude one by
+name, such as a delivery bot's chat; on mail, where each message can start a
+new thread, the exclusion names the sender's address. An exclusion stops that
+conversation or sender for good, which settle cannot do ([§FS-interfaces.3.3](FS-interfaces.md#33-settle)).
+`akoe config show` lists every room seen with its mode, and every exclusion.
+
+**Example.** The activation shows that with `addressed`, a family group's
+unaddressed "Are you coming Sunday?" would be left out, and the person sets that
+small group to `all` once. A delivery bot that writes in a WhatsApp chat every
+day is excluded by name, and `akoe config show` lists both the group's mode and
+the exclusion.
+
+Source: matters V-A01, matters V-A02, matters V-A03, matters V-A13, matters V-A17; ephor's FS-001-forge-interface.1; settled 2026-12-05.
+
+### 7.2 The mail scope offered at activation
+
+A mail account's activation offers two choices, the filtered one first, and
+nothing takes effect until the person confirms one:
+
+- from a start date, mail from people the owner has written to, plus mail To
+  or Cc the owner that carries none of the list or bulk headers `List-Id`,
+  `List-Unsubscribe` and `Precedence: bulk`;
+- all delivered mail, from the beginning.
+
+The filtered choice's start date is filled in 30 days before the activation and
+shown as a real date. A thread with a message on or after that date that the
+filter admits, or that one of the owner's identities sent, is selected, and
+reported whole ([§FS-record.7](FS-record.md#7-declared-scope)). "Written to" means a recipient of a message the
+owner was observed to send, in Sent or as an operation Akoe recorded
+`accepted`, whenever it was sent: the start date selects threads, never whom
+the owner has written to, so every message in Sent counts, from before the date
+too, with its To, Cc and Bcc recipients. A failed or refused attempt adds no
+one, and writing to a list address brings that list's mail in. Each choice spells out
+what it leaves out. For the filtered one that is a first Bcc-only invoice from
+someone the owner never wrote to, list and bulk mail from strangers, and
+threads with nothing on or after the date. The synthetic proof uses all
+delivered mail plus Sent.
+
+**Example.** An activation on 2026-12-05 offers "from 2026-11-05: mail from
+people you have written to, plus mail to you that is not list or bulk mail",
+beside "all delivered mail, from the beginning", each saying what it leaves
+out. Once the person confirms the first, a newsletter carrying `List-Id` is
+left out, and a thread begun in October that got a reply on 2026-11-10 is
+reported with every message.
+
+**Example.** Offered the same two choices, another owner picks "all delivered
+mail, from the beginning". A supplier invoice sent through a list then appears,
+and `akoe config show` reports the scope as "all delivered mail, from the
+beginning".
+
+Source: V-A16, matters V-A04, matters V-A17; settled 2026-10-13, amended 2026-12-05 because "To or Cc without a List-Id" kept most bulk mail and dropped list mail from people the owner writes to.

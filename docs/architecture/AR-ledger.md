@@ -5,6 +5,12 @@ crate is `akoe-ledger`, which holds the rules and calls the store and the
 adapter through traits, so it is tested without a network or a disk
 ([§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules)).
 
+A conversation here is the physical one the store keeps, one `conversation`
+row ([§AR-store.2](AR-store.md#2-the-record-tables)). Where a stream is reported in units, as episodes
+`<stream>~<n>` ([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes)) or as exchanges in a room read `addressed`
+([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)), the conversation is the whole stream: its operations, its
+generation and what blocks it belong to the stream, and every unit shares them.
+
 ## 1. An operation's states
 
 ```text
@@ -38,11 +44,18 @@ message with `Message-ID: <akoe.7.3f9c@example.org>`, uid 1000, as `ephor`.
 
 ## 2. Admission is one transaction in the account's actor
 
-The actor admits a request in one store transaction, testing in the order of
-[§FS-sending.5](../functional-spec/FS-sending.md#5-admission):
+The actor admits a request in one store transaction, testing in the order
+below. [§FS-sending.5](../functional-spec/FS-sending.md#5-admission) states each test; its lookup comes before every refusal, so
+a request the ledger already holds is answered as recorded, whatever would
+refuse a new one.
 
 1. **Lookup.** Find an operation with the same destination and identity (for a
    reply, conversation key, generation and text; for a send, the caller key).
+   A reply's conversation key and generation are its descriptor's
+   ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)); on a stream the key is the stream's, so an operation is found
+   through the descriptor it was drafted on even after a newer unit opened. The
+   lookup reads only the ledger: it needs no lease and runs on a restored
+   account too.
    - Found `accepted`: answer it, reconciled; send nothing.
    - Found `unknown` with the finding `sent`: answer it as accepted, saying a
      person found it sent; send nothing.
@@ -53,24 +66,55 @@ The actor admits a request in one store transaction, testing in the order of
      operation.
    - A caller key found with a different identity: refuse, naming it
      ([§FS-sending.7](../functional-spec/FS-sending.md#7-new-outbound-mail-takes-a-caller-key)).
-2. **Blocked.** Any `unknown` operation without a finding on the conversation:
-   refuse `blocked`, naming it.
-3. **Stale.** The request's generation is older than the conversation's:
-   refuse `stale`, naming the newest message.
-4. **Used generation.** An operation at this generation with another identity,
+2. **Restored.** An account restored from a copy that no person has released
+   yet: answer `unknown`, naming the copy, and write nothing, because the
+   request may match an operation admitted after the copy ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act)).
+   This comes before the Vouch step, since a restored keeper starts without its
+   lease.
+3. **Vouch.** A keeper account without its lease ([§AR-networks.3](AR-networks.md#3-the-lease)): refuse
+   `cannot-vouch`, "cannot vouch it has seen the newest messages; nothing
+   sent" ([§FS-sending.5.6](../functional-spec/FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new)).
+4. **Blocked.** Any `unknown` operation without a finding on the conversation:
+   refuse `blocked`, naming it. On a stream that is any operation in any of its
+   units, so an `unknown` from `~3` blocks a reply in `~4`.
+5. **Stale.** The request's generation is older than the conversation's:
+   refuse `stale`, naming the fact that moved it on from the request's
+   generation: a message, a revision or a tombstone, with the unit it belongs
+   to if any, a tombstone named by its author and time and never by the deleted
+   words; an accepted operation; or a finding of `sent`
+   ([§FS-sending.5.3](../functional-spec/FS-sending.md#53-a-stale-never-sent-draft-is-refused)). Each such fact records the generation it advanced to
+   ([§AR-store.2](AR-store.md#2-the-record-tables)), which is how the actor finds it.
+6. **Used generation.** An operation at this generation with another identity,
    unless it is `rejected` or found `not-sent`: refuse, naming it
    ([§FS-sending.5.4](../functional-spec/FS-sending.md#54-a-used-generation-refuses-a-different-payload)).
-5. **Allowed.** For `send`, the `--as` project is in the account's `senders`;
-   for a reply from ephor, the account has `replies` on ([§FS-sending.8](../functional-spec/FS-sending.md#8-the-sender-allowlist-guards-against-mistakes)).
-6. **Admit.** Render the frozen bytes, assign the native id, insert the
+7. **Allowed.** The account can send at all (its adapter's `can_send`,
+   [§AR-networks.2](AR-networks.md#2-the-adapter-traits)); for `send`, the `--as` project is in the account's
+   `senders`; for a reply from ephor, the account has `replies` on
+   ([§FS-sending.8](../functional-spec/FS-sending.md#8-the-sender-allowlist-guards-against-mistakes)). Otherwise refuse, naming why, such as "this account cannot
+   send"; through `akoe-forge` that is the typed `refused` with exit 0
+   ([§AR-forge.3](AR-forge.md#3-reply)).
+8. **Admit.** Render the frozen bytes, assign the native id, insert the
    operation as `admitted`.
 
 A refusal writes nothing. Because the actor handles one request at a time, two
 identical requests arriving together are admitted once and answered twice.
 
 **Example.** Case (d) of [§FS-sending.6](../functional-spec/FS-sending.md#6-the-five-cases): the saved generation-3 request arrives
-after the conversation reached generation 5. Step 1 finds operation 7 accepted
-and answers it; step 3, which would have refused it as stale, never runs.
+after the conversation reached generation 5. The lookup finds operation 7
+accepted and answers it; the Stale step, which would have refused it, never
+runs.
+
+**Example.** On `wa-me`, operation 7 was accepted, operation 10 is `unknown`,
+and the keeper has lost its lease. An exact replay of 7 is found by the lookup
+and answered accepted; an exact replay of 10 is answered `unknown`, naming it.
+A new reply that matches neither reaches the Vouch step and is refused
+`cannot-vouch`, "cannot vouch it has seen the newest messages; nothing sent".
+
+**Example.** Operation 14, a reply drafted in
+`wa-me-direct:15550142@s.whatsapp.net~3`, is `unknown`, and the stream has
+since opened `~4`. A reply drafted in `~4` matches nothing
+at the lookup and is refused at the Blocked step, naming operation 14: the two
+units are one stream with one ledger.
 
 ## 3. The attempt protocol
 
@@ -85,8 +129,8 @@ An attempt is bracketed by two transactions:
    ([§AR-ledger.5](AR-ledger.md#5-the-generation)).
 
 The actor serves other requests on the same account while an attempt is
-in flight, but admits none on the attempting operation's conversation: step 2 of
-admission treats `attempting` as blocking, like `unknown`.
+in flight, but admits none on the attempting operation's conversation: the
+Blocked step of admission treats `attempting` as blocking, like `unknown`.
 
 Work that follows acceptance and touches the network again, such as applying a
 label ([§FS-interfaces.5](../functional-spec/FS-interfaces.md#5-labels-are-the-senders-act)) or filing the sent copy ([§FS-sending.11](../functional-spec/FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)), is a
@@ -116,20 +160,33 @@ resolves it.
 
 ## 5. The generation
 
-Each conversation has a generation in the store. It advances, in the same
-transaction as the fact behind it:
+Each conversation has one generation in the store, on its `conversation` row;
+on a stream reported in units, every unit shares it. It advances in the same
+transaction as the fact behind it, and the fact records the generation it
+advanced to, so the Stale step can name it ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)):
 
-- once per message the first time Akoe observes it, by its native id; Akoe's own
-  accepted message, read back later with the native id Akoe assigned, does not
-  advance it again;
+- once per message the first time Akoe observes it, by its native id, whether
+  or not a reported unit holds it; Akoe's own accepted message, read back later
+  with the native id Akoe assigned, does not advance it again;
 - once per operation recorded `accepted`, at that moment;
 - once per finding of `sent`, unless a message Akoe correlated with the
   operation already advanced it;
-- once per revision and once per tombstone ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones)).
+- once per revision and once per tombstone, whichever unit holds the message
+  ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones), [§FS-record.6.4](../functional-spec/FS-record.md#64-a-late-edit-or-deletion-stays-in-its-unit-and-brings-it-back)).
 
-These are [§FS-sending.4](../functional-spec/FS-sending.md#4-the-thread-generation)'s events, and they are exactly the moves ephor can
-also see, so the reply descriptor ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)) changes only when the
-thread has moved.
+These are [§FS-sending.4](../functional-spec/FS-sending.md#4-the-thread-generation)'s events. Not all of them are moves ephor sees: a
+room message an exchange leaves out, or an edit in an older unit, advances the
+generation while the newest unit shows ephor no new message. The reply
+descriptor ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)) changes with the generation all the same, on purpose,
+so a draft made before such a move is refused as stale: the stream moved under
+it even where the unit did not.
+
+**Example.** On `wa-me`, the stream with Ana is at generation 12 and ephor
+drafts "Lunch on Friday?" in `~4`, its newest unit. Ana then edits "€100" to
+"€1,000" in `~3`, which closed weeks ago. The revision advances the stream to
+13 and records 13; `~4` shows ephor no new message, but its descriptor now
+carries 13. After a refresh ephor refuses the draft itself; before one, `p`
+reaches Akoe and is refused `stale`, naming Ana's edit in `~3`.
 
 **Example.** Operation 7 is accepted at generation 3 and the conversation moves
 to 4. The next refresh reads the sent copy from Sent with `Message-ID:
@@ -141,13 +198,18 @@ generation at 4.
 `sudo -u akoe akoe resolve <account> <operation> sent|not-sent` records a
 person's finding on an `unknown` operation, with the evidence Akoe showed beside
 it ([§FS-sending.3](../functional-spec/FS-sending.md#3-unknown-blocks-the-thread)). `sent` advances the generation ([§AR-ledger.5](AR-ledger.md#5-the-generation)); `not-sent`
-does not. Either unblocks the conversation. The words match ephor's own
-`ephor reply ID --resolve sent|not-sent`, which settles ephor's saved send and
-not Akoe's ledger, so a person who resolves in one resolves in the other too
-([§FS-loop.4](../functional-spec/FS-loop.md#4-when-a-send-is-unknown)). Akoe never resolves an operation from evidence by itself,
-however strong the evidence.
+does not. Either unblocks the conversation, on a stream every unit of it. The
+words match ephor's own `ephor reply ID --resolve sent|not-sent`, which settles
+ephor's saved send and not Akoe's ledger. So a person resolves in Akoe first and
+then in ephor: ephor reports nothing back, so the actor cannot see a resolution
+made only in ephor, and the conversation stays blocked until `akoe resolve`
+records a finding ([§FS-loop.4](../functional-spec/FS-loop.md#4-when-a-send-is-unknown)). Until then the operation is among the items
+`akoe:attention` lists, whoever started it ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)). Akoe never
+resolves an operation from evidence by itself, however strong the evidence.
 
 **Example.** Operation 10 is `unknown`; a message with its `Message-ID` turns up
 in Sent and `akoe operation` shows it as evidence. The owner runs `sudo -u akoe
 akoe resolve mail-me 10 sent`; the conversation advances to the next generation
-and accepts replies again.
+and accepts replies again, and operation 10 leaves `akoe:attention`. Had the
+owner resolved it only in ephor, Akoe would have seen nothing: the next reply on
+the thread would still be refused, naming operation 10.

@@ -45,16 +45,20 @@ Source: V-A01, V-A02, V-A08.
 ## 3. `unknown` blocks the thread
 
 While any operation on a thread is `unknown`, Akoe admits no operation on that
-thread and refuses with a diagnosis naming the operation. Only a person resolves
-an `unknown`; Akoe never resolves one by itself and never resubmits. A message
-Akoe can correlate with the operation by a native id, such as the Message-ID it
-set, is shown beside the operation as evidence. Correlation is not resolution,
-and absence from the Sent folder does not prove that the network did not accept
-the message. After a person resolves an `unknown`, sending the same words again
-is a new operation.
+thread: an exact replay of the `unknown` operation answers `unknown`
+([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)), and any other request is refused with a diagnosis naming the
+operation. On a stream the thread is the whole stream, not one of its units
+([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes)): an `unknown` operation sent from `~3` blocks every other reply in
+the stream, `~4` included, until a person resolves it. Only a person resolves an `unknown`; Akoe never resolves
+one by itself and never resubmits. A message Akoe can correlate with the
+operation by a native id, such as the Message-ID it set, is shown beside the
+operation as evidence. Correlation is not resolution, and absence from the Sent
+folder does not prove that the network did not accept the message. After a
+person resolves an `unknown`, sending the same words again is a new operation.
 
-**Example.** Operation 10, "See you Monday", is `unknown`. Every reply to that
-thread is refused with `blocked: operation 10 may have been accepted`. A message
+**Example.** Operation 10, "See you Monday", is `unknown`. Every other reply to
+that thread is refused with `blocked: operation 10 may have been accepted`, and
+an exact replay of operation 10 answers `unknown` ([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)). A message
 with operation 10's Message-ID later appears in Sent; Akoe shows it beside
 operation 10, and the thread stays blocked until a person resolves it.
 
@@ -65,14 +69,21 @@ finding, its time and the evidence Akoe showed are recorded beside it, and the
 thread admits operations again. `sent` advances the generation
 ([§FS-sending.4](FS-sending.md#4-the-thread-generation)); `not-sent` does not, and frees the operation's generation
 ([§FS-sending.5.4](FS-sending.md#54-a-used-generation-refuses-a-different-payload)). Resolving in ephor settles ephor's saved send and not Akoe's
-ledger, so a person resolves in both ([§FS-loop.4](FS-loop.md#4-when-a-send-is-unknown)).
+ledger, and ephor tells Akoe nothing of it, so a person resolves in Akoe first
+and then in ephor ([§FS-loop.4](FS-loop.md#4-when-a-send-is-unknown)). While an `unknown` has no finding, whoever started
+it, `akoe:attention` lists it and asks for the person ([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)); the
+entry gives Akoe's resolve command, and the ephor send it came from when Akoe
+knows it. Resolving in ephor alone leaves it listed, because Akoe cannot see
+that resolution.
 
 **Example.** The owner checks the supplier's inbox by phone, sees "See you
 Monday" arrived, and runs `sudo -u akoe akoe resolve mail-me 10 sent`. The
 thread moves to the next generation and admits replies again; `akoe operation
---account mail-me 10` shows `"outcome": "unknown", "finding": "sent"`.
+--account mail-me 10` shows `"outcome": "unknown", "finding": "sent"`, and
+`akoe:attention` no longer lists operation 10. The owner then settles ephor's
+saved send with `ephor reply mail-me:k1 --resolve sent`.
 
-Source: V-A01, V-A08; ephor's FS-005-dispatch (`--resolve`, 2026-10-08); settled 2026-10-13.
+Source: V-A01, V-A08; ephor's FS-005-dispatch (`--resolve`, 2026-10-08); matters V-C13, matters V-A01, matters V-A12, matters V-A17, matters ruling V-D03; settled 2026-10-13, amended 2026-12-05 because Akoe cannot see a resolution made only in ephor, so a person resolves in Akoe first.
 
 ## 4. The thread generation
 
@@ -94,10 +105,19 @@ message and does not advance the generation again. A read-back Akoe cannot
 correlate counts as a new message; at worst that costs one stale refusal, which
 the person answers by typing the words again ([§FS-sending.5.5](FS-sending.md#55-there-is-no-override)). A deletion
 changes what was said, so a draft made before it is stale, and the refusal names
-the deleted message.
+the deletion, never the deleted words ([§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused)).
 
-The reply descriptor Akoe puts on a thread carries the generation the thread
-had when ephor read it. A draft made from that read keeps that generation.
+On a stream the thread is the whole stream ([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes)). Its generation is
+one counter, shared by all its episodes and exchanges, and every message of the
+stream advances it, including one that no reported unit holds: in a room read
+with `addressed`, a room message that no exchange holds still advances the
+stream's generation ([§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). So does an edit or deletion in an older
+unit, which stays in that unit ([§FS-record.6.4](FS-record.md#64-a-late-edit-or-deletion-stays-in-its-unit-and-brings-it-back)).
+
+The reply descriptor Akoe puts on a native thread, or on a stream's newest
+unit, carries the generation the thread had when ephor read it; an older unit
+of a stream carries no live descriptor. A draft made from that read keeps that
+generation.
 
 **Example.** The supplier's mail H offers €100, and ephor drafts "I accept €100"
 at generation 1. Before posting it, the owner types `ephor reply ID "Can you
@@ -106,12 +126,33 @@ becomes 2. Nothing new arrives from the supplier. When the owner presses `p` on
 the €100 draft, Akoe refuses it as stale and names "Can you deliver by Friday?"
 ([§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused)).
 
-Source: ruling V-D04, V-A08; settled 2026-10-13.
+**Example.** In Ana's WhatsApp chat, the owner's "See you Friday" at 21:00 is
+the last word of `~3`. The next morning the owner has ephor draft "Bring the
+invoice, please." on `~3`, still the newest unit. At 09:05 Ana writes "Lunch
+at 1?", which opens `~4` and moves the stream's generation. `p` on the draft is
+refused as stale and names Ana's message, unless the lookup finds an operation
+already admitted through `~3`'s descriptor ([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)).
+
+**Example.** In a group read with `addressed`, Bo writes at 10:02 "@owner, can
+you bring the projector?", and the owner answers at 10:20 "Which one?". At
+10:22 Bo natively replies to that answer, "The small one", which joins the
+exchange, and ephor drafts "Yes, I'll bring it." From 10:25 the group talks
+about football. Past the owner's latest answer only native addressing joins, so
+no exchange holds those messages and the exchange's row does not change. They
+still advance the group's generation, so `p` on the draft at 10:30 is refused
+as stale and names the 10:25 message.
+
+Source: ruling V-D04, V-A08; matters V-A01, matters V-A02, matters V-A08, matters V-A09, matters V-A17; settled 2026-10-13 and 2026-12-05.
 
 ## 5. Admission
 
-Akoe tests each request in the order below. The lookup of [§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)
-comes before every refusal.
+Akoe tests each request in this order: the lookup of [§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome), a
+restored account's hold, which answers anything new `unknown` ([§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act)),
+the lease of [§FS-sending.5.6](FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new), then [§FS-sending.5.2](FS-sending.md#52-a-blocked-thread-admits-nothing) to 5.4. The lookup comes before every refusal, a lost keeper lease
+included, so a request Akoe has already admitted always gets its recorded
+outcome.
+
+Source: matters V-A12, matters V-A17; settled 2026-12-05.
 
 ### 5.1 An identical request returns the recorded outcome
 
@@ -122,14 +163,28 @@ an `unknown` a person found `sent`; an `unknown` with no finding is answered
 `unknown`, naming the operation ([§FS-sending.3](FS-sending.md#3-unknown-blocks-the-thread)). A request identical to one still
 being attempted waits for that attempt's outcome and starts no other. An
 identical request for a `rejected` operation, or for an `unknown` one a person
-found `not-sent`, is admitted as a new operation, subject to [§FS-sending.5.2](FS-sending.md#52-a-blocked-thread-admits-nothing)
-to 5.4, because a definite failure may be tried again.
+found `not-sent`, is admitted as a new operation, subject to [§FS-sending.5.6](FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new)
+and [§FS-sending.5.2](FS-sending.md#52-a-blocked-thread-admits-nothing) to 5.4, because a definite failure may be tried again.
+
+A descriptor that an older unit of a stream carried while it was the newest
+still finds the operation admitted through it after a newer unit has opened,
+because the descriptor names the whole stream ([§FS-sending.4](FS-sending.md#4-the-thread-generation)) and the lookup
+comes before every refusal. A saved send replayed after `~4` opened is answered
+with its recorded outcome; only a request that matches no operation goes on to
+the lease, blocked and stale tests.
 
 **Example.** "Thanks, confirmed." was accepted as operation 7 and the
 acknowledgement was lost. The same descriptor and the same words arrive again;
 Akoe answers with operation 7's acceptance and opens no SMTP session.
 
-Source: V-A01, V-A08.
+**Example.** In Ana's WhatsApp chat, the owner posts "Yes, Friday works" from
+`~3`; it is accepted as operation 14, and the acknowledgement is lost. Ana's
+next message, after the quiet period, opens `~4`. ephor replays its saved send
+with `~3`'s descriptor, and Akoe answers with operation 14's acceptance and
+sends nothing, though a new request with that descriptor would be refused as
+stale.
+
+Source: V-A01, V-A08; matters V-A01, matters V-A12, matters V-A17; ephor's FS-001-forge-interface (typed reply outcomes, 2026-10-08); settled 2026-10-13, amended 2026-12-05 because a send saved through an older unit's descriptor must still be found after the stream's next unit opens.
 
 ### 5.2 A blocked thread admits nothing
 
@@ -144,8 +199,15 @@ Source: V-A08.
 ### 5.3 A stale never-sent draft is refused
 
 A request that matches no admitted operation, and whose generation is older than
-the thread's current generation, is refused. The refusal names the thread's
-newest message, so the person can read what changed.
+the thread's current generation, is refused. The refusal names what moved the
+generation past the draft's, so the person can read what changed: a newer
+message, a reply accepted or found `sent`, or an edit or deletion together with
+the unit it is in ([§FS-sending.4](FS-sending.md#4-the-thread-generation)). A deletion is named by its author, its time and its
+unit, with the deletion text of [§FS-record.6.2](FS-record.md#62-edits-are-revisions-deletions-are-tombstones), never by the deleted words. What
+moved need not be the thread's newest message.
+On a stream an edit can land in an older unit, and in a room read with
+`addressed` the message can be one that no exchange holds, which the row never
+showed ([§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). Naming it is intended.
 
 **Example.** The supplier's mail H offers €100, and ephor drafts "I accept €100"
 at generation 1. A refresh fetches the supplier's new mail M, "€1,000", and the
@@ -153,7 +215,14 @@ generation becomes 2. The owner runs `ephor reply ID`; Akoe refuses with
 `stale: newer message from orders@supplier.example.org: "€1,000"` and sends
 nothing.
 
-Source: ruling V-D02, ruling V-D04, V-A14.
+**Example.** Weeks after `~3` of Ana's WhatsApp chat closed, Ana edits "€100"
+to "€1,000" in it, then writes "Lunch at 1?" in `~4`. A draft made in `~4`
+before the edit is refused with
+`wa-me: stale: +15550142 edited a message in ~3: "€1,000"`, not with the lunch
+message. Akoe's own log records `wa-me conv=23 refused=stale`, and nothing more
+([§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content)).
+
+Source: ruling V-D02, ruling V-D04, V-A14; matters V-A02, matters V-A08, matters V-A09, matters V-A17; amended 2026-12-05, because a stream's generation moves for any of its units, so the refusal must name what moved it rather than the newest message.
 
 ### 5.4 A used generation refuses a different payload
 
@@ -166,7 +235,7 @@ generation, so a corrected draft can be posted after a definite failure.
 A request at generation 6 with "See you Tuesday" is refused and names operation
 12.
 
-Source: V-A08; settled 2026-10-13.
+Source: V-A08; matters V-A12, matters V-A17; settled 2026-10-13 and 2026-12-05.
 
 ### 5.5 There is no override
 
@@ -180,6 +249,26 @@ types `ephor reply ID "I accept €100"`. It is admitted at generation 2 and goe
 out as a reply to M, in the same mail conversation.
 
 Source: ruling V-D02.
+
+### 5.6 A keeper without its lease admits nothing new
+
+A keeper account that holds no lease ([§FS-record.3.2](FS-record.md#32-the-vouching-lease)) cannot tell whether its
+generation is current, because the network may hold a message Akoe has not yet
+received. It refuses every reply that matches no admitted operation, from ephor
+or through `akoe send --reply-to`, with
+`cannot vouch it has seen the newest messages; nothing sent`. The lookup of
+[§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome) reads the durable ledger, needs no lease and runs first, so an
+exact replay still gets its recorded outcome. This test runs before the blocked,
+stale and used-generation tests.
+
+**Example.** On `wa-me`, operation 7 was accepted and its acknowledgement lost,
+and operation 10 is `unknown`. Then the WhatsApp link drops and `wa-me` loses
+its lease. ephor's replay of operation 7 answers `accepted`, and operation 10's
+exact request, asked again, answers `unknown`; neither sends anything. A new
+reply, "Running late", is refused with
+`wa-me: cannot vouch it has seen the newest messages; nothing sent`.
+
+Source: matters V-A12, matters V-A17; settled 2026-12-05.
 
 ## 6. The five cases
 
@@ -208,7 +297,7 @@ refresh first. A repeat that reached Akoe with the generation-3 descriptor
 would be answered as case (a) and sent nothing; either way the failure is to
 send too little.
 
-Source: V-A08, V-C12; ephor's FS-005-dispatch (typed replies, 2026-10-08).
+Source: V-A08, V-C12; matters V-A12, matters V-A17; ephor's FS-005-dispatch (typed replies, 2026-10-08); settled 2026-10-13 and 2026-12-05.
 
 ## 7. New outbound mail takes a caller key
 
@@ -216,27 +305,34 @@ Source: V-A08, V-C12; ephor's FS-005-dispatch (typed replies, 2026-10-08).
 identifies the operation: a request with a key already in the ledger and the
 same payload is answered by [§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome), and one with a different payload is
 refused. The payload is the recipients, the subject, the label and the body
-([§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send)). A send opens a new conversation, and Akoe returns its
-key, through which the caller reads replies ([§FS-interfaces.4](FS-interfaces.md#4-the-command-line-for-programs)).
+([§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send)). On mail a send opens a new conversation. On a chat network
+it goes into the contact's or group's stream ([§FS-names.1.1](FS-names.md#11-network-native-where-that-is-enough)): it joins the
+stream's open unit or, after a close, opens the next ([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes)), and an
+`unknown` on that stream refuses it ([§FS-sending.3](FS-sending.md#3-unknown-blocks-the-thread)). Akoe returns the key of the
+thread or unit the message joined, or the stream's id where it joins none, as
+in a room read `addressed` with no exchange open. The caller reads replies
+through that key, later units included, because `akoe thread` on a unit prints
+the whole stream ([§FS-interfaces.4.2](FS-interfaces.md#42-akoe-thread)).
 
 A send with `--reply-to <descriptor>` answers within an existing conversation
 instead. It is admitted as ephor's reply is, by the descriptor's generation:
-blocked, stale and used-generation refusals apply to it as well as the key's
-own lookup. Its recipients are the conversation's ([§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)).
+lease, blocked, stale and used-generation refusals apply to it as well as the
+key's own lookup. Its recipients are the conversation's ([§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)).
 
 **Example.** crop-warden runs `akoe send --account mail-sourcing --as
 crop-warden --key lead-12-outreach-1 --body-file F`, and the session times out:
 `unknown`. crop-warden's program state runs again after a restart with the same
 key and the same file; Akoe answers `unknown` and sends nothing.
 
-Source: V-A08, V-A17; settled 2026-10-13.
+Source: V-A08, V-A17; matters V-A01, matters V-A12; settled 2026-10-13, amended 2026-12-05 because a chat stream is now reported as units, so a send on a chat network joins one rather than opening a conversation.
 
 ## 8. The sender allowlist guards against mistakes
 
 Each account's configuration lists the projects allowed to send through it.
 `akoe send --as <project>` is refused when the project is not listed. `--as` is
-attribution, not authentication: anything that can run Akoe can name an
-allowed project. What stops an agent from sending is confinement
+provenance, not authentication, and it places nothing ([§FS-names.3.4](FS-names.md#34-origin-does-not-place)):
+anything that can run Akoe can name an allowed project. What stops an agent
+from sending is confinement
 ([§FS-privacy.4](FS-privacy.md#4-confinement-is-a-precondition-not-a-feature)), not this list.
 
 **Example.** `~/.config/akoe/mail-sourcing.toml` says `senders =
@@ -254,7 +350,7 @@ threads carry no reply descriptor and a reply is refused.
 = false`. ephor's rows for `mail-sourcing` offer drafts as text to copy, and
 crop-warden's `akoe send` goes on working.
 
-Source: V-A13, V-A17, V-A22; settled 2026-10-13.
+Source: V-A13, V-A17, V-A22; matters V-A15; settled 2026-10-13 and 2026-12-05.
 
 ## 9. What Akoe never does when sending
 
@@ -294,7 +390,7 @@ and its line for a person reads `accepted earlier at <time>; nothing sent now`.
 while a new send prints "↩ reply posted". `akoe send` rerun with an accepted
 key reports the acceptance it recorded at 14:02, not a send at 14:10.
 
-Source: V-A27, V-A15; ephor's FS-001-forge-interface (typed reply outcomes, 2026-10-08); settled 2026-10-13.
+Source: V-A27, V-A15; matters V-A12, matters V-A17; ephor's FS-001-forge-interface (typed reply outcomes, 2026-10-08); settled 2026-10-13 and 2026-12-05.
 
 ### 10.2 An identity reset keeps the ledger
 

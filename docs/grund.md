@@ -29,7 +29,9 @@ tried again; an attempt that may have reached the network is never repeated.
 `accepted` means the network took the message. It does not mean the recipient
 received it, or received exactly one copy. Completeness is promised the same
 way: an answer is complete only while Akoe can show it is observing the
-account now, and otherwise the source fails and names the gap.
+account now, and otherwise the source fails and names the gap. An interval a
+person acknowledged stays recorded as an exception to the account's coverage
+([§FS-record.3.4](functional-spec/FS-record.md#34-gaps)).
 
 **Example.** crop-warden's first mail to a new supplier is admitted as
 operation 41, and the SMTP session times out after the server may have accepted
@@ -37,7 +39,7 @@ it. Akoe records `unknown`. Neither a retry by crop-warden nor anything inside
 Akoe submits operation 41 again, and Akoe does not claim the supplier got one
 copy.
 
-Source: V-A01, V-C01.
+Source: V-A01, V-C01; matters V-C10, matters V-A17; settled 2026-12-05.
 
 ## 2. What it deliberately does not do
 
