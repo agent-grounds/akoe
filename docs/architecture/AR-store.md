@@ -27,12 +27,12 @@ The record cannot be rebuilt from the network ([§FS-record.2.2](../functional-s
 
 | Table | One row per | Holds |
 |---|---|---|
-| `account` | store | the internal UUID, the verified remote identity, the identity epoch ([§FS-names.4](../functional-spec/FS-names.md#4-accounts-and-identity)), and the expiry of the session or OAuth grant where the network or the grant states one, which the pairing warning reads ([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act)) |
-| `conversation` | native thread or stream | an internal integer key that never changes, the reported id for the current identity epoch, whether it is a thread or a stream, the room it is in, spelled as that room was first reported ([§FS-names.3.1](../functional-spec/FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it)); a mail thread's room is set when one of its messages carries a label ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)), which changes the room it is in and never a room's spelling; when Akoe first saw it, the generation |
+| `account` | store | the internal UUID, the verified remote identity, the identity epoch ([§FS-names.4](../functional-spec/FS-names.md#4-accounts-and-identity)), the expiry of the session or OAuth grant where the network or the grant states one, which the pairing warning reads ([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act)), and, for an account restored from a copy, when it was restored, the copy's date and when a person released it ([§AR-store.5](AR-store.md#5-quota-backup-and-purge)) |
+| `conversation` | native thread or stream | an internal integer key that never changes, the reported id for the current identity epoch, whether it is a thread or a stream, the room it is in, spelled as that room was first reported ([§FS-names.3.1](../functional-spec/FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it)); a mail thread's room is set once, by its first operation with a label recorded `accepted` or found `sent` ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)), which changes the room it is in and never a room's spelling; when Akoe first saw it, the generation; for a mail thread, when it was first selected and the version of the declared scope it was selected under, which keeps it selected while that scope stands ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)) |
 | `unit` | issued unit | what a source reports of a conversation ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)) |
 | `alias` | native form | a native id (a `Message-ID`, a JID, a LID, a Gmail thread id) and the conversation it belongs to |
 | `person_alias` | native form of a person | a native id of a person (a phone JID, a LID, a Signal number or service id, a Slack, Discord or Matrix user id) and the form first reported for that person: the author keeps that form ([§FS-names.4.4](../functional-spec/FS-names.md#44-an-author-is-reported-by-address)), and a native mention, reply or quote is matched through these rows against the owner's identities ([§FS-names.4.2](../functional-spec/FS-names.md#42-the-owners-identities-and-mine), [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)) |
-| `merge` | late-found join | two conversation keys that are one thread, and when that was found ([§FS-names.1.4](../functional-spec/FS-names.md#14-merged-threads-keep-both-ids)) |
+| `merge` | late-found join | two conversation keys that are one thread, when that was found, and the generation the merge advanced the set to ([§FS-names.1.4](../functional-spec/FS-names.md#14-merged-threads-keep-both-ids)) |
 | `observed` | message seen | the conversation and the unit that holds it ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)), the native id, the author, `mine`, whether it natively addresses the owner, its native task and whether that task is open (where the network has tasks), the sent time at the network's full precision, the observation sequence, the generation; for a kept network also the words ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)) |
 | `revision` | edit | the message, the revision number, the words where they are stored, the time, the generation |
 | `tombstone` | deletion | the message, the time, the network's own deletion text where it gave one ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones)), the generation |
@@ -44,9 +44,11 @@ The record cannot be rebuilt from the network ([§FS-record.2.2](../functional-s
 
 A message natively addresses the owner when it mentions one of the owner's
 identities, or replies to or quotes one of the owner's messages
-([§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason), [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). The generation on an `observed`, `revision` or
-`tombstone` row is the conversation's generation once that row was recorded,
-which is the generation it advanced the conversation to ([§AR-ledger.5](AR-ledger.md#5-the-generation)). So
+([§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason), [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). The generation on an `observed`, `revision`,
+`tombstone` or `merge` row is the generation it advanced the conversation to
+([§AR-ledger.5](AR-ledger.md#5-the-generation)). A row that advanced nothing, such as Akoe's own message read back
+and correlated with its operation, records none, and the Stale step never
+names it: the operation that advanced the generation is named instead. So
 the stale refusal names the first fact after a draft's generation
 ([§FS-sending.5.3](../functional-spec/FS-sending.md#53-a-stale-never-sent-draft-is-refused)), and whether a retired unit comes back is a comparison
 ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)).
@@ -54,6 +56,24 @@ the stale refusal names the first fact after a draft's generation
 `akoe thread` and the diagnostics show a `merge` row
 ([§FS-interfaces.4.2](../functional-spec/FS-interfaces.md#42-akoe-thread)); `akoe:attention` never does, because a merge asks nothing of
 the person ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)).
+
+A `merge` row makes its conversations one set whose canonical conversation is
+the oldest, the one with the lowest internal key, so both rows report one
+thread with one descriptor and one generation ([§FS-names.1.4](../functional-spec/FS-names.md#14-merged-threads-keep-both-ids)):
+
+- In the transaction that records the merge, the set's generation becomes one
+  past the greater of the two, because each row then shows messages a draft on
+  it never saw, and its descriptor changes ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)). From then on the
+  canonical conversation's generation is the set's, and every fact on either
+  conversation advances it.
+- Both rows' descriptors name the canonical key. The lookup matches an operation
+  recorded under either key, so a send saved through a row's earlier
+  descriptor is still found, and the Blocked, Stale and Used-generation steps
+  read every operation of the set ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)).
+- A message observed after the merge joins the canonical conversation's unit,
+  and each row's unit reports the members of both, so a new message appears in
+  both rows, and an inbound one brings back either if a person had retired it
+  ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)).
 
 An acknowledged `gap` row is never deleted: it is the account's permanent
 exception to coverage, which `akoe config show` lists. Acknowledging a gap
@@ -88,14 +108,18 @@ A `unit` row holds:
   each as the stream's id followed by `~<n>`. A native thread has exactly one
   unit, reported under the thread's own id.
 - its kind: `thread`, `episode` or `exchange`.
-- when it opened, the scope it was reported under for a split account, and the
-  attention mode its room was read in then; the mode is empty for a direct
-  conversation, which has no mode.
-- its title, fixed when it opened, and rewritten only when a tombstone lands on
-  the message it was taken from ([§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments)). A mail thread stores
+- when it opened, and, for a unit of a stream, the scope it was reported under
+  for a split account and the attention mode its room was read in then; the
+  mode is empty for a direct conversation, which has no mode. A native thread's
+  unit records neither: which source answers it, and whether its room's mode
+  admits it, are worked out at each answer from its current room and the
+  current configuration, under the same id ([§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key)).
+- its title, fixed when it opened, and rewritten only when a revision or a
+  tombstone lands on the message it was taken from ([§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments)). A mail thread stores
   none: its first subject is read with it at every refresh ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)).
 - the time of its newest message, revision or tombstone, which is its
-  `updated_at` ([§AR-forge.2](AR-forge.md#2-messages)).
+  `updated_at`; for a mail thread, the latest server receipt time of its
+  members ([§AR-forge.2](AR-forge.md#2-messages)).
 - when it sealed, and why: `closed`, the natural close of an episode or an
   exchange ([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes)); or `mode` or `scope`, a forced seal when the room's
   attention mode or the declared scope changed, which is not a natural close
@@ -110,7 +134,9 @@ the next message that needs a unit opens the next ordinal.
 `observed.unit` is a message's membership. It is written once, when the
 message joins a unit, and never changed or cleared: for an episode in the
 transaction that records the message, and for an exchange then or in the
-transaction that records a later answer of the owner's that brings it in
+transaction that records a later answer of the owner's in the same open
+exchange that brings it in, which reaches back no further than the owner's
+previous answer in that exchange and never before the exchange opened
 ([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). A message no reported unit holds, such as room traffic an
 exchange leaves out, keeps it empty, and its row is kept because it advanced
 the generation. The cutter decides membership and the actor commits it with the
@@ -119,14 +145,19 @@ reactions that decided them are cache, so a rebuilt cache moves no boundary.
 
 Retiring and purging act on a unit ([§AR-store.5](AR-store.md#5-quota-backup-and-purge)). A retired unit is reported
 again once the store records, at a generation after its retirement's, an
-inbound message that joins it, or an inbound revision or tombstone of one of
-its messages ([§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act), [§FS-record.6.4](../functional-spec/FS-record.md#64-a-late-edit-or-deletion-stays-in-its-unit-and-brings-it-back)).
+inbound message that joins it, or a revision or tombstone of one of its messages
+whose `observed.mine` is false: inbound is judged by the message's author,
+because no adapter reports who deleted a message
+([§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act), [§FS-record.6.4](../functional-spec/FS-record.md#64-a-late-edit-or-deletion-stays-in-its-unit-and-brings-it-back)).
 
 Which attention mode each room is read in, and which conversations are
 excluded, is Akoe's configuration, which `akoe-config` reads and a person edits
 with `sudoedit -u akoe` ([§FS-interfaces.7](../functional-spec/FS-interfaces.md#7-commands-for-a-person), [§FS-record.7.1](../functional-spec/FS-record.md#71-attention-per-room-and-exclusion-by-name)). The store keeps only
-the mode and the scope each unit opened under, so a later change of either
-seals the open unit, as `mode` or `scope`, and rewrites none before it. The listing of rooms seen reads each room from
+the mode and the scope each stream unit opened under, so a later change of
+either seals the stream's open unit, as `mode` or `scope`, and rewrites none
+before it. What a sealed unit stored records only what it opened under: which
+source answers it now is worked out like a native thread's, and a room set to
+`none`, or left in no scope, answers none of its units ([§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key)). The listing of rooms seen reads each room from
 `conversation.room`, with the earliest time Akoe first saw one of its
 conversations.
 
@@ -144,14 +175,20 @@ messages still advances the group's generation.
 ## 3. The ledger tables
 
 `operation` holds one row per operation with the fields of [§AR-ledger.1](AR-ledger.md#1-an-operations-states):
-number, kind, state and its timestamps, the conversation key and generation or
-the caller key, the unit that was its conversation's newest when it was
-admitted, whose descriptor it came through, the request identity and its hash, the frozen bytes, the
+number, kind, state and its timestamps, its destination: the conversation key,
+which every operation has, the generation for a reply or a `--reply-to` send,
+and the caller key for a send ([§AR-ledger.1](AR-ledger.md#1-an-operations-states)); its unit: for a reply or a `--reply-to`
+send, the unit that was its conversation's newest when it was admitted, whose
+descriptor it came through, and for a chat send, the unit its message joined
+once accepted, if any ([§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol)); the request identity and its hash, the frozen bytes, the
 assigned native id, the network's id, the caller's uid and project, the
 diagnosis, the resolution, and the generation its acceptance or a finding of
 `sent` advanced the conversation to, which the stale refusal names like any
-other fact ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)). A unique index on the caller key and an index on
-(conversation, generation) serve the lookup of [§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor). `follow_up` holds
+other fact ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)). A unique index on the caller key, partial over the
+operations that are neither `rejected` nor found `not-sent`, and an index on
+(conversation, generation) serve the lookup of [§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor): a definite failure
+tried again under its key is a new operation ([§FS-sending.5.1](../functional-spec/FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)), and the lookup
+and `akoe operation --key` read the newest operation with that key. `follow_up` holds
 each label or Sent filing owed by an accepted operation and its state. An
 operation's kind and caller are its origin, which `akoe:attention` shows for an
 unresolved one whoever started it ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)), so origin has no column
@@ -172,9 +209,10 @@ Where the words live depends on the network ([§FS-record.3.1](../functional-spe
 | Slack, Discord, Matrix | every message and reaction the session or a history read delivered | cache |
 
 The cache tables are `mail_index` (folder, UIDVALIDITY, UID, `Message-ID`,
-references, flags, the date, the From, To and Cc addresses in lower case, the
-Bcc addresses too for a message in Sent, and whether it carries list or bulk
-headers such as `List-Id`), `chat_cache` (a
+references, flags, the date, `INTERNALDATE` and size, the `Subject`, the From,
+Reply-To, To and Cc addresses in lower case, the Bcc addresses too for a message in Sent,
+whether it carries list or bulk headers such as `List-Id`, and its `List-Post`
+address where it has one), `chat_cache` (a
 session network's messages), and on a reader `reaction`. Deleting every cache
 table changes no answer, only the cost of the next one; a test deletes them and
 compares ([§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec)). Units, memberships and stored titles are record on every
@@ -182,10 +220,13 @@ network ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-m
 
 `mail_index`'s addresses let a label room's `mentioned` ([§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason)) and the
 offered mail scope ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)) be worked out without fetching headers
-again. The people the owner has written to are derived, never stored: the To,
+again, and its subject, addresses and references are what a mail reply is
+rendered from ([§AR-networks.4](AR-networks.md#4-mail)). The people the owner has written to are derived, never stored: the To,
 Cc and Bcc of every message in Sent, whatever its date, read from `mail_index`,
 and the recipients of every operation recorded `accepted` on the account, read
-from its frozen bytes ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation), [§AR-networks.4](AR-networks.md#4-mail)). Like every address in the store, these never reach a log
+from its frozen bytes ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation), [§AR-networks.4](AR-networks.md#4-mail)). They select only threads not yet
+selected: a thread already selected stays so by its `conversation` row, which is
+record, so a Sent copy deleted later takes nothing out of the answer. Like every address in the store, these never reach a log
 ([§FS-privacy.2.3](../functional-spec/FS-privacy.md#23-logs-carry-no-content)).
 
 **Example.** The `slack-ag` store is copied to a new host without its
@@ -200,20 +241,30 @@ because the ids, aliases, units, memberships and generations are in the record.
   ([§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source)), the commit that would have passed it is not made, and a
   keeper's session stops as if Akoe were down: what the network queues
   meanwhile arrives once the quota is raised, and what it does not queue is a
-  gap ([§FS-record.3.4](../functional-spec/FS-record.md#34-gaps)).
+  gap ([§FS-record.3.4](../functional-spec/FS-record.md#34-gaps)). Admission refuses a new operation on a full quota
+  ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)). An operation already admitted is exempt: its Mark and Record
+  transactions and its follow-ups are always committed, so an outcome the
+  network gave is never lost to the quota and turned into `unknown` by
+  recovery.
 - **Backup.** `sudo -u akoe akoe backup <dir>` writes a consistent copy of every
   store with `VACUUM INTO`, while `akoed` runs; `akoed` also writes one beside
   the store before each migration. Sessions are not in a backup; pairing again
   restores them ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act)).
 - **Restore.** `akoe restore <dir>` puts a backup's stores in place with their
-  accounts stopped, and marks each restored account so that it admits no
-  operation, answering anything new `unknown` ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)), until a person
-  runs `akoe release-restore <account>`: operations
-  admitted after the backup was taken are not in it, and a second press on one
-  of them would send again.
+  accounts stopped, and marks each restored account, with the time and the
+  copy's date, so that it admits no operation, answering anything new
+  `unknown` ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)), and answers `operation` for a number or key the
+  ledger lacks with that `unknown` rather than `not-found` ([§AR-rpc.2](AR-rpc.md#2-methods)), until a person runs `akoe release-restore
+  <account>`, which records when: operations admitted after the backup was
+  taken are not in it, and a second press on one of them would send again.
+  Until the release, `attention` lists the account ([§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)). What a
+  restore does to the ids and numbers issued after the copy is an Open of
+  [§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act).
 - **Purge.** `akoe purge` acts on a unit ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)). It refuses unless the
-  unit is retired and its conversation has no `unknown` operation without a
-  finding. It deletes the words of the unit's messages from `observed`,
+  unit is retired, its conversation has no `unknown` operation without a
+  finding, and no operation whose frozen bytes it would delete has a
+  `follow_up` still pending, which it names, because the Sent filing submits
+  those bytes ([§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically)). It deletes the words of the unit's messages from `observed`,
   `revision` and, on a reader, `chat_cache`, leaving in each purged message's
   cache row a hash of its newest words ([§AR-networks.5](AR-networks.md#5-slack-discord-and-matrix)), the unit's title, and the frozen bytes of each operation admitted
   while the unit was its conversation's newest, the one that carried the live

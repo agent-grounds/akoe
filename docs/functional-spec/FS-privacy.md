@@ -203,8 +203,11 @@ goes to the owner's overlay through every entry point, not only one recipe.
 
 Akoe expects ephor to mark private every source of a personal account, and an
 organization account's direct-message source as well, because a colleague's
-direct message is the owner's to answer, as the example shows. Only an
-organization account's room sources are not private. The list stays ephor's
+direct message is the owner's to answer, as the example shows. A scope of an
+organization's account that names direct chats for a project
+([§FS-interfaces.2.2](FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation)) holds direct conversations too, so Akoe proposes it private
+and the person decides. Only an organization account's sources that hold rooms
+alone are not private. The list stays ephor's
 site configuration ([§GRUND-akoe.2](../grund.md#2-what-it-deliberately-does-not-do)); Akoe states which sources it expects on it.
 
 Akoe's own status row, `akoe:attention` ([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)), is not a forge
@@ -219,7 +222,7 @@ in ephor's `work.private.sources`, and `slack-ag-rooms` is not; `wa-me-direct`,
 `wa-me-rooms` and `mail-me` are all listed, because their accounts are the
 owner's own.
 
-Source: V-A11, V-A13, V-A14, V-C14; matters V-C06, matters ruling V-D03; settled 2026-12-05.
+Source: V-A11, V-A13, V-A14, V-C14; matters V-A15, matters V-C06, matters ruling V-D03; settled 2026-12-05; reading where matters is silent: a project-owned scope that names direct chats is proposed private like the direct scope.
 
 ### 5.2 An answer on a private source is a person's act
 

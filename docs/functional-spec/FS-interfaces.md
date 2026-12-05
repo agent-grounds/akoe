@@ -26,11 +26,13 @@ Source: V-A10, V-C13; matters V-A13, matters V-C12; ephor's DF-004-settle-at-the
 ### 1.2 Each source has its own block
 
 ephor hands each source's configuration block to `akoe-forge` verbatim, as the
-request's `config`. The block names the Akoe account with the key `account`,
-and, for a split account ([§FS-interfaces.2.2](FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation)), the scope with the key `scope`,
-which names a scope declared in that account's configuration. An account that
-is not split has one scope, and its block carries `account` alone; Akoe never
-derives an account or a scope from the provider name. `provider` is
+request's `config`. Every block names the Akoe account with the key `account`
+and one of its scopes with the key `scope`, which names a scope declared in
+that account's configuration. An account that is not split
+([§FS-interfaces.2.2](FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation)) declares its one scope under a name too, `all` unless the
+configuration names it otherwise, so a scope carved out of the account later
+leaves the existing block byte-identical. Akoe never derives an account or a
+scope from the provider name. `provider` is
 ephor's name for the source's rows, and `akoe-forge` never reads it from the
 request. Each source has a `provider` name of its own, because ephor keys a
 source's results and replies by that name: two sources both named `akoe` would
@@ -53,7 +55,7 @@ rows rather than aliases of the old ones: their drafts and saved sends would
 stay under `wa-me-rooms:<id>`, and `chat-me` would be private only once listed
 again.
 
-Source: V-A10, V-C13, matters V-A16, matters V-A17; settled 2026-10-13 and 2026-12-05.
+Source: V-A10, V-C13, matters V-A16 (claude-r1-33 and codex-r1-18: explicit `account` and `scope` keys), matters V-A17; settled 2026-10-13 and 2026-12-05; reading where matters is silent: an unsplit account's one scope is named `all` unless configured otherwise.
 
 ### 1.3 Capabilities do not depend on configuration
 
@@ -81,9 +83,9 @@ asks ([§FS-interfaces.3.3](FS-interfaces.md#33-settle)).
 
 **Example.** `akoe-forge capabilities` given `{"config": {}}` answers
 `{"messages": true, "replies": true, "reply_reconciliation": true, "settle":
-true}`. A `reply` to a thread of a read-only Slack source answers `{"status":
-"refused", "note": "slack-ag-rooms: this account cannot send; nothing sent"}`
-and exits 0.
+true}`. A `reply` to a thread of `slack-ag-rooms`, whose account `slack-ag` is
+read-only, answers `{"status": "refused", "note": "slack-ag: this account cannot
+send; nothing sent"}` and exits 0.
 The mail accounts `mail-me` and `mail-small` declare settle alike; on
 `mail-small`, whose scope reads no archive folder, `s` is refused: `akoe-forge
 settle` exits non-zero with `mail-small: refused: settle: no archive folder in
@@ -111,11 +113,14 @@ recipe's selector, must tell its scopes apart; never to isolate failures alone.
 An organization account that carries both direct messages and rooms is split
 into those two scopes, because they have different owners ([§FS-privacy.5.1](FS-privacy.md#51-ownership-follows-the-source)).
 Akoe's configuration says whether each account is the owner's own or an
-organization's, and which scope of an organization's account holds its direct
-conversations; `akoe config sources` proposes the private list from that alone
-([§FS-interfaces.2.3](FS-interfaces.md#23-a-budget-of-about-ten-sources)). An account that several projects send through may be split by ownership too:
-each scope names its chats ([§FS-record.7](FS-record.md#7-declared-scope)), and each project's registry row
-claims its scope's source as a fallback home, with no change to ephor. A chat
+organization's, and which scope of an organization's account holds the direct
+conversations no other scope names; `akoe config sources` proposes the private
+list from that alone ([§FS-interfaces.2.3](FS-interfaces.md#23-a-budget-of-about-ten-sources)). An account that several projects send through may be split by ownership too:
+each scope names its chats, groups or direct chats as [§FS-record.7](FS-record.md#7-declared-scope) allows, the
+configuration says which project owns it, and each project's registry row
+claims its scope's source as a fallback home, with no change to ephor. A scope
+that names a direct chat holds a direct conversation, so it is proposed private
+like the account's direct scope ([§FS-privacy.5.1](FS-privacy.md#51-ownership-follows-the-source)), and the person decides. A chat
 moved from one such scope to another changes key ([§FS-names.6](FS-names.md#6-a-thread-that-changes-scope-changes-its-key)). Sources
 split from one account share its connection and its credentials, and fail
 together when those fail.
@@ -128,11 +133,15 @@ cannot be reached, both fail. When one channel's history cannot be read, only
 
 **Example.** The organization's WhatsApp account, +1 555 0199, is split into
 `wa-org-crop` and `wa-org-rhei`, each scope naming its groups. Neither holds a
-direct chat, so neither is private; a direct chat on the account would belong to
-a third, direct scope, which is. crop-warden's registry row has
-`"fallback_sources": ["wa-org-crop"]` and rhei's has `["wa-org-rhei"]`.
+direct chat, so neither is private; a direct chat on the account belongs to a
+third, direct scope, which is, and falls under `me`. crop-warden's registry row
+has `"fallback_sources": ["wa-org-crop"]` and rhei's has `["wa-org-rhei"]`. Had
+`wa-org-crop` also named the direct chat with a supplier crop-warden writes to,
+the supplier's reply would be placed under crop-warden by that claim, and
+`wa-org-crop` would be proposed private, since it then holds a direct
+conversation.
 
-Source: V-A09, matters V-A15, matters V-A16, matters V-C06; settled 2026-12-05.
+Source: V-A09, matters V-A15, matters V-A16, matters V-C06; settled 2026-12-05; reading where matters is silent: a scope split by ownership may name direct chats, and any scope that holds a direct conversation is proposed private, as codex-r1-16 leaves ownership and direct-message scope to the site.
 
 ### 2.3 A budget of about ten sources
 
@@ -142,10 +151,10 @@ proposals for the person to paste and never as claims. It prints one JSON
 object:
 
 - `sources`: one block per source, each with `provider`, `command`, `account`,
-  `scope` where the account is split, and a `timeout_seconds` fit for the
-  network;
+  `scope`, and a `timeout_seconds` fit for the network;
 - `private_sources`: a proposed `work.private.sources` list, with every source
-  of a personal account and the direct source of an organization's account
+  of a personal account and every source of an organization's account whose
+  scope holds direct conversations, its direct source among them
   ([§FS-privacy.5.1](FS-privacy.md#51-ownership-follows-the-source));
 - `fallback_sources`: proposed fallback claims, such as the `me` row's claim on
   each personal source and on each organization account's direct source, so a
@@ -159,7 +168,9 @@ object:
 
 The blocks depend on Akoe's configuration alone, so printing them again after an
 unrelated change gives the same bytes for every source that did not change;
-ephor will not recover a saved send through a block that changed. Akoe never
+ephor will not recover a saved send through a block that changed. Splitting an
+account keeps its existing source's block byte-identical, because that block
+already named its scope; only the new scope's source is a new block. Akoe never
 writes ephor's configuration, and whether a source is private, and where its
 rows go, stay ephor's ([§FS-privacy.5](FS-privacy.md#5-what-akoe-expects-of-ephor)). Akoe's acceptance includes a
 generated ten-source fixture.
@@ -183,7 +194,8 @@ Source: V-A10; matters V-A14, matters V-A16, matters V-A17, matters V-C06, matte
 `akoe-forge messages` answers the units in the source's declared scope
 ([§FS-record.7](FS-record.md#7-declared-scope)), except the retired ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act)). A unit is a native thread,
 or an episode or exchange of a stream ([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes), [§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). Each
-is whole over its members: every message recorded into it, in order, with none
+is whole over its members: every message recorded into it, and for a thread
+merged with another every message of both ([§FS-names.1.4](FS-names.md#14-merged-threads-keep-both-ids)), in order, with none
 dropped and nothing from an earlier unit ([§FS-record.4.2](FS-record.md#42-nothing-is-deleted-or-cut-automatically)). Each message
 carries its author ([§FS-names.4.4](FS-names.md#44-an-author-is-reported-by-address)), whether it is the owner's
 ([§FS-names.4.2](FS-names.md#42-the-owners-identities-and-mine)), the time it was first sent at the network's full precision,
@@ -248,7 +260,7 @@ field. Akoe admits the request as [§FS-sending.5](FS-sending.md#5-admission) sa
 | `accepted`, now or earlier | `{"status": "accepted"}` |
 | `unknown`, now or earlier | `{"status": "unknown", "note": "<account>: operation <n> may have reached the network; resolve it with akoe resolve"}` |
 | `unknown`: a new request on a restored account no person has released ([§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act)) | `{"status": "unknown", "note": "<account>: restored from a copy of <date>; this reply may have gone out after the copy; check what was sent since and run akoe release-restore <account>"}` |
-| `rejected` by the network, or refused before any attempt: blocked by another operation, stale, a used generation, a keeper without its lease, replies off, an account that cannot send, a descriptor of another account or of an `akoe` version Akoe does not know | `{"status": "refused", "note": "<account>: <diagnosis naming the operation or what moved>; nothing sent"}` |
+| `rejected` by the network, or refused before any attempt: blocked by another operation, stale, a used generation, a keeper without its lease, a mail thread whose newest message's headers could not be read from the server, a full record quota, replies off, an account that cannot send, a descriptor of another account or of an `akoe` version Akoe does not know, or one naming no conversation of the account once no restore holds it | `{"status": "refused", "note": "<account>: <diagnosis naming the operation or what moved>; nothing sent"}` |
 
 Every outcome exits 0. A non-zero exit means only that Akoe could not answer at
 all: `akoed` unreachable, an unreadable store, an account Akoe does not know,
@@ -279,7 +291,7 @@ exact replay of 10 answers `unknown`, and a new reply that matches neither
 answers `{"status": "refused", "note": "wa-me: cannot vouch it has seen the
 newest messages; nothing sent"}`. All three exit 0.
 
-Source: V-A08, V-A15, ruling V-D02, matters V-A12, matters V-A17; ephor's FS-001-forge-interface (typed reply outcomes, 2026-10-08) and FS-005-dispatch.13.3 (refused, 2026-10-17); settled 2026-10-13, amended 2026-12-05 because ephor's reply contract has since gained a typed refused, so a definite non-delivery answers it with exit 0.
+Source: V-A08, V-A15, ruling V-D02, matters V-A12, matters V-A17; ephor's FS-001-forge-interface (typed reply outcomes, 2026-10-08) and FS-005-dispatch.13.3 (refused, 2026-10-17); settled 2026-10-13, amended 2026-12-05 because ephor's reply contract has since gained a typed refused, so a definite non-delivery answers it with exit 0; reading where matters is silent: a reply whose newest message's headers cannot be read, and one on a full record quota, are refused only after the lookup.
 
 ### 3.3 `settle`
 
@@ -314,8 +326,10 @@ from, and it removes nothing from Akoe's answers.
   generation, because answering `{}` after a change in Akoe's store alone would
   claim an act the network never saw.
 - On the wire Akoe follows ephor's settle answer: acceptance is `{}`, and a
-  refusal is a non-zero exit with one line `<source>: refused: settle: <why>` on
-  stderr, unlike a reply's typed `refused` ([§FS-interfaces.3.2](FS-interfaces.md#32-reply)).
+  refusal is a non-zero exit with one line `<account>: refused: settle: <why>`
+  on stderr, unlike a reply's typed `refused` ([§FS-interfaces.3.2](FS-interfaces.md#32-reply)). The line names
+  the account, as every line Akoe writes for ephor does, so the sources of a
+  split account share it.
 - What clears a row is ephor's done mark. An accepted settle writes the same mark
   as `m`; on an account that refuses, the reader presses `m`. To stop a sender
   for good, the person excludes the conversation from the declared scope
@@ -337,16 +351,21 @@ Source: matters V-A13, matters V-A17, matters V-C04, matters V-C12; ephor's DF-0
 
 The rest of a unit's shape says what the network says, and invents nothing.
 
-- **Title.** A mail thread's title is its first subject. A native chat thread's
-  is its network name where it has one, otherwise the first line of its first
-  message. An episode's or exchange's is `<counterpart or room name>: <first line
+- **Title.** A mail thread's title is the subject of its current first
+  message, read at each refresh, so it changes when an older message joins the
+  thread or the first one leaves the server ([§FS-interfaces.3.1](FS-interfaces.md#31-messages)). A native
+  chat thread's is its network name where it has one, otherwise the first line
+  of its first message, or `[<attachment name>]` when that message has no
+  text. An episode's or exchange's is `<counterpart or room name>: <first line
   of its first message>`, or `<counterpart or room name>: [<attachment name>]`
-  when that message has no text, and it is fixed when the unit opens. If the
-  message a title was taken from is later deleted, the title gives the deletion
-  text of [§FS-record.6.2](FS-record.md#62-edits-are-revisions-deletions-are-tombstones) in place of its words, such as `Ana: (message
-  deleted)`, so no title shows deleted words. Sixty characters is a display
-  target for ephor's row, not a limit on what Akoe sends, and no message's words
-  are cut for it.
+  when that message has no text. A chat unit's title, an episode's, an
+  exchange's or a native chat thread's, is fixed when the unit opens and
+  changes only with the message it was taken from: an edit of that message
+  gives it the newest revision's words, and a deletion gives it the deletion
+  text of [§FS-record.6.2](FS-record.md#62-edits-are-revisions-deletions-are-tombstones) in place of its words, such as `Ana: (message deleted)`,
+  so no title shows words the author replaced or deleted. Sixty characters is a
+  display target for ephor's row, not a limit on what Akoe sends, and no
+  message's words are cut for it.
 - **Link.** `url` is set only where the network issues a link: a Slack
   permalink, a Discord message link, a `matrix.to` link. WhatsApp and Signal
   have none, and mail has none unless the account opts in to `message:` links.
@@ -356,19 +375,36 @@ The rest of a unit's shape says what the network says, and invents nothing.
   post one.
 - **Update time.** `updated_at` is the time of the unit's newest message,
   revision or tombstone, a late one included ([§FS-record.6.4](FS-record.md#64-a-late-edit-or-deletion-stays-in-its-unit-and-brings-it-back)), and a refresh
-  never moves it.
-- **Attachments.** Each is reported by name always, with its media type and size
-  only where the network states them, and never with its contents. A message on
+  never moves it. For mail, a message's place in its thread and its part in
+  `updated_at` are the time its server received it, so a mail that arrives late,
+  whatever its `Date` says, comes last and moves the row.
+- **Attachments.** Each is reported by name always: the name the network gives
+  the file, or, where it gives none, as WhatsApp gives a photo, a video, a
+  voice note or a sticker none, a fixed name for its kind, such as `photo`,
+  `video`, `voice message` or `sticker`. Its media type and size are reported
+  only where the network states them, and never its contents. A message on
   which Akoe does not observe files carries no list, and `[]` says the message
   is known to carry none, as ephor reads it. Unknown metadata is never reported
   as known-empty.
+- **Mail.** A mail message's time, its `when`, is its `Date` header, or the
+  time its server received it where that header is missing or cannot be read.
+  A thread's members are ordered by the time their server received them, ties
+  in the order of their native ids, and Akoe's own accepted message that no read
+  has shown yet by the time it was accepted. Its words are its
+  first plain-text part, or, where it has none, its first HTML part as text,
+  whole. Its files are its parts sent as attachments or with a file name, never
+  an image its own HTML draws inline, such as a logo in a signature.
 
-**Example.** An episode that opens with Ana's uncaptioned photo is titled `Ana:
-[IMG_2041.jpg]`, and the photo is reported with its name, `image/jpeg` and its
-size. A mail row on an account that has not opted in to `message:` links
-carries no `url`.
+**Example.** An episode that opens with Ana's uncaptioned WhatsApp photo is
+titled `Ana: [photo]`, because WhatsApp gives a photo no file name, and the
+photo is reported as `photo`, with `image/jpeg` and its size. Had she sent the
+same picture as a document, which carries its file name, the title would be
+`Ana: [IMG_2041.jpg]`. When Ana edits the first message of an episode titled
+`Ana: €100 for the lot?` to "€1,000 for the lot?", the title becomes `Ana:
+€1,000 for the lot?`. A mail row on an account that has not opted in to
+`message:` links carries no `url`.
 
-Source: matters V-A08, matters V-A09, matters V-A11; ephor's FS-001-forge-interface.1 (attachments); settled 2026-12-05.
+Source: matters V-A08, matters V-A09, matters V-A11 (claude-r1-21: a title changes only if its message is edited, and a mail title is the first message's subject; codex-r1-12: a plainly descriptive fallback for a file-only opening; "the update time must reflect real movement"); ephor's FS-001-forge-interface.1 (attachments); settled 2026-12-05; reading where matters is silent: a native chat thread whose first message has no text takes the attachment fallback, a mail message's time, words and files are read as stated, and a mail thread is ordered and moved by its server's receipt.
 
 ## 4. The command line for programs
 
@@ -381,7 +417,7 @@ so a program that reads only the exit code never takes an `unknown` for success:
 |---|---|
 | 0 | done; for a send, `accepted` |
 | 2 | refused; nothing was admitted |
-| 3 | `rejected` |
+| 3 | `rejected`; from `akoe operation`, also an `unknown` a person found `not-sent` |
 | 4 | the account cannot vouch now |
 | 5 | no such account, conversation or operation |
 | 6 | `unknown` |
@@ -414,8 +450,11 @@ together: the same key with any of them changed is refused. Akoe sets the
 sender, the date and the message id itself. The command runs under the caller's
 key and the account's sender allowlist ([§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes)), and prints
 `{"operation", "key", "outcome", "accepted_at", "attempted_now",
-"conversation"}`. `--as` is recorded with the operation as provenance, which
-`akoe thread` and `akoe operation` show; it places nothing, and nothing in the
+"conversation"}`. `conversation` names the conversation the send went into,
+whatever the outcome: for a new mail, the id Akoe issued for it when it admitted
+the operation, which `messages` reports once a message of it is observed.
+`--as` is recorded with the operation as provenance, which `akoe thread` and
+`akoe operation` show; it places nothing, and nothing in the
 forge answer names the project ([§FS-names.3.4](FS-names.md#34-origin-does-not-place)).
 
 **Example.** `akoe send --account mail-sourcing --as crop-warden --key
@@ -425,7 +464,7 @@ lead-12-outreach-1 --to orders@supplier.example.org --subject "Seed potatoes"
 "2026-10-13T14:02:11Z", "attempted_now": true, "conversation": "k9"}` and exits
 0. crop-warden stores `k9` against lead 12.
 
-Source: V-A17, V-A20, matters V-A01, matters V-A15; settled 2026-10-13 and 2026-12-05.
+Source: V-A17, V-A20, matters V-A01, matters V-A15; settled 2026-10-13 and 2026-12-05; reading where matters is silent: a new mail's conversation is issued when its operation is admitted.
 
 ### 4.2 `akoe thread`
 
@@ -449,6 +488,10 @@ closed and retired units included, which is how a person answering `~4` reads
 - the reply descriptor, where the account can send, for a native thread or a
   stream's newest unit only.
 
+On a mail account, whose words Akoe does not keep, `akoe thread` reads them from
+the server as `messages` does, and exits 4 when that read cannot finish
+([§FS-record.1.1](FS-record.md#11-no-listener-and-no-body-store)).
+
 **Example.** Two days after the first mail to lead 12, `akoe thread --account
 mail-sourcing k9` shows the supplier's reply, threaded by its `In-Reply-To`,
 and the descriptor crop-warden passes to `--reply-to`. `akoe thread --account
@@ -462,13 +505,20 @@ Source: V-A17, V-A18, matters V-A01, matters V-A08, matters V-A15, matters V-A17
 
 `akoe operation --account <account> (--key <key> | <number>)` prints an
 operation's recorded outcome, the project it was sent `--as`, its finding if a
-person resolved it ([§FS-sending.3](FS-sending.md#3-unknown-blocks-the-thread)), and the evidence Akoe holds beside it.
+person resolved it ([§FS-sending.3](FS-sending.md#3-unknown-blocks-the-thread)), and the evidence Akoe holds beside it. For
+a key that a definite failure was tried again under ([§FS-sending.7](FS-sending.md#7-new-outbound-mail-takes-a-caller-key)), it
+prints the newest operation with that key. It exits by the recorded outcome: 0
+for `accepted`, or an `unknown` a person found `sent`; 3 for `rejected`, or an
+`unknown` a person found `not-sent`, either of which may be tried again; and 6
+for an `unknown` with no finding. On a restored account no person has released,
+a key or number the restored ledger lacks exits 6, naming the copy, never 5,
+because it may name an operation admitted after the copy ([§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act)).
 
 **Example.** After a crash, crop-warden runs `akoe operation --account
 mail-sourcing --key lead-12-outreach-1`, reads `"outcome": "unknown"` with exit
 6, and records the lead as needing a person rather than sending again.
 
-Source: V-A18, matters V-A15; settled 2026-10-13 and 2026-12-05.
+Source: V-A18, matters V-A15; settled 2026-10-13 and 2026-12-05; reading where matters is silent: the exit follows the recorded outcome and finding, and a restore's hold answers what the copy lacks.
 
 ### 4.4 `akoe wait`
 
@@ -478,31 +528,38 @@ was first observed after the cursor, and 75 when none was. It prints the new
 cursor and the units that moved, an episode's or exchange's id where the
 conversation is a stream; the caller keeps the cursor, so Akoe keeps nothing per
 caller. It does not block. A read that does not complete is never answered 75:
-it exits 4. A cursor Akoe can no longer compare, such as one from before a
-mailbox's UIDVALIDITY changed, is answered 0, so the caller looks.
+it exits 4. A cursor Akoe can no longer compare, such as one from before the
+account was restored from a copy ([§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act)), whose numbering the copy may
+issue again, is answered 0, so the caller looks. A mailbox whose UIDVALIDITY
+changed leaves the cursor comparable, because Akoe knows its messages by their
+`Message-ID`s.
 
 **Example.** crop-warden's poll runs `akoe wait --account mail-sourcing --after
 c:1841`. It exits 75 on a quiet day, and the program state ends without reading
 anything. The next day it exits 0 with `{"cursor": "c:1847", "conversations":
 ["k9"]}`.
 
-Source: V-A18, matters V-A01; settled 2026-10-13 and 2026-12-05.
+Source: V-A18, matters V-A01; settled 2026-10-13 and 2026-12-05; reading where matters is silent: the cursor counts observations, so a restore, not a UIDVALIDITY change, is what makes it incomparable.
 
 ## 5. Labels are the sender's act
 
 A label is applied only as the sender's explicit act, with `akoe send --label`,
 on the message being sent; its thread then joins the label's room
-([§FS-names.3.3](FS-names.md#33-a-label-the-owner-applies-can-be-a-room)). Akoe never labels, flags or marks anything on reception. A
-label that fails after the message was accepted is applied again; the message
-is never sent again to carry it. A label is the sender's one way to place a
-conversation: how it started never places it, and Akoe invents no room or
+([§FS-names.3.3](FS-names.md#33-a-label-the-owner-applies-can-be-a-room)). Akoe never labels, flags or marks anything on reception. The
+room comes from Akoe's own record of the send, so on an ordinary IMAP server,
+which has no labels, the label is applied nowhere else. Where the server has
+labels, as Gmail does, Akoe also applies it there after acceptance; a label
+that fails there is applied again, and the message is never sent again to carry
+it. A label is the sender's one way to place a conversation: how it started
+never places it, and Akoe invents no room or
 reference from `--as` ([§FS-names.3.4](FS-names.md#34-origin-does-not-place)).
 
-**Example.** lead 12's mail is accepted, and applying `suppliers` to it fails.
+**Example.** On a Gmail account, lead 12's mail is accepted, and applying
+`suppliers` to it fails.
 Akoe applies the label again on the sent message; it does not send lead 12's
 mail a second time.
 
-Source: V-A17, matters V-A15; settled 2026-12-05.
+Source: V-A17, matters V-A15; settled 2026-12-05; reading where matters is silent: an ordinary IMAP server gets no label act, because the room is read from Akoe's record.
 
 ## 6. No library crate and no MCP server
 
@@ -578,13 +635,18 @@ names. It is `akoe`, not `akoe-forge`, which keeps its four subcommands
   - every `unknown` operation with no finding, whoever started it, a reply that
     came through `akoe-forge reply` included: the account, the operation
     number, `sudo -u akoe akoe resolve <account> <n> sent|not-sent`, and, for an
-    ephor reply, the ephor row whose saved send it is, when Akoe knows it
-    ([§FS-sending.3](FS-sending.md#3-unknown-blocks-the-thread));
+    ephor reply, the ephor row whose saved send it is, when Akoe knows it,
+    which it does not for a reply made on a merged thread after the merge,
+    since both rows carry one descriptor ([§FS-sending.3](FS-sending.md#3-unknown-blocks-the-thread), [§FS-names.1.4](FS-names.md#14-merged-threads-keep-both-ids));
   - every gap no person has acknowledged, with `akoe ack-gap` ([§FS-record.3.4](FS-record.md#34-gaps));
   - pairing trouble: a session or grant already lost, or one the network or the
     grant says will expire, never one guessed from an account's age
     ([§FS-privacy.1](FS-privacy.md#1-pairing-is-a-persons-act));
   - quota trouble: a record quota full or about to fill ([§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source));
+  - a restored account no person has released: the account, the date of the
+    copy and `sudo -u akoe akoe release-restore <account>`, because until then
+    every new send on it is held `unknown`, a program's included, with no
+    operation to list ([§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act));
   - an acknowledged gap's receipt, only for the period the person chose
     ([§FS-interfaces.7](FS-interfaces.md#7-commands-for-a-person)).
 - **The flag.** The envelope's `needs_response` is true while anything but a
@@ -646,4 +708,4 @@ else is listed, so the next refresh shows no row, and the merge is still in
 asks for the owner, and the `me` row's `fallback_sources` would not have placed
 it.
 
-Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A17, matters ruling V-D03; ephor's FS-006-project-interface.4 and FS-008-attribution.3 (2026-12-05); settled 2026-12-05.
+Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A17, matters ruling V-D03; ephor's FS-006-project-interface.4 and FS-008-attribution.3 (2026-12-05); settled 2026-12-05; reading where matters is silent: a restore's hold is an active incident that blocks every send, so the row lists it, as V-C13 requires something to ask while a send is held.

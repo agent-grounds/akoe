@@ -115,7 +115,7 @@ and `akoe-forge` exits non-zero with it ([§FS-record.1.2](../functional-spec/FS
 Each new message of a stream is given its unit, an episode or an exchange, in
 the transaction that records it; a message that a room read `addressed` leaves
 out is given none, until a later answer of the owner's in the open exchange
-brings it in. A membership, once given, is never revised ([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes),
+brings it in; a message recorded before that exchange opened never joins it. A membership, once given, is never revised ([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes),
 [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). A keeper records its events as they arrive, between requests,
 so its `commit` ([§AR-networks.2](AR-networks.md#2-the-adapter-traits)) gives the unit in that transaction too. The
 actor judges whether a unit has closed only as far as the account vouches: up
@@ -124,7 +124,14 @@ reader's completed read. When the close rule holds there, the actor closes the
 unit, and the next message that needs a unit opens the next one: any message of
 the stream for an episode, and in a room read `addressed` only one that
 addresses the owner natively ([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). The close rule lives in
-`akoe-units` ([§AR-crates.1](AR-crates.md#1-the-crates)), which is given the records, the time and that frontier.
+`akoe-units` ([§AR-crates.1](AR-crates.md#1-the-crates)), which is given the records, the time, that frontier
+and the scope's start date. A stream message dated before the start date is
+given no unit, so a stream's `~1` opens on its first message on or after the
+date ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)); such a message is still recorded and still advances the
+generation, like room traffic an exchange leaves out. On Slack and Discord a
+channel message that is a native thread's root, or a thread reply the network
+also shows in the channel, is given no unit of the channel's stream: it is a
+member of its thread's unit alone ([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes), [§AR-networks.5](AR-networks.md#5-slack-discord-and-matrix)).
 
 **Example.** The owner's last word to Ana in
 `wa-me-direct:15550142@s.whatsapp.net~3` is at 20:00, and `akoed` is down

@@ -80,7 +80,8 @@ Signal, the other network with no history to read, passes the same four checks
 on a test pair of its own. A network whose library fails them leaves scope
 alone. If Akoe's own keeper fails them, its lease, its commit before
 acknowledgement or its replay after a kill, Akoe shrinks to adapters that read
-history at refresh plus the send record. If the WhatsApp library cannot surface
+history at refresh plus the send record; whether Signal's keeper survives that
+shrink is open ([§FS-record.3.1](functional-spec/FS-record.md#31-what-is-kept)). If the WhatsApp library cannot surface
 replies the owner types on the phone, WhatsApp leaves scope: a feed in which
 every answered chat looks unanswered is worse than none.
 
@@ -88,7 +89,7 @@ every answered chat looks unanswered is worse than none.
 Sunday?" and the owner answers "Yes" on the phone. If the next refresh shows the
 chat still waiting on the owner, check 2 has failed and WhatsApp leaves scope.
 
-Source: V-A02, V-A25.
+Source: V-A02, V-A25; matters V-D02.
 
 ## 4. Why a project of its own
 

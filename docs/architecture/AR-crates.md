@@ -23,8 +23,12 @@ No crate is published ([§FS-interfaces.6](../functional-spec/FS-interfaces.md#6
 | `akoe-testkit` | scripted IMAP and SMTP peers, temporary daemons, ephor request builders | dev-dependency only |
 
 The cutter keeps no clock and reads nothing. The account's actor
-([§AR-overview.3](AR-overview.md#3-account-actors)) hands it a stream's records, the time and how far the account
-vouches, and commits the membership it returns with the record, so
+([§AR-overview.3](AR-overview.md#3-account-actors)) hands it a stream's records, the time, how far the account
+vouches and the scope's start date, and commits the membership it returns with
+the record. The cutter gives no unit to a stream message dated before the start
+date, nor to a Slack or Discord channel message the reader marked as a native
+thread's root or as a thread reply also shown in the channel, which belongs to
+its thread's unit alone ([§AR-overview.4.1](AR-overview.md#41-messages)). So
 [§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules) proves every close, and every message that must select nothing,
 with a fake clock.
 

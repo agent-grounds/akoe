@@ -148,39 +148,102 @@ check 1.
 
 The mail reader keeps no connection between requests. Each `observe`:
 
-1. connects with TLS (a server that offers none is refused) and authenticates
-   with the account's OAuth grant or app password ([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act));
+1. connects with TLS and authenticates with the account's OAuth grant or app
+   password, as every mail connection does (below);
 2. for each folder of the declared scope ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)), the archive folder
    included, opens it with `EXAMINE`, never `SELECT`, and lists every UID since
-   the scope's start date, except that for the scope offered first Sent is
+   the scope's start date, by `UID SEARCH SINCE`, which reads `INTERNALDATE`,
+   except that for the scope offered first Sent is
    listed from its first UID, headers only, to learn whom the owner has written
    to;
 3. fetches, with `BODY.PEEK[HEADER.FIELDS (…)]`, the headers that threading and
    the scope's filter read, `Message-ID`, `References`, `In-Reply-To`, `Date`,
-   `Subject`, `From`, `To`, `Cc` and the list and bulk headers, and `Bcc` for a
-   message in Sent, for UIDs the mail index does not hold, or holds under an
-   older UIDVALIDITY;
-4. threads the messages by their headers ([§FS-names.2](../functional-spec/FS-names.md#2-threading-generic-mail)) and selects the
-   threads in the source's scope that are not retired: a thread is selected when
-   one of its messages dated on or after the start date passes the scope's
-   filter, or was sent by one of the owner's identities ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)),
-   judged from step 3's headers. The people the owner has written to are taken
+   `Subject`, `From`, `Reply-To`, `To`, `Cc`, the list and bulk headers and
+   `List-Post`, and `Bcc` for a message in Sent, with each message's
+   `INTERNALDATE` and `RFC822.SIZE`, for UIDs the mail index does not hold, or
+   holds under an older UIDVALIDITY;
+4. threads the messages by their headers ([§FS-names.2](../functional-spec/FS-names.md#2-threading-generic-mail)); records every message
+   new to the store that joins a thread the record holds, retired threads
+   included, or a thread this step selects, so that an inbound message joining
+   a retired thread brings it back in that same transaction
+   ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)); and then selects, among the threads in the source's scope
+   that are not retired once that is applied, the ones it reports, so a thread
+   brought back is completed and has its bodies fetched in the same read. A
+   thread is selected when
+   one of its messages whose `INTERNALDATE` is on or after the start date, the
+   same test step 2 made, and whose `From` the scope does not exclude
+   ([§FS-record.7.1](../functional-spec/FS-record.md#71-attention-per-room-and-exclusion-by-name)), passes the scope's filter or was sent by one of the owner's
+   identities ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)), judged from step 3's headers. A list
+   or bulk mail passes the filter when its `From`, or its `List-Post` address,
+   is one the owner has written to. The people the owner has written to are
+   taken
    from every message in Sent, whatever its date, and from accepted operations
-   ([§FS-record.6.1](../functional-spec/FS-record.md#61-the-owners-own-messages-from-other-clients));
+   ([§FS-record.6.1](../functional-spec/FS-record.md#61-the-owners-own-messages-from-other-clients)). A thread the record already marks selected under the scope's
+   current version stays selected whether or not one of its messages still
+   passes ([§AR-store.2](AR-store.md#2-the-record-tables)), and a thread newly selected is marked so in the
+   transaction that records the read;
 5. completes each selected thread, because a selected thread is reported whole:
    it adds the messages the thread names in `References` and `In-Reply-To`, and
    the messages that name one of the thread's ids there, from the mail index
    where it holds them and otherwise by `UID SEARCH HEADER` in each declared
    folder, fetching their headers as in step 3, until the thread gains no
-   message;
+   message; a thread selected earlier of which step 2 listed nothing starts
+   from the `Message-ID`s the record holds for it;
 6. fetches the bodies of the selected threads' messages with `BODY.PEEK`, and
    holds them in memory for this answer only.
+
+A mail answer reports only the members this read found on the server
+([§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act), [§FS-record.6.3](../functional-spec/FS-record.md#63-what-a-network-cannot-report-is-stated)). The mail index is cache and may still hold a message
+another client expunged, so a message step 5 takes from it counts as present
+only where step 2's listing of its folder holds its UID, or, for one dated
+before the start date, where a `UID FETCH` of it returns it. A `UID FETCH` or
+`BODY.PEEK` that completes and returns nothing for a UID means the message is
+gone from that folder, which is not an unfinished read; the index row is
+dropped. A thread with no member found on the server is not reported. Its
+record rows stay, so it comes back with the same id if one of its messages
+reappears.
+
+A message with no `Message-ID` header is given a native id of Akoe's own, a
+digest of its `Date`, `From`, `To`, `Cc`, `Subject` and `RFC822.SIZE`, which
+moving the message between folders does not change. Threading, the counting of
+the generation ([§AR-ledger.5](AR-ledger.md#5-the-generation)) and settle's recognition of a moved message use
+it as they use a `Message-ID`.
+
+Every mail connection, IMAP or SMTP, the observe and every other (the Sent
+filing, labels, settle, a reply's header fetch, a stale diagnosis's
+`BODY.PEEK`, `akoe thread`'s read), uses TLS, implicit or by STARTTLS, with the
+server's certificate verified, and refuses a server that offers neither, or
+whose certificate does not verify, before it sends any credential
+([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act)).
 
 Any step that does not finish fails the whole observation
 ([§FS-record.1.2](../functional-spec/FS-record.md#12-the-read-is-the-observation)). The reader never issues `STORE`, `APPEND`, `EXPUNGE`, `MOVE`
 or `SELECT` while observing. What changes the mailbox is made on a connection
-of its own and never during an `observe`: the Sent filing and labels, which are
-follow-ups of an accepted operation ([§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol)), and settle.
+of its own and never during an `observe`: the Sent filing and, on Gmail, labels,
+which are follow-ups of an accepted operation ([§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol)), and settle.
+
+Each message is reported the same way on every read
+([§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments)): its `when` is its `Date` header in UTC, or its
+`INTERNALDATE` where `Date` is missing or cannot be parsed; its text is its
+first `text/plain` part, decoded by its transfer encoding and charset to UTF-8,
+or else its first `text/html` part rendered to plain text, whole, quoted
+history included; its attachments are its parts with `Content-Disposition:
+attachment` or a file name, other than the part its text came from and an
+inline part its HTML draws by `Content-ID`.
+
+A mail reply is rendered from the mail index: the newest message's `Subject`,
+`From`, `Reply-To`, `To`, `Cc`, `Message-ID` and `References`
+([§FS-sending.11](../functional-spec/FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)). Where the newest message is an accepted operation of Akoe's own
+that no read has shown yet, as while its Sent filing is still owed, they are
+taken from that operation's frozen bytes. Where the index lacks the newest
+message's row, as after the cache was deleted, the actor first runs admission's
+steps 1 to 7 as a read ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)): a request the lookup finds, or one a
+step refuses, is answered as that step says and needs no headers. Only for a
+request that would be admitted does it fetch the headers, as in step 3, on a
+connection of its own and outside any transaction, so `render` stays
+synchronous; the admission transaction then runs every step again. A fetch
+that does not finish refuses the request with `cannot-vouch`, "cannot read the
+newest message's headers; nothing sent", and nothing is admitted.
 
 The cost of steps 5 and 6 grows with the selected threads not retired, and
 nothing in Akoe caps it ([§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically)). The start date selects threads
@@ -208,9 +271,12 @@ scope, so the moved messages are still read and a later reply brings the thread
 back whole; an account whose scope reads no archive folder refuses settle. The
 actor runs a settle between observations, never while one is in flight, so no
 read sees a thread half moved. On its own connection the adapter `SELECT`s each
-folder holding a message of the thread, other than Sent and the archive, checks
-its UIDVALIDITY against the mail index, and moves those messages with
-`UID MOVE`.
+declared folder other than Sent and the archive, checks its UIDVALIDITY against
+the mail index, and moves the thread's messages in it with `UID MOVE`. It finds
+them from the mail index only where the index holds them under that
+UIDVALIDITY; otherwise, as after the cache was deleted, it finds them by `UID
+SEARCH HEADER Message-ID` for each `Message-ID` the record holds for the thread.
+A search that does not finish answers `failed`, never `Settled`.
 
 - A server that does not offer `MOVE` is refused, rather than served with
   `COPY` and `EXPUNGE`, which sets `\Deleted` and can expunge messages another
@@ -221,9 +287,10 @@ its UIDVALIDITY against the mail index, and moves those messages with
   message: the mail index gains its new folder and UID, and the conversation's
   id, generation and reply descriptor do not change. That is how settle removes
   nothing from the answer.
-- A thread with no message left outside Sent and the archive is `Settled`
-  without a command, so a repeat is success, and a settle that failed halfway
-  finishes when it is asked again.
+- A thread with no message left outside Sent and the archive, as a search of
+  every declared folder that finished shows, is `Settled` without a command, so
+  a repeat is success, and a settle that failed halfway finishes when it is
+  asked again. An empty mail index never counts as that showing.
 - A Gmail account refuses until a Gmail test account has proven the move.
 
 **Example.** On the synthetic IMAP account the reader presses `s` on
@@ -258,6 +325,16 @@ changes no id ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-netw
 adapter's `NetworkFacts`, which `akoe config show` states
 ([§FS-record.6.3](../functional-spec/FS-record.md#63-what-a-network-cannot-report-is-stated)).
 
+On Slack and Discord the channel's history holds a native thread's root, and
+on Slack also a reply sent to the channel as well. The reader marks such a
+message, so the cutter gives it no unit of the channel's stream and it is
+recorded as a member of its thread ([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes), [§AR-crates.1](AR-crates.md#1-the-crates)): on Slack a message
+with replies whose `thread_ts` equals its own `ts` is a root, and one with
+`subtype: thread_broadcast` is its thread's reply; on Discord a channel message
+is a root when a thread was started from it, which the thread's channel shares
+its id with. A root recorded into a unit before its first reply arrived stays
+the Open of [§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes).
+
 Like the mail reader's step 5, each reader completes what it selects: a native
 thread with a message on or after the scope's start date is read whole, its
 root and earlier replies included ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)). Such a reply is found from
@@ -273,8 +350,9 @@ read costs ([§AR-testing.7](AR-testing.md#7-measurements)).
 The edit window is re-read over every conversation in scope, the retired ones
 included, and Matrix's sync delivers the edits and redactions of every room in
 scope. So a late edit or deletion is found wherever the message is: it lands in
-the unit that holds the message, under that unit's key, and an inbound one
-brings the unit back if a person had retired it ([§FS-record.6.4](../functional-spec/FS-record.md#64-a-late-edit-or-deletion-stays-in-its-unit-and-brings-it-back)). The mail reader needs no such
+the unit that holds the message, under that unit's key, and one of a message
+none of the owner's identities wrote brings the unit back if a person had
+retired it ([§FS-record.6.4](../functional-spec/FS-record.md#64-a-late-edit-or-deletion-stays-in-its-unit-and-brings-it-back)). The mail reader needs no such
 re-read: a sent mail is never edited, and a deletion is not reported
 ([§FS-record.6.3](../functional-spec/FS-record.md#63-what-a-network-cannot-report-is-stated)).
 
@@ -303,6 +381,10 @@ of it is copied into `~4`.
 |---|---|---|---|---|
 | WhatsApp | `whatsapp-rust` | a harmless query answered on the linked socket, after the offline sync completes; presence is never set to available | own-message and device-sync events | the server's ack for the message id |
 | Signal | `signal-cli` JSON-RPC, one child per account | the daemon's receive loop reporting the server, with Akoe's own subscription continuous | sync-sent events | `send` results with `SUCCESS` for each recipient |
+
+A keeper records every message it receives, one dated before the scope's start
+date included, such as history the linked device receives at pairing; the
+cutter gives such a message no unit ([§AR-overview.4.1](AR-overview.md#41-messages), [§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)).
 
 Each keeper turns off everything that a contact or the owner's other devices
 would see on reception: read receipts, typing, presence, automatic reactions
@@ -337,10 +419,10 @@ from one claim ([§FS-names.3.1](../functional-spec/FS-names.md#31-a-room-is-the
 
 | Adapter | Room | Derived from |
 |---|---|---|
-| mail | `mail:<address>/label/<label>` | the account's address in lower case, and the label's name decoded from IMAP's modified UTF-7 ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)) |
+| mail | `mail:<address>/label/<label>` | the account's address in lower case, and the label as the first labelled operation's `--label` gave it, read from the ledger and never from the server ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)) |
 | WhatsApp | `whatsapp:<group JID>` | the group's JID, `<id>@g.us` |
 | Signal | `signal:group:<group id>` | the group id, as signal-cli reports it |
-| Slack | `slack:<team id>/<channel id>` | the team id and a channel id: the channel's, the group DM's, or for a thread its parent channel's |
+| Slack | `slack:<team id>/<channel id>` | the id of the team that hosts the conversation, as Slack reports it, never the reading account's own team, so a channel shared between workspaces is spelled the same from each; and a channel id: the channel's, the group DM's, or for a thread its parent channel's |
 | Discord | `discord:<guild id>/<channel id>` | the guild id and the channel id; for a thread, its parent channel's, read from the thread channel's `parent_id` |
 | Matrix | `matrix:<room id>` | the room id, `!<opaque>:<server>`, never an alias; a thread's is its room's |
 
@@ -374,8 +456,11 @@ thread first reported inside its channel's episodes could not later become a
 conversation of its own without moving its key and revising membership
 ([§FS-names.1.3](../functional-spec/FS-names.md#13-an-issued-id-never-changes), [§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes)). A room, once reported, keeps its spelling.
 
-**Example.** The label `Suppliers/Café` on `Sourcing@Example.org` reaches the
-adapter as `Suppliers/Caf&AOk-`, and its room is
-`mail:sourcing@example.org/label/Suppliers%2FCafé`. A Discord thread whose
-`parent_id` is channel 42 in guild 7 is in room `discord:7/42`, from whichever
-account reports it.
+**Example.** `akoe send --label Suppliers/Café` on `Sourcing@Example.org` puts
+its thread in room `mail:sourcing@example.org/label/Suppliers%2FCafé`, on an
+ordinary IMAP server as on Gmail; on Gmail the label follow-up writes the name
+as `Suppliers/Caf&AOk-`, IMAP's modified UTF-7, which the room never reads. A
+Slack channel hosted by team `T024BE7LD` and shared with another workspace is
+`slack:T024BE7LD/C0123ABCD` in the answers of an account in each. A Discord
+thread whose `parent_id` is channel 42 in guild 7 is in room `discord:7/42`,
+from whichever account reports it.

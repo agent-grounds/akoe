@@ -65,11 +65,16 @@ For exchanges in a room read `addressed` ([§FS-names.1.6](../functional-spec/FS
 - members never removed, and past the owner's latest answer only native
   addressing joining;
 - a second answer of the owner's bringing in the room messages recorded since
-  the first;
+  the first answer in that exchange;
+- room traffic between one exchange's seal and the next exchange's opening
+  never joining the next exchange, even after the owner answers in it;
 - one open exchange per room;
 - the seal on quiet within the exchange while the room keeps talking;
-- the seal on a change of attention mode, with numbering continued and the
-  pending exchange still reported;
+- an exchange answered only by the owner's late reaction, which seals a quiet
+  period after the reaction, not after its last member;
+- the seal on a change of attention mode between `all` and `addressed`, with
+  numbering continued and the pending exchange still reported, and a change to
+  `none` taking the room's units out of the answer;
 - every case that must select nothing: a mention of another member, a reply to
   a non-owner's message, and two non-owner authors interleaving;
 - left-out traffic advancing the generation.
@@ -102,7 +107,8 @@ adapter and a scripted peer, that every adapter crate runs. It asserts:
   deletion carries none of the deleted words, and every time keeps the
   network's full precision ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones));
 - rooms ([§FS-names.3.1](../functional-spec/FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it), [§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason)): one venue observed by two accounts
-  gives byte-identical room strings; a native thread reports its parent's room,
+  gives byte-identical room strings, a Slack channel shared between two
+  workspaces and read from an account in each included; a native thread reports its parent's room,
   so a Discord thread under channel 42 of guild 7 is in `discord:7/42`; a thread
   whose parent the peer withholds is reported, with no room string and
   `"reasons": []`, only from a scope that reads every room with `all`, fails the
@@ -127,7 +133,10 @@ The scripted peers are:
 GreenMail and the synthetic IMAP account prove ordinary IMAP only. Gmail's own
 behavior, its thread id, its labels and its archive, waits for a Gmail test
 account. On the network layer, `s` on a GreenMail thread moves it to Archive
-and a later reply still arrives in it, and a thread opened in the test guild is
+and a later reply still arrives in it; `akoe send --label suppliers` puts its
+thread, and the supplier's later reply in it, in
+`mail:<address>/label/suppliers` with no label act at the server
+([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)); and a thread opened in the test guild is
 reported in its parent channel's room. The example of [§FS-record.7](../functional-spec/FS-record.md#7-declared-scope) is played
 in the test workspace: with the start date after a channel thread's root, a
 reply after the date brings the thread in whole, its root and earlier replies
@@ -156,7 +165,11 @@ activation offers first ([§FS-record.7.2](../functional-spec/FS-record.md#72-th
 playing that point's example: a newsletter carrying `List-Id` is left out; a
 thread begun in October with a reply on 2026-11-10 is reported with every
 message; a list mail from a correspondent the owner has written to is kept,
-even one the owner last wrote to, To, Cc or Bcc, before the start date; the
+even one the owner last wrote to, To, Cc or Bcc, before the start date; a
+list's mail from strangers is kept once the owner has written to the list's
+`List-Post` address; a thread already reported stays in the answer after
+the Sent message that put its correspondent among those written to is
+deleted, and after its only message on or after the start date is deleted; the
 start date is unchanged after a reload; and nothing is filtered before the
 person confirms.
 
@@ -218,8 +231,9 @@ Akoe pins one ephor commit, in `tests/ephor.pin`, no older than 2a23f22a3a
 (2026-12-05), the ephor the `akoe-matters` verdict read. It carries the typed
 `refused` reply outcome (00f25c3b26, 2026-10-17) that [§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply) answers,
 settle (ephor's DF-004, 2026-10-08), and `ephor work retire` (its
-FS-005-dispatch.36, 4a24858b92, 2026-11-12), whose refusal of a conversation
-the loop test asserts. Two suites hold Akoe to it:
+FS-005-dispatch.36, 4a24858b92, 2026-11-12), whose refusal of an Akoe row the
+loop test asserts: at the pinned commit ephor cannot ask an out-of-process forge
+whether a matter is over, so the refusal is its `forge` guard's. Two suites hold Akoe to it:
 
 - **Schema.** Every answer `akoe-forge` prints in the end-to-end tests is
   validated against ephor's `assets/ephor-forge.schema.json`, vendored from the
@@ -239,8 +253,12 @@ Once the reply is read back, the loop test asserts that the row no longer
 waits and is still listed in `ephor feed --json`. It refreshes again with
 nothing new, and the row is still listed: no age or quiet removes it. It then
 lays a plan on the row through ephor and runs `akoe retire`. After the next
-refresh the row is gone from `ephor feed --json`, the plan shows only on ephor's
-work board, and `ephor work retire` on the row is refused as a conversation
+refresh the row is gone from `ephor feed --json`, and the plan, neither gated
+nor running, shows only on ephor's work board. With a runner bound, so that the
+`runtime` guard does not refuse first, `ephor work retire --item mail-me:k1
+--json` exits 1 with `refused.guard` equal to `"forge"`; the test does not
+assert the sentence ephor gives for a matter that is neither issue nor pull
+request, which an Akoe row never reaches
 ([§FS-loop.3.4](../functional-spec/FS-loop.md#34-an-answered-conversation-stays-until-a-person-retires-it)).
 
 The loop test also plays:
@@ -327,18 +345,23 @@ WhatsApp actually sends, a phone JID or a LID, across the owner's identities
 script asks the people to act, and passes when the next `messages` answers show:
 
 - (a) Bo mentions the owner and the owner answers: one exchange holds both;
-- (b) Bo quotes the owner's message: it joins the exchange;
+- (b) Bo quotes the owner's message, which joins the exchange, and the owner
+  answers Bo's quote, which joins it too;
 - (c) Bo quotes his own message: nothing is selected;
 - (d) Bo mentions Cy: nothing is selected;
 - (e) Cy replies to Bo's message: nothing is selected;
-- (f) the owner answers Bo's quote, then Bo and Cy keep talking, interleaved,
-  without addressing the owner: none of it joins, and once no message has
-  joined for the quiet period the exchange seals while the room goes on.
+- (f) Bo and Cy keep talking, interleaved, without addressing the owner: none
+  of it joins, and once no message has joined for the quiet period the exchange
+  seals while the room goes on.
+
+(c) to (f) all come after the owner's last answer, and the owner answers
+nothing more before the seal, so no later answer brings them in
+([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)): the proof passes only if the sealed exchange holds none of them.
 
 The pair alone, the paired number and Bo, is enough for the keeper checks
 ([§AR-testing.8](AR-testing.md#8-the-keeper-proof)) and for the basic group trace: (a), (b), (c), unaddressed
-chatter after the owner's answer left out, and the seal once the owner has
-answered. Only (d), (e) and (f) need Cy. Mail goes first: it is proved on
+chatter after the owner's last answer left out, and the seal. Only (d), (e)
+and (f) need Cy. Mail goes first: it is proved on
 GreenMail and the synthetic IMAP account, and Gmail waits for a Gmail test
 account ([§AR-testing.3](AR-testing.md#3-adapter-conformance)). Mail never waits for this proof, which binds only a
 WhatsApp room read with `addressed`. A fixture built from a WhatsApp-shaped message proves only what the network

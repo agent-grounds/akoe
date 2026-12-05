@@ -10,7 +10,8 @@ Rust types with serde, the framing, and a blocking client; `akoed`, `akoe` and
 A client connects, writes one JSON object and a newline, and reads one JSON
 object and a newline; then both sides close. A request carries `"v": 1` and a
 `method`. An answer is `{"ok": …}` or `{"error": {"code": …, "message": …,
-"operation": …}}`. A method sent on the wrong socket is answered with the error
+"operation": …}}`; a `not-found` error also carries `of`, which names what was
+not found: `source`, `account`, `conversation` or `operation`. A method sent on the wrong socket is answered with the error
 `wrong-socket`, so the socket, not the method name, is what grants.
 
 One method streams: `pair` writes progress objects (a QR payload, a pairing
@@ -31,8 +32,8 @@ Each method is answered on one socket only, and what it answers is decided in
 |---|---|---|---|
 | `messages` | read | account, scope | the units in scope ([§AR-rpc.2.1](AR-rpc.md#21-a-unit-is-what-the-read-methods-answer)), or an error naming why the source cannot vouch |
 | `thread` | read | account, a thread's, unit's or stream's id | the thread, or for a unit's or stream's id the whole stream, with each message's unit, each unit's seal, the operations behind Akoe's own messages and the ids merged with it ([§AR-rpc.2.1](AR-rpc.md#21-a-unit-is-what-the-read-methods-answer), [§FS-interfaces.4.2](../functional-spec/FS-interfaces.md#42-akoe-thread)) |
-| `operation` | read | account, number or caller key | the operation and its evidence ([§FS-interfaces.4.3](../functional-spec/FS-interfaces.md#43-akoe-operation)) |
-| `wait` | read | account, cursor | the new cursor and the units that moved ([§FS-interfaces.4.4](../functional-spec/FS-interfaces.md#44-akoe-wait)) |
+| `operation` | read | account, number or caller key | the operation and its evidence ([§FS-interfaces.4.3](../functional-spec/FS-interfaces.md#43-akoe-operation)); on an account restored and not yet released, a number or key the ledger lacks is answered with the restore hold's `unknown`, naming the copy's date, with `"operation": null`, never `not-found`, so `akoe` exits 6 and not 5 ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act), [§AR-store.5](AR-store.md#5-quota-backup-and-purge)) |
+| `wait` | read | account, cursor | the new cursor and the units that moved ([§FS-interfaces.4.4](../functional-spec/FS-interfaces.md#44-akoe-wait)); the cursor is opaque to the caller and is the account's observation sequence ([§AR-store.2](AR-store.md#2-the-record-tables)) with the time the account was last restored, if ever: a cursor from before a restore names sequence numbers the copy may issue again, so it is one Akoe can no longer compare |
 | `status` | read | none | per account: whether it vouches and why not, gaps, quota, `unknown` operations |
 | `attention` | read | none | the items of Akoe's own status row, never a merge ([§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)) |
 | `config-show` | read | none | per account: its declared scope and confirmed start date, the rooms seen with each one's attention mode, every exclusion (direct conversations, and mail senders by address), the native threads whose parent room could not be established, its allowed senders, what its network cannot report, and every acknowledged gap's interval ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope), [§FS-record.7.1](../functional-spec/FS-record.md#71-attention-per-room-and-exclusion-by-name), [§FS-names.3.1](../functional-spec/FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it), [§FS-record.3.4](../functional-spec/FS-record.md#34-gaps)) |
@@ -40,7 +41,7 @@ Each method is answered on one socket only, and what it answers is decided in
 | `reply` | send | account, descriptor, text | the outcome ([§AR-forge.3](AR-forge.md#3-reply)) |
 | `send` | send | account, as, caller key, recipients and subject or a descriptor, body, label | the outcome and the conversation ([§FS-interfaces.4.1](../functional-spec/FS-interfaces.md#41-akoe-send)) |
 | `settle` | send | account, scope, a unit's id | done, `refused` with the account's diagnosis, or `failed` when the move did not finish ([§AR-rpc.2.3](AR-rpc.md#23-settle-acts-at-the-network-and-is-not-an-operation)) |
-| `pair` | admin | account | progress (a QR or a code, then the activation's choices, each saying what it leaves out: for mail the filtered scope with its start date filled in 30 days back, beside all delivered mail; for a chat account each room seen, `addressed` offered first, and direct chats to exclude), then the verified identity and the scope the person confirmed, which `akoed` writes to the account's configuration; no choice takes effect before that confirmation ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope), [§FS-record.7.1](../functional-spec/FS-record.md#71-attention-per-room-and-exclusion-by-name), [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)) |
+| `pair` | admin | account | progress (a QR or a code, then the activation's choices, each saying what it leaves out: for mail the folders to read, among them Sent and the archive folder settle needs, then the filtered scope with its start date filled in 30 days back, beside all delivered mail; for a chat account each room seen, `addressed` offered first, and direct chats to exclude), then the verified identity and the scope the person confirmed, which `akoed` writes to the account's configuration; no choice takes effect before that confirmation ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope), [§FS-record.7.1](../functional-spec/FS-record.md#71-attention-per-room-and-exclusion-by-name), [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)) |
 | `retire`, `purge` | admin | account and a unit's id, or a row key | done, naming the unit ([§AR-rpc.2.2](AR-rpc.md#22-a-row-key-is-resolved-in-akoed), [§FS-record.4](../functional-spec/FS-record.md#4-retirement-and-quotas)) |
 | `resolve` | admin | account, operation, `sent` or `not-sent` | done ([§AR-ledger.6](AR-ledger.md#6-resolving-an-unknown)) |
 | `ack-gap` | admin | account, gap, and optionally how long its receipt is listed | done ([§FS-record.3.4](../functional-spec/FS-record.md#34-gaps), [§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)) |
@@ -62,15 +63,24 @@ or one episode or exchange of a stream, whose id is `<stream>~<n>`
 stream's id, and for either of the last two answers the whole stream, closed
 and retired units included ([§FS-interfaces.4.2](../functional-spec/FS-interfaces.md#42-akoe-thread)).
 
-- A unit carries a reply descriptor only where the account can send and the
-  unit is live: a thread, or the newest unit of its stream. An older unit of a
-  stream is copy-only ([§FS-sending.4](../functional-spec/FS-sending.md#4-the-thread-generation)).
+- A unit carries a reply descriptor only where it is live: a thread, or the
+  newest unit of its stream. An older unit of a stream is copy-only
+  ([§FS-sending.4](../functional-spec/FS-sending.md#4-the-thread-generation)). `messages` and `wait` put the descriptor on a live unit only
+  where the account can send and its `replies` setting is on, so ephor offers
+  an account's drafts as text to copy when replies are off. `thread` puts it on
+  a live unit wherever the account can send, because `akoe send --reply-to`,
+  which `replies` does not govern, reads it there ([§FS-sending.8](../functional-spec/FS-sending.md#8-the-sender-allowlist-guards-against-mistakes),
+  [§FS-interfaces.1.3](../functional-spec/FS-interfaces.md#13-capabilities-do-not-depend-on-configuration)).
 - `thread` answers each message with its unit, its revision and whether it was
   deleted, and each unit with when and why it sealed. Each message Akoe sent
   also carries its operation's number and `as` project, joined from the
   operation row by the native id the operation recorded ([§AR-ledger.1](AR-ledger.md#1-an-operations-states)).
 - `thread` names every issued id merged with the unit ([§FS-names.1.4](../functional-spec/FS-names.md#14-merged-threads-keep-both-ids)). A merge
   is shown there and in the diagnostics, never in `attention`.
+- On a mail account, whose words the store does not keep ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)),
+  `thread` reads the thread's messages from the server as an observe does, with
+  `EXAMINE` and `BODY.PEEK` on a connection of its own, and answers
+  `cannot-vouch` when that read does not finish ([§FS-interfaces.4.2](../functional-spec/FS-interfaces.md#42-akoe-thread)).
 
 **Example.** After Ana's next message opened `~4`, `thread` for `wa-me` and
 `15550142@s.whatsapp.net~3` answers the whole stream: `~3`, sealed `closed`,
@@ -136,7 +146,7 @@ Each item names its account, the time it began, the command that resolves it,
 and whether it asks for the person. Beside the items `attention` answers when
 an item last joined or left the list, worked out from the times the record
 keeps: when each item began, and when a finding, an acknowledgement, the end of
-a receipt or the clearing of a pairing or quota trouble took one off
+a receipt, a release or the clearing of a pairing or quota trouble took one off
 ([§AR-store.2](AR-store.md#2-the-record-tables)). The items are:
 
 - every `unknown` operation with no finding, whoever started it: its number,
@@ -148,6 +158,8 @@ a receipt or the clearing of a pairing or quota trouble took one off
   ([§FS-loop.4](../functional-spec/FS-loop.md#4-when-a-send-is-unknown));
 - every gap no person has acknowledged ([§FS-record.3.4](../functional-spec/FS-record.md#34-gaps));
 - pairing or quota trouble on an account ([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source));
+- a restored account no person has released, from when it was restored until
+  `release-restore`, which always asks for the person ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act));
 - an acknowledged gap's receipt, for the period the person gave `ack-gap`,
   which never asks for the person.
 
@@ -157,7 +169,11 @@ carries a message's words.
 
 A reply's ephor row is the provider name of the source whose scope holds the
 unit the operation answered, the one its row records ([§AR-store.3](AR-store.md#3-the-ledger-tables)), from
-Akoe's own configuration, joined to that unit's reported id. It never comes from a request's `provider`,
+Akoe's own configuration, joined to that unit's reported id. An operation
+admitted on a conversation of a merge set after the merge came through the
+descriptor every row of the set carries ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)), so Akoe does not know
+which row its send was saved on, and the item names no row rather than the
+canonical one. It never comes from a request's `provider`,
 which `akoe-forge` never parses ([§AR-forge.1](AR-forge.md#1-invocation)).
 
 **Example.** Operation 10 on `mail-me` came through `akoe-forge reply` and is
@@ -175,7 +191,7 @@ item. Once operation 10 has a finding the list is empty, and the row goes.
 | `failed` | a network act that is not an operation did not finish, such as a `settle` whose move was cut off; asking again finishes it | none: no `akoe` command settles |
 | `rejected` | admitted, and the network definitively refused it | 3 |
 | `cannot-vouch` | the source cannot vouch now | 4 |
-| `not-found` | no such source, account, conversation or operation | 5 |
+| `not-found` | no such source, account, conversation or operation, named by the error's `of` | 5 |
 | `wrong-socket` | this socket does not grant this method | 77 |
 | `internal` | a defect in `akoed` | 70 |
 
@@ -184,13 +200,16 @@ permissions says to run the command as `sudo -u akoe`. An `unknown` outcome is
 an answer, not an error, and `akoe` prints it on stdout and exits 6, so a
 program that reads only the exit code never takes it for success
 ([§FS-interfaces.4](../functional-spec/FS-interfaces.md#4-the-command-line-for-programs)). `wait` with nothing new is an answer too, and exits 75.
-These exit codes are `akoe`'s own and stay as they are.
+These exit codes are `akoe`'s own and stay as they are. `akoe operation` is
+answered `ok` with the operation's recorded state, and exits by that state and
+its finding ([§FS-interfaces.4.3](../functional-spec/FS-interfaces.md#43-akoe-operation)).
 
 `akoe-forge reply` answers ephor a typed outcome instead ([§AR-forge.3](AR-forge.md#3-reply)):
-`refused`, `rejected`, `cannot-vouch` and a conversation's `not-found` become
-`{"status": "refused", "note": …}` with exit 0, the note built from the error's
-message, beside `accepted` and `unknown`. Only a failure to connect, a request
-`akoe-forge` cannot parse, `not-found` for the source or account, `wrong-socket`
+`refused`, `rejected`, `cannot-vouch` and a `not-found` whose `of` is
+`conversation` become `{"status": "refused", "note": …}` with exit 0, the note
+built from the error's message, beside `accepted` and `unknown`. Only a failure
+to connect, a request `akoe-forge` cannot parse, a `not-found` whose `of` is
+`source` or `account`, `wrong-socket`
 and `internal` stay non-zero, because then Akoe could not answer at all: with no
 account, it has no ledger to look in.
 `akoe-forge messages` and `settle` keep every error a non-zero exit, as ephor's
@@ -199,9 +218,9 @@ contract asks of them ([§AR-forge.1](AR-forge.md#1-invocation)).
 **Example.** crop-warden's `akoe send` is refused because its key is already in
 the ledger with other words. It exits 2 and prints `mail-sourcing: refused: key
 lead-12-outreach-1 is operation 41 with a different body`. A reply through
-`akoe-forge` on `slack-ag-rooms`, which cannot send, is answered `refused` too,
-and `akoe-forge` prints `{"status": "refused", "note": "slack-ag-rooms: this
-account cannot send; nothing sent"}` with exit 0.
+`akoe-forge` on `slack-ag-rooms`, whose account `slack-ag` cannot send, is
+answered `refused` too, and `akoe-forge` prints `{"status": "refused", "note":
+"slack-ag: this account cannot send; nothing sent"}` with exit 0.
 
 ## 4. Versions
 

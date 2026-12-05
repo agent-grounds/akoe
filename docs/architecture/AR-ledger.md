@@ -32,11 +32,24 @@ outcome stays `unknown`, because Akoe still does not know
 conversation.
 
 An operation holds: its number (per account, increasing), its kind (`reply` or
-`send`), its destination (conversation key and generation, or caller key), the
-request's identity (the trimmed text for a reply, the whole command for a send),
-the frozen bytes the adapter will submit, the native id Akoe assigned before
-submission where the network lets it (a mail `Message-ID`), the caller's uid and
+`send`), its destination, the request's identity, the frozen bytes the adapter
+will submit, the native id Akoe assigned before submission where the network
+lets it (a mail `Message-ID`), the caller's uid and
 `--as` project, and a timestamp for every state.
+
+- **Destination.** A reply's is its descriptor's conversation key and
+  generation. A send's is its caller key and the conversation it goes into: for
+  `--reply-to`, the descriptor's conversation and generation as well; on a chat
+  network, the contact's or group's stream; for a new mail, the conversation
+  created when the key's first operation was admitted, which a definite failure
+  tried again under the same key goes into too. So every operation names a
+  conversation, which the Blocked step and the generation it advances read.
+- **Identity.** A reply's is its trimmed text. A send's is its frozen payload as
+  [§FS-interfaces.4.1](../functional-spec/FS-interfaces.md#41-akoe-send) defines it: the recipients, To and Cc, the subject, the label
+  and the body's bytes, and for `--reply-to` the descriptor. It never includes
+  the command line, the `--body-file` path or `--as`, which is provenance, so
+  the same payload sent again from another file or under another `--as` is the
+  same operation.
 
 **Example.** Operation 7 on `mail-me`: kind `reply`, conversation 17 at
 generation 3, identity "Thanks, confirmed.", frozen bytes the full RFC 5322
@@ -50,7 +63,9 @@ a request the ledger already holds is answered as recorded, whatever would
 refuse a new one.
 
 1. **Lookup.** Find an operation with the same destination and identity (for a
-   reply, conversation key, generation and text; for a send, the caller key).
+   reply, conversation key, generation and text; for a send, the caller key,
+   whose newest operation is the one found). A key of two conversations a merge
+   joined matches an operation recorded under either ([§AR-store.2](AR-store.md#2-the-record-tables)).
    A reply's conversation key and generation are its descriptor's
    ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)); on a stream the key is the stream's, so an operation is found
    through the descriptor it was drafted on even after a newer unit opened. The
@@ -70,7 +85,10 @@ refuse a new one.
    yet: answer `unknown`, naming the copy, and write nothing, because the
    request may match an operation admitted after the copy ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act)).
    This comes before the Vouch step, since a restored keeper starts without its
-   lease.
+   lease. A reply's descriptor that names no conversation of the account is
+   refused, a `not-found` of a conversation ([§AR-rpc.3](AR-rpc.md#3-error-codes)), only after this step:
+   on a restored account it answers `unknown` like anything new, because the
+   copy lacks every conversation first seen after it.
 3. **Vouch.** A keeper account without its lease ([§AR-networks.3](AR-networks.md#3-the-lease)): refuse
    `cannot-vouch`, "cannot vouch it has seen the newest messages; nothing
    sent" ([§FS-sending.5.6](../functional-spec/FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new)).
@@ -81,7 +99,8 @@ refuse a new one.
    refuse `stale`, naming the fact that moved it on from the request's
    generation: a message, a revision or a tombstone, with the unit it belongs
    to if any, a tombstone named by its author and time and never by the deleted
-   words; an accepted operation; or a finding of `sent`
+   words; an accepted operation; a finding of `sent`; or a merge, named by the
+   other issued id and when it was found
    ([§FS-sending.5.3](../functional-spec/FS-sending.md#53-a-stale-never-sent-draft-is-refused)). Each such fact records the generation it advanced to
    ([§AR-store.2](AR-store.md#2-the-record-tables)), which is how the actor finds it.
 6. **Used generation.** An operation at this generation with another identity,
@@ -92,12 +111,30 @@ refuse a new one.
    `senders`; for a reply from ephor, the account has `replies` on
    ([§FS-sending.8](../functional-spec/FS-sending.md#8-the-sender-allowlist-guards-against-mistakes)). Otherwise refuse, naming why, such as "this account cannot
    send"; through `akoe-forge` that is the typed `refused` with exit 0
-   ([§AR-forge.3](AR-forge.md#3-reply)).
+   ([§AR-forge.3](AR-forge.md#3-reply)). An account whose record quota is full refuses here too,
+   naming the quota, because admitting grows the record and an admitted
+   operation's later commits must not be refused ([§AR-store.5](AR-store.md#5-quota-backup-and-purge)).
 8. **Admit.** Render the frozen bytes, assign the native id, insert the
-   operation as `admitted`.
+   operation as `admitted`. A mail reply whose newest message's headers the
+   mail index lacks had them fetched before this transaction, and only once
+   steps 1 to 7 had found nothing to answer or refuse ([§AR-networks.4](AR-networks.md#4-mail)). For a
+   new mail, create in the same transaction its `conversation` row with an
+   issued id, its `thread` unit, and the assigned `Message-ID` as an alias, so
+   the Sent read-back and every reply join it; on a chat network create the
+   contact's or group's stream likewise where Akoe has none. A new mail whose
+   key the lookup found `rejected` or found `not-sent` creates none: it goes
+   into the conversation that key's first operation created, which keeps its
+   id and aliases, and its own `Message-ID` joins them. A conversation no
+   observed message belongs to yet is not reported by `messages`.
 
-A refusal writes nothing. Because the actor handles one request at a time, two
-identical requests arriving together are admitted once and answered twice.
+A refusal writes nothing, so its diagnosis may be finished after the
+transaction: on mail, whose words the store does not keep, the actor reads the
+words of the message a stale refusal names with `BODY.PEEK` on a connection of
+its own, and names that message by its author and time alone when the read does
+not finish ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)).
+
+Because the actor handles one request at a time, two identical requests
+arriving together are admitted once and answered twice.
 
 **Example.** Case (d) of [§FS-sending.6](../functional-spec/FS-sending.md#6-the-five-cases): the saved generation-3 request arrives
 after the conversation reached generation 5. The lookup finds operation 7
@@ -126,7 +163,17 @@ An attempt is bracketed by two transactions:
    classifies the result as `accepted`, `rejected` or `unknown`.
 3. **Record.** In one transaction, write the outcome, the network's own id if it
    returned one, and on `accepted` advance the conversation's generation
-   ([§AR-ledger.5](AR-ledger.md#5-the-generation)).
+   ([§AR-ledger.5](AR-ledger.md#5-the-generation)). On a chat network an `accepted` message is also recorded,
+   in the same transaction, as an `observed` row of the owner's under the
+   native id the network returned or Akoe assigned, with no generation of its
+   own, since the acceptance advanced it, and the cutter gives it its unit as
+   for any message:
+   the stream's open unit, the next one after a close, or none in a room read
+   `addressed` with no exchange open ([§AR-overview.4.1](AR-overview.md#41-messages)). That unit is the
+   operation's, and `send` returns its id, or the stream's id where it has
+   none or the outcome is `unknown` or `rejected` ([§FS-sending.7](../functional-spec/FS-sending.md#7-new-outbound-mail-takes-a-caller-key)). The keeper's
+   later echo of the message, or a read that shows it, carries that native id
+   and is that row, so it advances nothing and joins no other unit.
 
 The actor serves other requests on the same account while an attempt is
 in flight, but admits none on the attempting operation's conversation: the
@@ -135,12 +182,19 @@ Blocked step of admission treats `attempting` as blocking, like `unknown`.
 Work that follows acceptance and touches the network again, such as applying a
 label ([§FS-interfaces.5](../functional-spec/FS-interfaces.md#5-labels-are-the-senders-act)) or filing the sent copy ([§FS-sending.11](../functional-spec/FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)), is a
 follow-up of the operation, recorded beside it and repeated until it succeeds.
-A follow-up never submits the message again.
+A follow-up never submits the message again. A Sent filing whose `APPEND` did
+not finish may have been stored, so the next try first runs `UID SEARCH HEADER
+Message-ID` for the operation's `Message-ID` in Sent, and marks the filing done
+when the copy is there.
 
-**Example.** `akoe send --label suppliers` is accepted as operation 41; the
-`STORE +X-GM-LABELS` that labels it fails. Operation 41 stays `accepted`, its
-label follow-up stays `pending`, and the actor tries the label again on its next
-pass. No second SMTP session opens.
+A label is a follow-up only on a server that has labels, which is Gmail; on an
+ordinary IMAP server the label is Akoe's record alone, and the thread's room is
+read from the operation ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)).
+
+**Example.** On a Gmail account, `akoe send --label suppliers` is accepted as
+operation 41; the `STORE +X-GM-LABELS` that labels it fails. Operation 41 stays
+`accepted`, its label follow-up stays `pending`, and the actor tries the label
+again on its next pass. No second SMTP session opens.
 
 ## 4. Recovery after a crash
 
@@ -161,9 +215,10 @@ resolves it.
 ## 5. The generation
 
 Each conversation has one generation in the store, on its `conversation` row;
-on a stream reported in units, every unit shares it. It advances in the same
-transaction as the fact behind it, and the fact records the generation it
-advanced to, so the Stale step can name it ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)):
+on a stream reported in units, every unit shares it, and two conversations a
+merge joined share their canonical conversation's ([§AR-store.2](AR-store.md#2-the-record-tables)). It
+advances in the same transaction as the fact behind it, and the fact records
+the generation it advanced to, so the Stale step can name it ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)):
 
 - once per message the first time Akoe observes it, by its native id, whether
   or not a reported unit holds it; Akoe's own accepted message, read back later
@@ -172,7 +227,9 @@ advanced to, so the Stale step can name it ([§AR-ledger.2](AR-ledger.md#2-admis
 - once per finding of `sent`, unless a message Akoe correlated with the
   operation already advanced it;
 - once per revision and once per tombstone, whichever unit holds the message
-  ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones), [§FS-record.6.4](../functional-spec/FS-record.md#64-a-late-edit-or-deletion-stays-in-its-unit-and-brings-it-back)).
+  ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones), [§FS-record.6.4](../functional-spec/FS-record.md#64-a-late-edit-or-deletion-stays-in-its-unit-and-brings-it-back));
+- once per merge, to one past the greater of the two conversations'
+  generations, recorded on the `merge` row ([§AR-store.2](AR-store.md#2-the-record-tables), [§FS-names.1.4](../functional-spec/FS-names.md#14-merged-threads-keep-both-ids)).
 
 These are [§FS-sending.4](../functional-spec/FS-sending.md#4-the-thread-generation)'s events. Not all of them are moves ephor sees: a
 room message an exchange leaves out, or an edit in an older unit, advances the

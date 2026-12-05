@@ -85,7 +85,8 @@ No row lists the owner's own address: every conversation the owner spoke in
 would match it.
 
 **Example.** The owner pastes `{"provider": "mail-me", "command":
-"/usr/bin/akoe-forge", "account": "mail-me", "timeout_seconds": 60}` into
+"/usr/bin/akoe-forge", "account": "mail-me", "scope": "all",
+"timeout_seconds": 60}` into
 `sources`. From the printer's proposal they paste `"mail-me"` into
 `work.private.sources` with the root `~/me/private/{org}/{project}`, give the
 `me` row of the registry `"fallback_sources": ["mail-me"]`, and add
@@ -183,15 +184,21 @@ standing, read or not: an answered unit stays there until work is laid on it or
 the reader dismisses it with `x` and a reason, and the dismissal lifts when the
 unit moves.
 
-ephor retires no conversation work on its own, and `ephor work retire` refuses a
-conversation, because it takes only issue and pull-request matters. A
+ephor retires no conversation work on its own, and `ephor work retire` refuses
+an Akoe row. The action takes only issue and pull-request matters whose forge
+says they are over, and at the ephor Akoe pins an out-of-process forge such as
+`akoe-forge` cannot be asked that, so the refusal comes from its `forge` guard:
+`the forge for mail-me cannot say whether mail-me:k1 is over`. A
 conversation leaves ephor's views only when it leaves Akoe's answer: when a
 person retires it ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act)), at a terminal or from the `x` action of
 [§FS-loop.1.3](FS-loop.md#13-giving-ephor-the-sources), or narrows the declared scope, a room set to `none` or a
 conversation excluded by name ([§FS-record.7.1](FS-record.md#71-attention-per-room-and-exclusion-by-name)); or, for mail, when its thread is
 deleted from the server or moved out of the folders the scope reads
-([§FS-record.1.1](FS-record.md#11-no-listener-and-no-body-store), [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)). Its row then leaves the feed, and the work rows
-beneath it go with it and stay visible only on ephor's work board.
+([§FS-record.1.1](FS-record.md#11-no-listener-and-no-body-store), [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)). Its row then leaves the feed and the overview, and the
+work rows beneath it go with it. The plans laid on it stay on ephor's work
+board, and while a ticket of one is parked at a gate or its run is live, also
+under Waiting's "Waiting on you" or "Running", without the matter it was about,
+because those sections read every work root whatever the feed holds.
 
 **Example.** After "Thanks, confirmed." comes back as the owner's
 ([§FS-loop.3.3](FS-loop.md#33-the-answer-comes-back-as-the-owners)), the overview's unread view shows `mail-me:k1` once, marked `*`.
@@ -201,11 +208,12 @@ The owner presses `m` and it leaves that view, while the all-items view and
 row ([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes)). Answered on the phone, with no work laid on it, it also
 stays in Waiting's New until the owner dismisses it with `x`. A week later the
 owner runs `sudo -u akoe akoe retire mail-me:k1`. The next refresh lists
-`mail-me:k1` nowhere; the answer plan laid on it shows only on ephor's work
-board, and `ephor work retire` on it is refused because the matter is a
-conversation.
+`mail-me:k1` nowhere; the answer plan laid on it, neither parked at a gate nor
+running, shows only on ephor's work board, and `ephor work retire` on it is
+refused by the `forge` guard, because ephor cannot ask `akoe-forge` whether
+`mail-me:k1` is over.
 
-Source: matters V-C07, matters V-C01, matters V-A05; ephor's FS-003-feed-categories.2, FS-005-dispatch.36, FS-019-waiting.1.2, FS-019-waiting.5 and FS-019-waiting.7.4 (2026-12-05); settled 2026-12-05.
+Source: matters V-C07, matters V-C01, matters V-A05; ephor's FS-003-feed-categories.2, FS-005-dispatch.36.1 and 36.6, FS-019-waiting.1.1, FS-019-waiting.1.2, FS-019-waiting.1.3, FS-019-waiting.5 and FS-019-waiting.7.4, and its `src/feed/providers/mod.rs` `closure` (2026-12-05); settled 2026-12-05. matters V-C01's "refused because the matter is a conversation" is ephor's specified scope for the action; the sentence ephor prints for an Akoe row is the `forge` guard's, and the work of a row Akoe stopped reporting also shows on the Waiting screen while gated or running, which V-C01's "only on the work board" did not weigh.
 
 ## 4. When a send is unknown
 
@@ -277,7 +285,9 @@ conversation with `akoe send --reply-to`, and checks an outcome with `akoe
 operation` ([§FS-interfaces.4](FS-interfaces.md#4-the-command-line-for-programs)). It keeps its own records and decides by exit code,
 so an `unknown` never reads as sent. An `unknown` from a program's `akoe send`
 is listed in `akoe:attention` as well, with no ephor row, so the owner is asked
-although no ephor send exists ([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)). If the program's account is
+although no ephor send exists ([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)). An `unknown` that a restore's hold
+answers records no operation, and the row lists the account's hold instead
+([§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act)). If the program's account is
 also an ephor source, its conversations appear in the feed like any other, and
 its `replies` setting decides whether ephor may answer them ([§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes)).
 

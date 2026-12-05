@@ -81,8 +81,11 @@ When late evidence shows that two conversations with issued ids are one thread,
 both ids stay and both rows keep being reported. Akoe retires neither, because
 it cannot see which row holds a draft. From the merge on, both rows report the
 whole thread, every message of both, with the same reply descriptor and the same
-generation, and a new message appears in both. A draft on either row is judged
-against that one generation, so the two rows cannot send the same thing twice.
+generation, and a new message appears in both. The merge advances that
+generation ([§FS-sending.4](FS-sending.md#4-the-thread-generation)), because each row now shows messages a draft on it
+never saw, so a draft made on either row before the merge is refused as stale,
+naming the merge. A draft on either row is judged against that one generation,
+so the two rows cannot send the same thing twice.
 
 A merge asks nothing of the person, so no feed row shows it. `akoe thread` on
 either id names the other and when the merge was found
@@ -97,7 +100,7 @@ mails, and a draft on either is not stranded. "Thanks, confirmed." posted from
 nothing. `akoe thread --account mail-me k3` names `k4`, and `akoe:attention`
 says nothing about it.
 
-Source: V-A27, matters ruling V-D03; settled 2026-10-13 and 2026-12-05.
+Source: V-A27, matters ruling V-D03; settled 2026-10-13 and 2026-12-05; reading where matters is silent: a merge advances the merged thread's generation, and a stale refusal names it.
 
 ### 1.5 A stream is cut into episodes
 
@@ -120,8 +123,10 @@ issued key `<stream id>~<n>`, unless its room is read with `addressed`
   ([§FS-interfaces.3.3](FS-interfaces.md#33-settle)). Only this rule closes an episode; a change of scope or of a
   room's attention mode seals the open unit by force, which is not a natural
   close ([§FS-names.6](FS-names.md#6-a-thread-that-changes-scope-changes-its-key)).
-- A message's membership is recorded once, when Akoe records the message, and
-  never revised.
+- A message's membership is recorded once and never revised or cleared: for an
+  episode when Akoe records the message; for an exchange then, or when a later
+  answer of the owner's in the same open exchange brings it in
+  ([§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)).
 - On Slack and Discord a top-level message that has a native reply is the root
   of that thread and belongs to it, never to an episode or exchange as well,
   and a thread reply the network also shows at the top level belongs to its
@@ -178,22 +183,28 @@ owner's identities writes in it ([§FS-record.7.1](FS-record.md#71-attention-per
   a native quote of one, the facts `mentioned` reports ([§FS-names.3.2](FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason)). Words
   that merely contain the owner's name, and a mention of another member,
   address nothing.
-- It holds that opening message, every room message up to the owner's latest
-  answer, and later messages that address the owner natively. Past the owner's
-  latest answer, only native addressing brings a message in until the owner
-  answers again; that answer brings in the room messages recorded since the
-  previous one. A message, once a member, is never removed.
+- It holds that opening message, every room message from it up to the owner's
+  latest answer in the exchange, and later messages that address the owner
+  natively. Past the owner's latest answer, only native addressing brings a
+  message in until the owner answers again in the open exchange; that answer
+  brings in the room messages recorded since the owner's previous answer in
+  that exchange. No message recorded before the exchange opened ever joins it,
+  so room traffic between one exchange's seal and the next one's opening joins
+  no unit. A message, once a member, is never removed.
 - One exchange is open per room at a time: a message that addresses the owner
   before the exchange seals joins it, and after it seals, the next one opens a
   new exchange.
 - It seals by the close rule of [§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes), applied to its members rather
   than to the room: its last member is the owner's or carries the owner's
-  reaction, no native task among its members is open, and no message has joined
-  it for 12 hours, unless the account sets another period, as far as Akoe can
-  vouch. Quiet in the whole room is never needed.
+  reaction, no native task among its members is open, and the quiet period, 12
+  hours unless the account sets another, has passed since the later of its last
+  member and the owner's reaction on it, with no message joining it, as far as
+  Akoe can vouch. Quiet in the whole room is never needed.
 - A change of the room's attention mode seals the open unit, and the numbering
-  continues. That forced boundary is not a natural close: a sealed exchange
-  still waiting on the owner stays reported and keeps waiting.
+  continues. Between `all` and `addressed`, that forced boundary is not a
+  natural close: a sealed unit still waiting on the owner stays reported and
+  keeps waiting. A change to `none` instead takes every unit of the room out of
+  the answer, as any narrowed scope does ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act), [§FS-record.7.1](FS-record.md#71-attention-per-room-and-exclusion-by-name)).
 - Messages that no exchange holds are still recorded and still advance the
   stream's generation, so they count as the room moving when Akoe checks a
   draft ([§FS-sending.4](FS-sending.md#4-the-thread-generation)).
@@ -214,13 +225,14 @@ too. As it is, with no message joining it for 12 hours, the exchange seals at
 On WhatsApp, fake-clock fixtures first prove every case that must select
 nothing. The rule is then proved live in a native group of three test numbers:
 the paired number, which stands for the owner, and two others. The pair that
-runs the keeper checks is enough for the basic trace; a mention of another
-member, a reply to another member's message, and two other members talking,
-need the third, because only a live trace shows in which form, phone JID or
-LID, WhatsApp sends a mention's target. A fixture built from a WhatsApp-shaped
+runs the keeper checks is enough for the basic trace, a member quoting their
+own message included; a mention of another member, one other member's reply to
+another's message, and two other members talking need the third, because only
+a live trace shows in which form, phone JID or LID, WhatsApp sends a mention's
+target. A fixture built from a WhatsApp-shaped
 message never stands in for that third number.
 
-Source: matters V-A01, matters V-A02, matters V-A17, matters V-C08, matters ruling V-D02; settled 2026-12-05.
+Source: matters V-A01, matters V-A02, matters V-A03, matters V-A17, matters V-C08, matters ruling V-D02; settled 2026-12-05.
 
 ## 2. Threading generic mail
 
@@ -255,7 +267,7 @@ rows.
 |---|---|
 | WhatsApp | `whatsapp:<group id>@g.us` |
 | Signal | `signal:group:<group id>` |
-| Slack | `slack:<team id>/<channel id>`, such as `slack:T024BE7LD/C0123ABCD`; a group DM is spelled the same way |
+| Slack | `slack:<team id>/<channel id>`, such as `slack:T024BE7LD/C0123ABCD`, the team being the one that hosts the conversation, never the reading account's own, so a channel shared between workspaces is one room; a group DM is spelled the same way |
 | Discord | `discord:<guild id>/<channel id>`; a thread is in its parent channel's room |
 | Matrix | `matrix:<room id>`; a thread is in its room's room |
 | mail | `mail:<address>/label/<label>` ([§FS-names.3.3](FS-names.md#33-a-label-the-owner-applies-can-be-a-room)) |
@@ -291,7 +303,7 @@ the same way every time, such as a `/` in a mail label written as `%2F`.
 **Example.** A Discord thread under channel 42 in guild 7 is in room
 `discord:7/42`. One claim on `discord:7/42` places the channel and its threads.
 
-Source: V-A06, V-A13; matters V-A03, matters V-A06, matters V-A14, matters V-A17; settled 2026-10-13, amended 2026-12-05 because every account must spell a venue identically and never re-spell it, so a room's spelling is a fixed grammar rather than configuration.
+Source: V-A06, V-A13; matters V-A03, matters V-A06, matters V-A14, matters V-A17; settled 2026-10-13, amended 2026-12-05 because every account must spell a venue identically and never re-spell it, so a room's spelling is a fixed grammar rather than configuration; reading where matters is silent: a Slack channel shared between workspaces is spelled with its host team's id, so that two accounts spell it identically.
 
 ### 3.2 A direct conversation has no room and no reason
 
@@ -351,16 +363,21 @@ Source: V-A12, V-C15; matters V-A06, matters V-A14, matters V-A17, matters V-C08
 ### 3.3 A label the owner applies can be a room
 
 A mail label can be a room: a thread is in room `mail:<address>/label/<label>`
-when any of its messages carries the label, computed from Akoe's conversation
-map. Akoe never applies a label on reception; a label comes only from the
-sender's explicit act ([§FS-interfaces.5](FS-interfaces.md#5-labels-are-the-senders-act)).
+once Akoe records `accepted`, or a person finds `sent`, an operation in it whose
+payload carries `--label <label>`, whether or not the label has yet been applied
+at the server. The room is worked out from Akoe's own record, never read from
+the server, so it is the same on an ordinary IMAP server, which has no labels,
+as on Gmail. A thread's room is set by its first such operation, and a later
+operation with another label does not move it. Akoe never applies a label on
+reception; a label comes only from the sender's explicit act
+([§FS-interfaces.5](FS-interfaces.md#5-labels-are-the-senders-act)).
 
 **Example.** crop-warden sends lead 12's first mail with `--label suppliers`.
 The supplier's reply carries no label, but its thread does, so the thread is in
 room `mail:sourcing@example.org/label/suppliers`, which crop-warden's registry
 row claims, with no registry edit per lead.
 
-Source: V-A06, V-A17.
+Source: V-A06, V-A17, matters V-A14, matters V-A15; reading where matters is silent: the label room is read from Akoe's ledger, so it needs no label at the server, and a thread's first label sets it.
 
 ### 3.4 Origin does not place
 
@@ -420,17 +437,20 @@ A deliberate identity reset gives an account's conversations new ids. It keeps
 the operation ledger ([§FS-sending.10.2](FS-sending.md#102-an-identity-reset-keeps-the-ledger)). Rows and drafts that ephor holds under
 the old ids are stranded, which is the cost the person accepts by resetting:
 once an old id is no longer reported, its row leaves ephor's feed and takes the
-draft's work row with it, and the draft shows only on ephor's work board, where
-`ephor work retire` cannot put it away ([§FS-loop.3.4](FS-loop.md#34-an-answered-conversation-stays-until-a-person-retires-it)).
+draft's work row with it. The draft's plan stays on ephor's work board, and on
+the Waiting screen while a ticket of it is parked at a gate or its run is live,
+without the matter, and `ephor work retire` cannot put it away
+([§FS-loop.3.4](FS-loop.md#34-an-answered-conversation-stays-until-a-person-retires-it)).
 
 **Example.** After a reset, `mail-me:k1` comes back as `mail-me:k1b`. The
-draft on `mail-me:k1` leaves the feed with the old row and shows only on
-ephor's work board, and operation 41 on that thread is still in the ledger.
+draft on `mail-me:k1` leaves the feed with the old row, and its plan, neither
+gated nor running, shows only on ephor's work board; operation 41 on that
+thread is still in the ledger.
 
 A person resets an account with `sudo -u akoe akoe reset-identity <account>`,
 which asks for the account's name to be typed again before it acts.
 
-Source: V-A27, V-C10; matters V-C01; settled 2026-10-13 and 2026-12-05.
+Source: V-A27, V-C10; matters V-C01; ephor's FS-019-waiting.1.1 and 1.3; settled 2026-10-13 and 2026-12-05.
 
 ### 4.4 An author is reported by address
 
@@ -483,18 +503,23 @@ that source's provider name. Its row key changes. This is a known limit.
 
 For a stream, a change of scope or of a room's attention mode
 ([§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)) seals the open unit, and the ordinals continue. Such a forced
-boundary is not a natural close ([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes)): a sealed unit still waiting
-on the owner stays reported and keeps waiting.
+boundary is not a natural close ([§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes)): where the stream is still in a
+scope and its room is read with `all` or `addressed`, a sealed unit still
+waiting on the owner stays reported, by the source whose scope now holds the
+stream, and keeps waiting. A change that leaves the stream in no scope, or sets
+its room to `none`, takes its units out of the answer instead
+([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act)).
 
 **Example.** Account `mail-biz` is split into `mail-biz-direct` and
 `mail-biz-rooms` by label. When the owner labels a direct thread `suppliers`, it
 moves to `mail-biz-rooms`, and row `mail-biz-direct:k7` becomes
-`mail-biz-rooms:k7`; a draft on the old row leaves the feed with it and shows
-only on the work board.
+`mail-biz-rooms:k7`; a draft on the old row leaves the feed with it, and its
+plan stays on the work board, and on the Waiting screen only while gated or
+running.
 
 **Example.** Group G is read with `all`, and Bo's question is the last message
 of its open episode `~5`. The person switches G to `addressed`. `~5` seals,
 still waiting on the owner, and the next message that addresses the owner opens
 exchange `~6`.
 
-Source: V-A06, V-A12; matters V-A02, matters V-A17, matters V-C01; settled 2026-12-05.
+Source: V-A06, V-A12; matters V-A02, matters V-A03, matters V-A17, matters V-C01; ephor's FS-019-waiting.1.1 and 1.3; settled 2026-12-05.
