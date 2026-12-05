@@ -15,13 +15,14 @@ use akoe_net::Keeper;
 use akoe_net::lease::{ConnectionId, Frontier};
 use akoe_net::sink::{CommitError, EventSink, KeeperEvent, SessionEnd};
 
+use crate::control::Record;
 use crate::defects;
 use crate::hold::Hold;
 use crate::part::FakePart;
 use crate::script::{Defect, KeeperStep};
 
 /// How often a session kept open looks for new steps.
-const POLL: Duration = Duration::from_millis(1);
+const POLL: Duration = Duration::from_millis(5);
 
 impl FakePart {
     /// Commits `event`, acknowledging a message to the network only after the
@@ -38,10 +39,10 @@ impl FakePart {
             let early = s.has(Defect::AcksBeforeCommit);
             if let Some(id) = &inbound {
                 if s.has(Defect::MarksRead) {
-                    s.visible.push("read receipt".to_owned());
+                    s.show("read receipt");
                 }
                 if early {
-                    s.acked.push(id.clone());
+                    s.acknowledge(id.clone());
                 }
             }
             early
@@ -51,7 +52,7 @@ impl FakePart {
         if let Some(id) = inbound
             && !early
         {
-            self.script().acked.push(id);
+            self.script().acknowledge(id);
         }
         Ok(())
     }
@@ -69,7 +70,7 @@ impl FakePart {
             KeeperStep::Event(event) => Act::Commit(Box::new(event)),
             KeeperStep::CatchUp => Act::Commit(Box::new(KeeperEvent::Frontier(Frontier {
                 connection,
-                position: s.now,
+                position: s.time(),
             }))),
             KeeperStep::CatchUpTo(position) => {
                 Act::Commit(Box::new(KeeperEvent::Frontier(Frontier {
@@ -79,12 +80,12 @@ impl FakePart {
             }
             KeeperStep::Answer => Act::Commit(Box::new(KeeperEvent::Lease {
                 connection,
-                at: s.mono,
+                at: s.mono_time(),
             })),
             KeeperStep::Probe if s.has(Defect::LeaseFromProbe) => {
                 Act::Commit(Box::new(KeeperEvent::Lease {
                     connection,
-                    at: s.mono,
+                    at: s.mono_time(),
                 }))
             }
             KeeperStep::Probe => Act::Nothing,
@@ -110,13 +111,15 @@ enum Act {
 impl Keeper for FakePart {
     async fn run(&mut self, sink: EventSink) -> SessionEnd {
         let connection = {
-            let mut s = self.script();
+            let mut s = self.synced();
             s.sessions += 1;
-            ConnectionId(if s.has(Defect::ReusesConnection) {
+            let n = if s.has(Defect::ReusesConnection) {
                 1
             } else {
                 s.sessions
-            })
+            };
+            s.record(Record::Session { connection: n });
+            ConnectionId(n)
         };
         loop {
             let next = self.script().keeper_events.pop_front();
@@ -127,7 +130,7 @@ impl Keeper for FakePart {
         }
         loop {
             let (next, keep_open) = {
-                let mut s = self.script();
+                let mut s = self.synced();
                 (s.keeper_steps.pop_front(), s.keep_open)
             };
             let Some(step) = next else {

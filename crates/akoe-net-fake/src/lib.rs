@@ -18,10 +18,14 @@
 //!   (§AR-networks.3, §FS-record.3.5).
 //!
 //! With nothing scripted, a read finds the mailbox (empty at first), an
-//! attempt is accepted, a settle is done and a follow-up succeeds. Every
-//! fixture is synthetic (§FS-privacy.3).
+//! attempt is accepted, a settle is done and a follow-up succeeds. Inside
+//! `akoed`, where a test cannot reach the script, the fake follows an account
+//! directory instead ([`control`]): commands in, records out
+//! (§AR-testing.4). [`FakePeer`] is the fake as the conformance kit's scripted
+//! peer. Every fixture is synthetic (§FS-privacy.3).
 
 mod cache;
+pub mod control;
 mod defects;
 pub mod fixture;
 mod hold;
@@ -33,7 +37,7 @@ mod script;
 pub use cache::MemoryCache;
 pub use hold::{Hold, Release, hold};
 pub use peer::FakePeer;
-pub use script::{Defect, KeeperStep, Play, Script};
+pub use script::{Clock, Defect, KeeperStep, Play, Script};
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -91,6 +95,46 @@ impl FakeNetwork {
             },
             now,
         )
+    }
+
+    /// The fake for an account of `network`: mail reads and settles, WhatsApp
+    /// and Signal keep a session, Slack, Discord and Matrix read a cache
+    /// (§AR-networks.1).
+    pub fn for_network(network: Network, now: Timestamp) -> Self {
+        match network {
+            Network::Mail => Self::mail(now),
+            Network::WhatsApp | Network::Signal => Self::keeper(network, now),
+            Network::Slack | Network::Discord | Network::Matrix => {
+                let precision = match network {
+                    Network::Slack => TimePrecision::Micros,
+                    _ => TimePrecision::Millis,
+                };
+                Self::new(
+                    NetworkFacts {
+                        network,
+                        shape: Shape::Reader,
+                        can_send: true,
+                        can_settle: false,
+                        has_tasks: false,
+                        edits: EditReporting::Window(Duration::from_secs(7 * 24 * 3600)),
+                        deletions: EditReporting::Window(Duration::from_secs(7 * 24 * 3600)),
+                        reports_reactions: true,
+                        observes_attachments: true,
+                        issues_links: true,
+                        words: WordsKept::Cache,
+                        precision,
+                    },
+                    now,
+                )
+            }
+        }
+    }
+
+    /// Follows the account directory `dir`: applies the commands a test
+    /// appends there before every call, and appends what it saw
+    /// (§AR-testing.4).
+    pub fn follow(&self, dir: impl Into<std::path::PathBuf>) {
+        self.script().control = Some(control::Control::new(dir));
     }
 
     /// The script, to push what comes next or read what was seen.

@@ -1,7 +1,9 @@
 //! The scripted network does what it was told and counts what it was asked,
-//! and the conformance kit holds it to §AR-testing.3 (§AR-testing.2).
+//! steered from outside through its directory, and the conformance kit holds
+//! it to §AR-testing.3 (§AR-testing.2, §AR-testing.4).
 
 mod conformance;
+mod control;
 mod keeper;
 mod reader;
 mod sender;

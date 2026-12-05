@@ -9,6 +9,7 @@
 //! acknowledgement.
 
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use async_trait::async_trait;
 
@@ -23,7 +24,9 @@ use akoe_net::send::{Admitted, Attempt, FollowUp, Frozen, Transient};
 use akoe_net::settle::{Settle, ThreadRef};
 use akoe_net::{Adapter, Reader, Sender, Settler};
 
+use crate::control::Record;
 use crate::defects;
+use crate::hold::Hold;
 use crate::script::{Defect, Play, Script};
 
 /// One capability of a [`FakeNetwork`](crate::FakeNetwork).
@@ -35,6 +38,13 @@ pub(crate) struct FakePart {
 impl FakePart {
     pub(crate) fn script(&self) -> MutexGuard<'_, Script> {
         self.script.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The script, with the commands a test appended since applied.
+    pub(crate) fn synced(&self) -> MutexGuard<'_, Script> {
+        let mut s = self.script();
+        s.sync();
+        s
     }
 }
 
@@ -52,20 +62,21 @@ impl Reader for FakePart {
         _cache: &mut dyn ReadCache,
     ) -> Result<Observation, ReadFailure> {
         let hold = {
-            let mut s = self.script();
+            let mut s = self.synced();
             s.observed.push(scope.clone());
+            s.record(Record::Read);
             s.read_holds.pop_front()
         };
         if let Some(hold) = hold {
             hold.wait().await;
         }
-        let mut s = self.script();
+        let mut s = self.synced();
         let read = s
             .observations
             .pop_front()
             .unwrap_or_else(|| {
                 Ok(Observation {
-                    completed_at: s.now,
+                    completed_at: s.time(),
                     conversations: s.mailbox.clone(),
                     cursor: None,
                 })
@@ -74,11 +85,9 @@ impl Reader for FakePart {
         if s.has(Defect::MarksRead)
             && let Ok(o) = &read
         {
-            let found: usize = o.conversations.iter().map(|c| c.messages.len()).sum();
-            s.visible.extend(std::iter::repeat_n(
-                "STORE +FLAGS (\\Seen)".to_owned(),
-                found,
-            ));
+            for _ in o.conversations.iter().flat_map(|c| &c.messages) {
+                s.show("STORE +FLAGS (\\Seen)");
+            }
         }
         read
     }
@@ -112,10 +121,30 @@ fn swapped(attempt: Attempt) -> Attempt {
     }
 }
 
+impl FakePart {
+    /// Waits out a hung attempt, applying a followed directory's commands
+    /// meanwhile, since its `release` may be what ends the hang.
+    async fn hang(&self, hold: Hold<Attempt>) -> Attempt {
+        let mut wait = Box::pin(hold.wait());
+        let answer = loop {
+            match tokio::time::timeout(HANG_POLL, &mut wait).await {
+                Ok(answer) => break answer,
+                Err(_) => drop(self.synced()),
+            }
+        };
+        answer.unwrap_or(Attempt::Unknown {
+            why: "no answer came".to_owned(),
+        })
+    }
+}
+
+/// How often a hung attempt looks for its release in a followed directory.
+const HANG_POLL: Duration = Duration::from_millis(5);
+
 #[async_trait]
 impl Sender for FakePart {
     fn render(&self, op: &Admitted) -> Result<Frozen, Refusal> {
-        let mut s = self.script();
+        let mut s = self.synced();
         if let Some(refusal) = s.render_refusals.pop_front() {
             return Err(refusal);
         }
@@ -129,45 +158,43 @@ impl Sender for FakePart {
     }
 
     async fn attempt(&mut self, frozen: &Frozen) -> Attempt {
-        let play = {
-            let mut s = self.script();
-            s.submissions.push(frozen.clone());
-            match s.plays.pop_front() {
+        let (play, reached) = {
+            let mut s = self.synced();
+            let play = match s.plays.pop_front() {
                 Some(play) => play,
                 None => Play::Answer(
                     s.attempts
                         .pop_front()
                         .unwrap_or(Attempt::Accepted { network_id: None }),
                 ),
-            }
+            };
+            let reached = match &play {
+                Play::Fault(point) => point.submits(),
+                Play::Answer(_) | Play::Hang(_) => true,
+            };
+            s.submitted(frozen, reached);
+            (play, reached)
         };
-        let reached = match &play {
-            Play::Fault(point) => point.submits(),
-            Play::Answer(_) | Play::Hang(_) => true,
-        };
-        if reached {
-            self.script().reached.push(frozen.clone());
-        }
         let attempt = match play {
             Play::Answer(attempt) => attempt,
             Play::Fault(point) if self.script().has(Defect::Misclassifies) => {
                 swapped(classify(point))
             }
             Play::Fault(point) => classify(point),
-            Play::Hang(hold) => hold.wait().await.unwrap_or(Attempt::Unknown {
-                why: "no answer came".to_owned(),
-            }),
+            Play::Hang(hold) => self.hang(hold).await,
         };
         let mut s = self.script();
         if reached && attempt.outcome() == Outcome::Unknown && s.has(Defect::Resubmits) {
-            s.submissions.push(frozen.clone());
-            s.reached.push(frozen.clone());
+            s.submitted(frozen, true);
         }
         attempt
     }
 
     async fn follow_up(&mut self, follow_up: &FollowUp) -> Result<(), Transient> {
-        let mut s = self.script();
+        let mut s = self.synced();
+        s.record(Record::FollowUp {
+            operation: follow_up.operation,
+        });
         s.followed_up.push(follow_up.clone());
         s.follow_ups.pop_front().unwrap_or(Ok(()))
     }
@@ -176,10 +203,13 @@ impl Sender for FakePart {
 #[async_trait]
 impl Settler for FakePart {
     async fn settle(&mut self, thread: &ThreadRef) -> Settle {
-        let mut s = self.script();
+        let mut s = self.synced();
+        s.record(Record::Settle {
+            conversation: thread.conversation,
+        });
         s.settled.push(thread.clone());
         if s.has(Defect::SettleFlags) {
-            s.visible.push("STORE +FLAGS (\\Seen)".to_owned());
+            s.show("STORE +FLAGS (\\Seen)");
         }
         s.settles.pop_front().unwrap_or(Settle::Settled)
     }

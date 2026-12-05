@@ -75,7 +75,7 @@ pub(super) async fn no_side_effects<P: ScriptedPeer + ?Sized>(peer: &mut P) -> V
                 .count();
             if missed > 0 {
                 problems.push(format!(
-                    "the session committed {missed} delivered messages late or never"
+                    "the session never committed {missed} delivered messages"
                 ));
             }
         }

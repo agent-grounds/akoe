@@ -10,7 +10,7 @@
 //! what a contact could have seen.
 
 use std::collections::VecDeque;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use akoe_model::diagnosis::Refusal;
 use akoe_model::message::ObservedMessage;
@@ -23,6 +23,7 @@ use akoe_net::send::{Attempt, FollowUp, Frozen, Transient};
 use akoe_net::settle::{Settle, ThreadRef};
 use akoe_net::sink::KeeperEvent;
 
+use crate::control::{Control, Record};
 use crate::hold::Hold;
 
 /// What the fake network will do next, and what it saw.
@@ -79,7 +80,21 @@ pub struct Script {
     pub visible: Vec<String>,
     /// How many keeper sessions started; each numbers its connection by it.
     pub sessions: u64,
+    /// Which clocks the fake reads: the scripted ones above, or the real ones.
+    pub clock: Clock,
+    pub(crate) control: Option<Control>,
     pub(crate) rendered: u64,
+}
+
+/// The clocks a fake network reads (§FS-record.3.7).
+#[derive(Debug, Clone, Copy, Default)]
+pub enum Clock {
+    /// `now` and `mono` as the script holds them, moved only by the test.
+    #[default]
+    Scripted,
+    /// The system's wall clock, and this monotonic clock, the one the
+    /// account's actor measures its lease on, as in `akoed`.
+    Real(fn() -> MonoTime),
 }
 
 impl Script {
@@ -108,8 +123,58 @@ impl Script {
             acked: Vec::new(),
             visible: Vec::new(),
             sessions: 0,
+            clock: Clock::Scripted,
+            control: None,
             rendered: 0,
         }
+    }
+
+    /// The wall clock the fake reads.
+    pub fn time(&self) -> Timestamp {
+        match self.clock {
+            Clock::Scripted => self.now,
+            Clock::Real(_) => SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .ok()
+                .and_then(|d| Timestamp::from_unix_nanos(d.as_nanos() as i128))
+                .unwrap_or(self.now),
+        }
+    }
+
+    /// The monotonic clock the fake stamps lease evidence with.
+    pub fn mono_time(&self) -> MonoTime {
+        match self.clock {
+            Clock::Scripted => self.mono,
+            Clock::Real(read) => read(),
+        }
+    }
+
+    /// Records an attempt's submission, and whether it reached the network.
+    pub(crate) fn submitted(&mut self, frozen: &Frozen, reached: bool) {
+        self.submissions.push(frozen.clone());
+        if reached {
+            self.reached.push(frozen.clone());
+        }
+        self.record(Record::Submission {
+            native_id: frozen.native_id.clone(),
+            reached,
+        });
+    }
+
+    /// Records a message acknowledged to the network.
+    pub(crate) fn acknowledge(&mut self, message: NativeId) {
+        self.record(Record::Ack {
+            message: message.clone(),
+        });
+        self.acked.push(message);
+    }
+
+    /// Records something a contact could have seen.
+    pub(crate) fn show(&mut self, act: &str) {
+        self.record(Record::Visible {
+            act: act.to_owned(),
+        });
+        self.visible.push(act.to_owned());
     }
 
     /// Moves both clocks on by `d`.
@@ -194,7 +259,7 @@ pub enum Defect {
     LeaseFromProbe,
     /// Every session numbers its connection 1.
     ReusesConnection,
-    /// An edit's words carry an "[edited]" marker.
+    /// An edit's words carry an `[edited]` marker.
     MarksEdits,
     /// Every message's time is rounded down to the second.
     RoundsTimes,

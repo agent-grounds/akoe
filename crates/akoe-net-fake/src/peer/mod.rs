@@ -228,7 +228,11 @@ impl ScriptedPeer for FakePeer {
 
     fn place_rooms(&mut self) -> Vec<(NativeId, RoomFact)> {
         let now = self.net.script().now;
-        let direct = self.message("15550142@s.whatsapp.net", now, "Lunch on Friday?");
+        let author = match self.shape() {
+            Shape::Reader => "ana@example.org",
+            Shape::Keeper => "15550142@s.whatsapp.net",
+        };
+        let direct = self.message(author, now, "Lunch on Friday?");
         let direct_id = direct.native_id.clone();
         self.place(self.default_venue(&direct_id), direct.clone());
         let mut cases = vec![(direct_id, self.default_venue(&direct.native_id).room)];

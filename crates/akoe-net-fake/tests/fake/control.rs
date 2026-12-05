@@ -1,0 +1,175 @@
+//! A fake account steered through its directory, as an end-to-end test steers
+//! one inside `akoed`: commands in, records out (§AR-testing.4).
+
+use std::path::Path;
+use std::time::Duration;
+
+use super::{now, reply, scope};
+use akoe_model::{Network, Outcome};
+use akoe_net::lease::MonoTime;
+use akoe_net::sink::{KeeperEvent, event_channel};
+use akoe_net_fake::control::{
+    self, Command, FaultPoint, FileConversation, FileStep, FileVenue, Record,
+};
+use akoe_net_fake::{Clock, FakeNetwork, MemoryCache, fixture};
+
+fn send(dir: &Path, command: Command) {
+    control::send(dir, &command).unwrap();
+}
+
+fn submissions(dir: &Path) -> Vec<bool> {
+    control::records(dir)
+        .unwrap()
+        .into_iter()
+        .filter_map(|r| match r {
+            Record::Submission { reached, .. } => Some(reached),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn appended_commands_are_applied_in_order_and_submissions_are_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let net = FakeNetwork::mail(now());
+    net.follow(dir.path());
+    send(
+        dir.path(),
+        Command::Fault {
+            point: FaultPoint::Unreachable,
+        },
+    );
+    send(
+        dir.path(),
+        Command::Fault {
+            point: FaultPoint::Reset,
+        },
+    );
+    let mut sender = net.adapter_set().sender.unwrap();
+    let frozen = sender.render(&reply(7)).unwrap();
+    assert_eq!(sender.attempt(&frozen).await.outcome(), Outcome::Rejected);
+    send(dir.path(), Command::Accept { network_id: None });
+    assert_eq!(sender.attempt(&frozen).await.outcome(), Outcome::Unknown);
+    assert_eq!(sender.attempt(&frozen).await.outcome(), Outcome::Accepted);
+    assert_eq!(submissions(dir.path()), vec![false, true, true]);
+}
+
+#[tokio::test]
+async fn a_malformed_line_is_skipped_and_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let net = FakeNetwork::mail(now());
+    net.follow(dir.path());
+    let commands = dir.path().join(control::COMMANDS);
+    std::fs::write(&commands, "{\"do\":\"no-such-command\"}\n").unwrap();
+    let bad_room = Command::Mailbox {
+        conversation: FileConversation {
+            venue: FileVenue::Stream {
+                id: "15550142@s.whatsapp.net".parse().unwrap(),
+                room: Some("not a room".into()),
+                name: None,
+            },
+            messages: vec![],
+            reactions: vec![],
+            revisions: vec![],
+            tombstones: vec![],
+        },
+    };
+    send(dir.path(), bad_room);
+    let mut reader = net.adapter_set().reader.unwrap();
+    let read = reader.observe(&scope(), &mut MemoryCache::default()).await;
+    assert!(read.unwrap().conversations.is_empty());
+    let records = control::records(dir.path()).unwrap();
+    assert_eq!(
+        records,
+        vec![
+            Record::Malformed { line: 1 },
+            Record::Malformed { line: 2 },
+            Record::Read
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_hung_attempt_ends_on_a_release_appended_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let net = FakeNetwork::mail(now());
+    net.follow(dir.path());
+    send(dir.path(), Command::Hang);
+    let mut sender = net.adapter_set().sender.unwrap();
+    let frozen = sender.render(&reply(10)).unwrap();
+    let attempt = tokio::spawn(async move { sender.attempt(&frozen).await });
+    while submissions(dir.path()).is_empty() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert!(!attempt.is_finished());
+    send(
+        dir.path(),
+        Command::Release {
+            outcome: Outcome::Unknown,
+            network_id: None,
+        },
+    );
+    assert_eq!(attempt.await.unwrap().outcome(), Outcome::Unknown);
+}
+
+#[tokio::test]
+async fn a_followed_keeper_plays_appended_steps_and_records_its_acks() {
+    let dir = tempfile::tempdir().unwrap();
+    let net = FakeNetwork::for_network(Network::WhatsApp, now());
+    net.follow(dir.path());
+    net.script().clock = Clock::Real(|| MonoTime(Duration::from_secs(5)));
+    let m = fixture::message("<wa.1@example.org>", "15550142@s.whatsapp.net", now(), "Hi");
+    let venue = FileVenue::Stream {
+        id: "15550142@s.whatsapp.net".parse().unwrap(),
+        room: None,
+        name: None,
+    };
+    for step in [
+        FileStep::CatchUp,
+        FileStep::Answer,
+        FileStep::Deliver {
+            venue,
+            message: Box::new(m.clone()),
+        },
+        FileStep::Disconnect { why: "cut".into() },
+    ] {
+        send(dir.path(), Command::Step { step });
+    }
+    let mut keeper = net.adapter_set().keeper.unwrap();
+    let (sink, mut inbox) = event_channel(4);
+    let actor = tokio::spawn(async move {
+        let mut events = Vec::new();
+        while let Some(p) = inbox.recv().await {
+            events.push(p.event.clone());
+            p.committed();
+        }
+        events
+    });
+    keeper.run(sink).await;
+    let events = actor.await.unwrap();
+    assert!(
+        matches!(events[1], KeeperEvent::Lease { at, .. } if at == MonoTime(Duration::from_secs(5)))
+    );
+    let records = control::records(dir.path()).unwrap();
+    assert_eq!(records[0], Record::Session { connection: 1 });
+    assert_eq!(
+        records[1],
+        Record::Ack {
+            message: m.native_id
+        }
+    );
+}
+
+#[test]
+fn each_network_gets_the_fake_of_its_shape() {
+    use akoe_model::network::Shape;
+    for network in Network::ALL {
+        let facts = FakeNetwork::for_network(network, now())
+            .script()
+            .facts
+            .clone();
+        assert_eq!(facts.shape, network.shape(), "{network:?}");
+        assert_eq!(facts.can_settle, network == Network::Mail, "{network:?}");
+    }
+    assert_eq!(Network::Mail.shape(), Shape::Reader);
+}

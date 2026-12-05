@@ -169,7 +169,9 @@ pub trait ScriptedPeer: Send {
         false
     }
 
-    /// The message submissions the peer has received so far.
+    /// The message submissions the peer has received so far: one each time
+    /// any byte of a message's content reached it, as an SMTP `DATA` whose
+    /// content began, and none for an exchange that failed before.
     fn submissions(&self) -> usize {
         0
     }
