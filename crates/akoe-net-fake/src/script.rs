@@ -194,4 +194,14 @@ pub enum Defect {
     LeaseFromProbe,
     /// Every session numbers its connection 1.
     ReusesConnection,
+    /// An edit's words carry an "[edited]" marker.
+    MarksEdits,
+    /// Every message's time is rounded down to the second.
+    RoundsTimes,
+    /// Native mentions are dropped.
+    DropsMentions,
+    /// Every venue is reported with no room.
+    HidesRooms,
+    /// A settle sets `\Seen` on what it moves.
+    SettleFlags,
 }

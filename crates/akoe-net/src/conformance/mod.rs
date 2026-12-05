@@ -6,8 +6,11 @@
 //! and SMTP servers, which log every command) and calls [`run`] from its own
 //! tests. The adapter's facts say which checks apply: a sending check runs
 //! where the account can send, the lease and acknowledgement checks where it
-//! keeps a session. A check that does not apply is reported as skipped, with
-//! why, and never as passed.
+//! keeps a session, the edit and deletion parts where the network reports
+//! them, the mention check where it has native mentions. A check that does
+//! not apply is reported as skipped, with why, and never as passed; one whose
+//! inability is itself the rule, as settle on a network with no archive,
+//! passes as the refusal it must be.
 //!
 //! The kit plays the account's actor itself: it renders and attempts, reads
 //! with a cache the peer supplies, and commits a keeper's events from an
@@ -16,9 +19,13 @@
 
 mod leasing;
 mod peer;
+mod receive;
 mod reception;
+mod records;
+mod rooms;
 mod sending;
 mod session;
+mod settling;
 
 pub use peer::{Scene, ScriptedPeer, SendFault, SendPlay};
 
@@ -74,13 +81,12 @@ pub enum Verdict {
     Passed,
     /// It failed, with what was seen.
     Failed(String),
-    /// It does not apply to this adapter, or the kit does not run it yet;
-    /// with why.
+    /// It does not apply to this adapter, with why.
     Skipped(String),
 }
 
 impl Verdict {
-    /// Passed, or failed with every problem found, one per line.
+    /// Passed, or failed with every problem found, joined by `; `.
     pub(crate) fn from_problems(problems: Vec<String>) -> Self {
         if problems.is_empty() {
             Verdict::Passed
@@ -181,18 +187,19 @@ pub async fn run_checks<P: ScriptedPeer + ?Sized>(peer: &mut P, checks: &[Check]
     if wanted(Check::LeaseFromSession) {
         report.record(Check::LeaseFromSession, leasing::check(peer).await);
     }
-    for check in [
-        Check::OtherMentionSelectsNothing,
-        Check::EditsAndPrecision,
-        Check::Rooms,
-        Check::Settle,
-    ] {
-        if wanted(check) {
-            report.record(
-                check,
-                Verdict::Skipped("not yet in the kit: the first slice runs the first five".into()),
-            );
-        }
+    if wanted(Check::OtherMentionSelectsNothing) {
+        let verdict = records::other_mention(peer).await;
+        report.record(Check::OtherMentionSelectsNothing, verdict);
+    }
+    if wanted(Check::EditsAndPrecision) {
+        let verdict = records::edits_and_precision(peer).await;
+        report.record(Check::EditsAndPrecision, verdict);
+    }
+    if wanted(Check::Rooms) {
+        report.record(Check::Rooms, rooms::check(peer).await);
+    }
+    if wanted(Check::Settle) {
+        report.record(Check::Settle, settling::check(peer).await);
     }
     report
 }

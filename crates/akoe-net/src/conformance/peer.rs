@@ -10,8 +10,10 @@ use std::time::Duration;
 
 use crate::adapter::AdapterSet;
 use crate::cache::ReadCache;
+use crate::observation::RoomFact;
 use crate::send::{Admitted, FollowUpKind};
-use akoe_model::{NativeId, OperationNumber, Outcome, Scope};
+use crate::settle::ThreadRef;
+use akoe_model::{NativeId, OperationNumber, Outcome, PersonId, Scope, Timestamp};
 
 /// A point of a send's exchange where the scripted peer fails it
 /// (§AR-networks.2). Each network's exchange has some of these points; the
@@ -112,9 +114,9 @@ impl SendPlay {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Scene {
     /// The session connects and catches up; the network answers the keeper's
-    /// harmless exchange on the receiving connection, delivers what
-    /// [`ScriptedPeer::deliver`] placed, answers again; then the connection
-    /// closes.
+    /// harmless exchange on the receiving connection, delivers everything
+    /// placed since the last session (messages, edits, deletions), answers
+    /// again; then the connection closes.
     Healthy,
     /// The session connects and catches up, and its receiving connection never
     /// answers: only a probe on another connection, or the library's local
@@ -135,7 +137,9 @@ pub trait ScriptedPeer: Send {
     /// owner's clients could see, in order: a read receipt, typing, presence,
     /// a reaction, a `\Seen` flag, a label or flag, a `SELECT` or `STORE`
     /// (§FS-record.5). A delivery acknowledgement the protocol requires is
-    /// not one of them.
+    /// not one of them, nor are a settle's own `SELECT` and move on its own
+    /// connection, which are meant to show (§FS-interfaces.3.3); a flag a
+    /// settle sets is.
     fn visible_acts(&self) -> Vec<String>;
 
     /// How long the kit waits after an act before reading the peer's log, so a
@@ -193,7 +197,7 @@ pub trait ScriptedPeer: Send {
     }
 
     /// Places inbound messages, unread, at the peer for the next read or the
-    /// next healthy session, and returns their native ids.
+    /// next healthy session, and returns their native ids, new on every call.
     fn deliver(&mut self) -> Vec<NativeId> {
         Vec::new()
     }
@@ -208,5 +212,68 @@ pub trait ScriptedPeer: Send {
     /// The messages the peer saw acknowledged as delivered, in order.
     fn delivery_acks(&self) -> Vec<NativeId> {
         Vec::new()
+    }
+
+    /// The owner's identities on this account (§FS-names.4.2).
+    fn owner(&self) -> Vec<PersonId> {
+        Vec::new()
+    }
+
+    /// Places a message whose time carries the network's finest step, and
+    /// returns its id and that time (§FS-record.6.2).
+    fn deliver_precise(&mut self) -> Option<(NativeId, Timestamp)> {
+        None
+    }
+
+    /// Places an edit of `message` and returns its new words; `None` where the
+    /// network reports no edits.
+    fn edit(&mut self, message: &NativeId) -> Option<String> {
+        let _ = message;
+        None
+    }
+
+    /// Places a deletion of `message`; false where the network reports none.
+    fn delete(&mut self, message: &NativeId) -> bool {
+        let _ = message;
+        false
+    }
+
+    /// Places a message in which one member natively mentions another member,
+    /// not the owner, and returns its id and the mentioned member's id; `None`
+    /// where the network has no native mentions (§FS-names.1.6).
+    fn deliver_mention_of_other(&mut self) -> Option<(NativeId, PersonId)> {
+        None
+    }
+
+    /// Places a message in a venue of each shape the network has, each with
+    /// the room fact the adapter must report for it (§AR-networks.7).
+    fn place_rooms(&mut self) -> Vec<(NativeId, RoomFact)> {
+        Vec::new()
+    }
+
+    /// Another account's adapter, which sees the venues `place_rooms` placed
+    /// on its next reception, already scripted; `None` for mail, whose rooms
+    /// are each account's own (§FS-names.3.3).
+    fn second_account(&mut self) -> Option<AdapterSet> {
+        None
+    }
+
+    /// Places a thread for settle, and returns it as the actor would hand it
+    /// over (§AR-networks.4).
+    fn place_thread(&mut self) -> Option<ThreadRef> {
+        None
+    }
+
+    /// Places a reply to `thread`, delivered after a settle moved it, and
+    /// returns its id.
+    fn reply_to(&mut self, thread: &ThreadRef) -> Option<NativeId> {
+        let _ = thread;
+        None
+    }
+
+    /// The adapter of an account over this peer whose scope reads no archive
+    /// folder, so its settle refuses.
+    fn adapter_without_archive(&mut self) -> Option<AdapterSet> {
+        None
     }
 }

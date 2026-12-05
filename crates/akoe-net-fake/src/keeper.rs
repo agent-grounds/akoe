@@ -15,6 +15,7 @@ use akoe_net::Keeper;
 use akoe_net::lease::{ConnectionId, Frontier};
 use akoe_net::sink::{CommitError, EventSink, KeeperEvent, SessionEnd};
 
+use crate::defects;
 use crate::hold::Hold;
 use crate::part::FakePart;
 use crate::script::{Defect, KeeperStep};
@@ -45,6 +46,7 @@ impl FakePart {
             }
             early
         };
+        let event = defects::event(&self.script(), event);
         sink.commit(event).await?;
         if let Some(id) = inbound
             && !early

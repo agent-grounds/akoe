@@ -23,6 +23,7 @@ use akoe_net::send::{Admitted, Attempt, FollowUp, Frozen, Transient};
 use akoe_net::settle::{Settle, ThreadRef};
 use akoe_net::{Adapter, Reader, Sender, Settler};
 
+use crate::defects;
 use crate::script::{Defect, Play, Script};
 
 /// One capability of a [`FakeNetwork`](crate::FakeNetwork).
@@ -59,13 +60,17 @@ impl Reader for FakePart {
             hold.wait().await;
         }
         let mut s = self.script();
-        let read = s.observations.pop_front().unwrap_or_else(|| {
-            Ok(Observation {
-                completed_at: s.now,
-                conversations: s.mailbox.clone(),
-                cursor: None,
+        let read = s
+            .observations
+            .pop_front()
+            .unwrap_or_else(|| {
+                Ok(Observation {
+                    completed_at: s.now,
+                    conversations: s.mailbox.clone(),
+                    cursor: None,
+                })
             })
-        });
+            .map(|o| defects::observation(&s, o));
         if s.has(Defect::MarksRead)
             && let Ok(o) = &read
         {
@@ -173,6 +178,9 @@ impl Settler for FakePart {
     async fn settle(&mut self, thread: &ThreadRef) -> Settle {
         let mut s = self.script();
         s.settled.push(thread.clone());
+        if s.has(Defect::SettleFlags) {
+            s.visible.push("STORE +FLAGS (\\Seen)".to_owned());
+        }
         s.settles.pop_front().unwrap_or(Settle::Settled)
     }
 }

@@ -22,6 +22,7 @@
 //! fixture is synthetic (§FS-privacy.3).
 
 mod cache;
+mod defects;
 pub mod fixture;
 mod hold;
 mod keeper;

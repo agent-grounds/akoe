@@ -5,20 +5,13 @@
 use super::now;
 use akoe_model::Network;
 use akoe_model::network::Shape;
-use akoe_net::conformance::{self, Check, Verdict};
+use akoe_model::time::TimePrecision;
+use akoe_net::conformance::{self, Check, Report, Verdict};
 use akoe_net::facts::NetworkFacts;
 use akoe_net_fake::{Defect, FakeNetwork, FakePeer};
 
-const FIRST_FIVE: [Check; 5] = [
-    Check::OneSubmission,
-    Check::Classification,
-    Check::NoSideEffects,
-    Check::CommitBeforeAck,
-    Check::LeaseFromSession,
-];
-
-fn passed(report: &conformance::Report, check: Check) -> bool {
-    report.verdict(check) == Some(Verdict::Passed)
+fn verdict(report: &Report, check: Check) -> Verdict {
+    report.verdict(check).expect("every check ran")
 }
 
 #[tokio::test]
@@ -26,36 +19,38 @@ async fn the_fake_mail_reader_conforms() {
     let mut peer = FakePeer::new(FakeNetwork::mail(now()));
     let report = conformance::run(&mut peer).await;
     assert!(report.ok(), "{report}");
-    for check in [
-        Check::OneSubmission,
-        Check::Classification,
-        Check::NoSideEffects,
-    ] {
-        assert!(passed(&report, check), "{check:?}: {report}");
+    let skipped = [
+        Check::CommitBeforeAck,
+        Check::LeaseFromSession,
+        Check::OtherMentionSelectsNothing,
+    ];
+    for check in Check::ALL {
+        let v = verdict(&report, check);
+        if skipped.contains(&check) {
+            // A reader acknowledges nothing, holds no lease, and mail has no native mentions.
+            assert!(matches!(v, Verdict::Skipped(_)), "{check:?}: {report}");
+        } else {
+            assert_eq!(v, Verdict::Passed, "{check:?}: {report}");
+        }
     }
-    // A reader acknowledges nothing and holds no lease.
-    assert!(matches!(
-        report.verdict(Check::CommitBeforeAck),
-        Some(Verdict::Skipped(_))
-    ));
-    assert!(matches!(
-        report.verdict(Check::LeaseFromSession),
-        Some(Verdict::Skipped(_))
-    ));
-    // One play per point of the exchange, and one follow-up after acceptance.
+    // One play per point of the exchange, one follow-up after acceptance, two settles.
     let net = peer.network();
     assert_eq!(net.submissions().len(), 8);
     assert_eq!(net.reached().len(), 5);
     assert_eq!(net.script().followed_up.len(), 1);
+    assert_eq!(net.script().settled.len(), 2);
 }
 
 #[tokio::test]
 async fn the_fake_keeper_conforms() {
     let mut peer = FakePeer::new(FakeNetwork::keeper(Network::WhatsApp, now()));
     let report = conformance::run(&mut peer).await;
-    assert!(report.ok(), "{report}");
-    for check in FIRST_FIVE {
-        assert!(passed(&report, check), "{check:?}: {report}");
+    for check in Check::ALL {
+        assert_eq!(
+            verdict(&report, check),
+            Verdict::Passed,
+            "{check:?}: {report}"
+        );
     }
     assert!(peer.network().script().visible.is_empty());
 }
@@ -65,9 +60,18 @@ async fn an_account_that_cannot_send_skips_the_sending_checks() {
     let mut facts = NetworkFacts::mail(false);
     facts.can_send = false;
     let mut peer = FakePeer::new(FakeNetwork::new(facts, now()));
-    let report = conformance::run_checks(&mut peer, &FIRST_FIVE[..2]).await;
+    let checks = [Check::OneSubmission, Check::Classification, Check::Settle];
+    let report = conformance::run_checks(&mut peer, &checks).await;
     assert_eq!(report.skipped.len(), 2, "{report}");
-    assert!(report.ok());
+    // A server without MOVE cannot settle, which holds as the actor's refusal.
+    assert_eq!(verdict(&report, Check::Settle), Verdict::Passed);
+}
+
+/// A chat keeper whose times carry microseconds, so a rounded time shows.
+fn precise_keeper() -> FakeNetwork {
+    let net = FakeNetwork::keeper(Network::Signal, now());
+    net.script().facts.precision = TimePrecision::Micros;
+    net
 }
 
 #[tokio::test]
@@ -75,35 +79,36 @@ async fn each_defect_fails_the_check_that_asserts_it() {
     let (reader, keeper) = (Shape::Reader, Shape::Keeper);
     let cases = [
         (Defect::Resubmits, reader, Check::OneSubmission),
+        (Defect::Resubmits, keeper, Check::OneSubmission),
         (Defect::Misclassifies, reader, Check::Classification),
         (Defect::MarksRead, reader, Check::NoSideEffects),
         (Defect::MarksRead, keeper, Check::NoSideEffects),
         (Defect::AcksBeforeCommit, keeper, Check::CommitBeforeAck),
         (Defect::LeaseFromProbe, keeper, Check::LeaseFromSession),
         (Defect::ReusesConnection, keeper, Check::LeaseFromSession),
-        (Defect::Resubmits, keeper, Check::OneSubmission),
+        (
+            Defect::DropsMentions,
+            keeper,
+            Check::OtherMentionSelectsNothing,
+        ),
+        (Defect::MarksEdits, keeper, Check::EditsAndPrecision),
+        (Defect::RoundsTimes, keeper, Check::EditsAndPrecision),
+        (Defect::HidesRooms, keeper, Check::Rooms),
+        (Defect::SettleFlags, reader, Check::Settle),
     ];
     for (defect, shape, check) in cases {
         let net = match shape {
             Shape::Reader => FakeNetwork::mail(now()),
-            Shape::Keeper => FakeNetwork::keeper(Network::Signal, now()),
+            Shape::Keeper => precise_keeper(),
         };
         net.script().defects.push(defect);
         let mut peer = FakePeer::new(net);
-        let report = conformance::run_checks(&mut peer, &FIRST_FIVE).await;
+        let report = conformance::run(&mut peer).await;
         assert!(
-            matches!(report.verdict(check), Some(Verdict::Failed(_))),
+            matches!(verdict(&report, check), Verdict::Failed(_)),
             "{defect:?} passed {check:?}: {report}"
         );
         let others = report.failed.iter().filter(|(c, _)| *c != check).count();
         assert_eq!(others, 0, "{defect:?} failed more than {check:?}: {report}");
     }
-}
-
-#[tokio::test]
-async fn the_checks_not_yet_in_the_kit_say_so() {
-    let mut peer = FakePeer::new(FakeNetwork::mail(now()));
-    let report = conformance::run_checks(&mut peer, &[Check::Rooms, Check::Settle]).await;
-    assert!(report.ok());
-    assert_eq!(report.skipped.len(), 2);
 }
