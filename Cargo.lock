@@ -153,6 +153,9 @@ dependencies = [
  "akoe-model",
  "akoe-net",
  "async-trait",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tokio",
 ]
 

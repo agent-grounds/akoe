@@ -1,91 +1,140 @@
-//! A scripted network implementing the adapter traits, for the ledger's and
-//! the daemon's tests and for `akoed --features fake-network`
-//! (§AR-testing.2, §AR-crates.1).
+//! A scripted network implementing the adapter traits, for every test layer:
+//! the ledger's unit tests, the daemon's, `akoed --features fake-network` in
+//! the end-to-end tests, and the conformance kit's own run
+//! (§AR-testing.2, §AR-testing.3, §AR-crates.1).
 //!
-//! A test pushes what the network will do — the next observations, attempt
-//! outcomes and settle answers, or a keeper's events — and reads back every
-//! submission the sender made, so "one attempt is one submission" is checked
-//! by counting (§AR-testing.3). With nothing scripted, a read observes nothing
-//! new, an attempt is accepted and a settle is done. A skeleton: scripted
-//! faults, delays and the keeper's lease timing come with the builders.
+//! A test pushes what the network will do onto the [`Script`] and reads back
+//! what it saw:
+//!
+//! - the reader answers each read from [`Script::observations`], or else from
+//!   the standing [`Script::mailbox`], and can be held mid-read;
+//! - the sender answers each attempt with a scripted outcome, a fault it
+//!   classifies by where it fell, or a hang the test releases, and counts
+//!   every submission, so "one attempt is one submission" is checked by
+//!   counting (§AR-networks.2);
+//! - the keeper commits scripted events through the sink, numbers a
+//!   connection per session, stamps its lease evidence with a clock the test
+//!   moves, and acknowledges a message only after its commit returns
+//!   (§AR-networks.3, §FS-record.3.5).
+//!
+//! With nothing scripted, a read finds the mailbox (empty at first), an
+//! attempt is accepted, a settle is done and a follow-up succeeds. Inside
+//! `akoed`, where a test cannot reach the script, the fake follows an account
+//! directory instead ([`control`]): commands in, records out
+//! (§AR-testing.4). [`FakePeer`] is the fake as the conformance kit's scripted
+//! peer. Every fixture is synthetic (§FS-privacy.3).
 
 mod cache;
+pub mod control;
+mod defects;
+pub mod fixture;
+mod hold;
+mod keeper;
+mod part;
+mod peer;
+mod script;
 
 pub use cache::MemoryCache;
+pub use hold::{Hold, Release, hold};
+pub use peer::FakePeer;
+pub use script::{Clock, Defect, KeeperStep, Play, Script};
 
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
-use async_trait::async_trait;
-
-use akoe_model::Timestamp;
-use akoe_model::diagnosis::Refusal;
 use akoe_model::network::Shape;
-use akoe_model::payload::Identity;
-use akoe_model::scope::Scope;
-use akoe_net::cache::ReadCache;
-use akoe_net::facts::NetworkFacts;
-use akoe_net::observation::{Observation, ReadFailure};
-use akoe_net::send::{Admitted, Attempt, FollowUp, Frozen, Transient};
-use akoe_net::settle::{Settle, ThreadRef};
-use akoe_net::sink::{EventSink, KeeperEvent, SessionEnd};
-use akoe_net::{Adapter, AdapterSet, Keeper, Reader, Sender, Settler};
+use akoe_model::time::TimePrecision;
+use akoe_model::{NativeId, Network, Timestamp};
+use akoe_net::conformance::SendFault;
+use akoe_net::facts::{EditReporting, NetworkFacts, WordsKept};
+use akoe_net::lease::MonoTime;
+use akoe_net::send::{Attempt, Frozen};
+use akoe_net::{AdapterSet, Keeper, Reader, Sender, Settler};
 
-/// What the fake network will do next, and what it saw.
-#[derive(Debug)]
-pub struct Script {
-    /// The facts every capability states.
-    pub facts: NetworkFacts,
-    /// The time an unscripted read completes at.
-    pub now: Timestamp,
-    /// The next reads' results, in order.
-    pub observations: VecDeque<Result<Observation, ReadFailure>>,
-    /// The next attempts' outcomes, in order.
-    pub attempts: VecDeque<Attempt>,
-    /// The next settles' answers, in order.
-    pub settles: VecDeque<Settle>,
-    /// The next follow-ups' results, in order.
-    pub follow_ups: VecDeque<Result<(), Transient>>,
-    /// The events the next keeper session commits, then ends.
-    pub keeper_events: VecDeque<KeeperEvent>,
-    /// Every submission an attempt made, in order.
-    pub submissions: Vec<Frozen>,
-    /// Every follow-up asked for, in order.
-    pub followed_up: Vec<FollowUp>,
-    /// Every thread settle was asked for, in order.
-    pub settled: Vec<ThreadRef>,
-    rendered: u64,
-}
+use part::FakePart;
 
 /// A scripted network: a handle on its script, and the capabilities over it.
+/// Clones share one script.
 #[derive(Debug, Clone)]
 pub struct FakeNetwork {
     script: Arc<Mutex<Script>>,
 }
 
 impl FakeNetwork {
-    /// A network with `facts`, whose unscripted reads complete at `now`.
+    /// A network with `facts`, whose clock reads `now`.
     pub fn new(facts: NetworkFacts, now: Timestamp) -> Self {
         Self {
-            script: Arc::new(Mutex::new(Script {
-                facts,
-                now,
-                observations: VecDeque::new(),
-                attempts: VecDeque::new(),
-                settles: VecDeque::new(),
-                follow_ups: VecDeque::new(),
-                keeper_events: VecDeque::new(),
-                submissions: Vec::new(),
-                followed_up: Vec::new(),
-                settled: Vec::new(),
-                rendered: 0,
-            })),
+            script: Arc::new(Mutex::new(Script::new(facts, now))),
         }
     }
 
     /// A mail-like reader that can send and settle.
     pub fn mail(now: Timestamp) -> Self {
         Self::new(NetworkFacts::mail(true), now)
+    }
+
+    /// A chat network whose session Akoe keeps, such as a fake WhatsApp or
+    /// Signal account: it can send, never settles, reports edits, deletions
+    /// and reactions live, and keeps its words in the record
+    /// (§AR-networks.1, §AR-networks.6).
+    pub fn keeper(network: Network, now: Timestamp) -> Self {
+        Self::new(
+            NetworkFacts {
+                network,
+                shape: Shape::Keeper,
+                can_send: true,
+                can_settle: false,
+                has_tasks: false,
+                edits: EditReporting::Live,
+                deletions: EditReporting::Live,
+                reports_reactions: true,
+                observes_attachments: true,
+                issues_links: false,
+                words: WordsKept::Record,
+                precision: TimePrecision::Seconds,
+            },
+            now,
+        )
+    }
+
+    /// The fake for an account of `network`: mail reads and settles, WhatsApp
+    /// and Signal keep a session, Slack, Discord and Matrix read a cache
+    /// (§AR-networks.1).
+    pub fn for_network(network: Network, now: Timestamp) -> Self {
+        match network {
+            Network::Mail => Self::mail(now),
+            Network::WhatsApp | Network::Signal => Self::keeper(network, now),
+            Network::Slack | Network::Discord | Network::Matrix => {
+                let precision = match network {
+                    Network::Slack => TimePrecision::Micros,
+                    _ => TimePrecision::Millis,
+                };
+                Self::new(
+                    NetworkFacts {
+                        network,
+                        shape: Shape::Reader,
+                        can_send: true,
+                        can_settle: false,
+                        has_tasks: false,
+                        edits: EditReporting::Window(Duration::from_secs(7 * 24 * 3600)),
+                        deletions: EditReporting::Window(Duration::from_secs(7 * 24 * 3600)),
+                        reports_reactions: true,
+                        observes_attachments: true,
+                        issues_links: true,
+                        words: WordsKept::Cache,
+                        precision,
+                    },
+                    now,
+                )
+            }
+        }
+    }
+
+    /// Follows the account directory `dir`: applies the commands a test
+    /// appends there before every call, and appends what it saw
+    /// (§AR-testing.4).
+    pub fn follow(&self, dir: impl Into<std::path::PathBuf>) {
+        self.script().control = Some(control::Control::new(dir));
     }
 
     /// The script, to push what comes next or read what was seen.
@@ -96,6 +145,74 @@ impl FakeNetwork {
     /// The submissions made so far.
     pub fn submissions(&self) -> Vec<Frozen> {
         self.script().submissions.clone()
+    }
+
+    /// The submissions that reached the network so far.
+    pub fn reached(&self) -> Vec<Frozen> {
+        self.script().reached.clone()
+    }
+
+    /// The messages the keeper acknowledged to the network so far.
+    pub fn acked(&self) -> Vec<NativeId> {
+        self.script().acked.clone()
+    }
+
+    /// Moves the wall clock and the monotonic clock on by `d`.
+    pub fn advance(&self, d: Duration) {
+        self.script().advance(d);
+    }
+
+    /// The monotonic clock.
+    pub fn mono(&self) -> MonoTime {
+        self.script().mono
+    }
+
+    /// The next attempt is accepted, with the network's id where given.
+    pub fn accept(&self, network_id: Option<NativeId>) {
+        self.play(Play::Answer(Attempt::Accepted { network_id }));
+    }
+
+    /// The next attempt is definitively refused.
+    pub fn reject(&self, why: &str) {
+        self.play(Play::Answer(Attempt::Rejected {
+            why: why.to_owned(),
+        }));
+    }
+
+    /// The next attempt reaches the network and gets no acknowledgement.
+    pub fn unknown(&self, why: &str) {
+        self.play(Play::Answer(Attempt::Unknown {
+            why: why.to_owned(),
+        }));
+    }
+
+    /// The next attempt's exchange fails at `point`.
+    pub fn fault(&self, point: SendFault) {
+        self.play(Play::Fault(point));
+    }
+
+    /// The next attempt hangs until the returned release answers it; dropping
+    /// the release answers `unknown`.
+    pub fn hang(&self) -> Release<Attempt> {
+        let (h, r) = hold();
+        self.play(Play::Hang(h));
+        r
+    }
+
+    /// The next read waits until the returned release lets it go on.
+    pub fn hold_read(&self) -> Release<()> {
+        let (h, r) = hold();
+        self.script().read_holds.push_back(h);
+        r
+    }
+
+    /// Appends a step to the keeper's sessions.
+    pub fn step(&self, step: KeeperStep) {
+        self.script().keeper_steps.push_back(step);
+    }
+
+    fn play(&self, play: Play) {
+        self.script().plays.push_back(play);
     }
 
     /// Every capability the facts allow, over this one script.
@@ -114,94 +231,3 @@ impl FakeNetwork {
         }
     }
 }
-
-/// One capability of a [`FakeNetwork`].
-#[derive(Debug)]
-struct FakePart {
-    script: Arc<Mutex<Script>>,
-}
-
-impl FakePart {
-    fn script(&self) -> MutexGuard<'_, Script> {
-        self.script.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
-
-impl Adapter for FakePart {
-    fn facts(&self) -> NetworkFacts {
-        self.script().facts.clone()
-    }
-}
-
-#[async_trait]
-impl Reader for FakePart {
-    async fn observe(
-        &mut self,
-        _scope: &Scope,
-        _cache: &mut dyn ReadCache,
-    ) -> Result<Observation, ReadFailure> {
-        let mut s = self.script();
-        s.observations.pop_front().unwrap_or_else(|| {
-            Ok(Observation {
-                completed_at: s.now,
-                conversations: Vec::new(),
-                cursor: None,
-            })
-        })
-    }
-}
-
-#[async_trait]
-impl Keeper for FakePart {
-    async fn run(&mut self, sink: EventSink) -> SessionEnd {
-        loop {
-            let next = self.script().keeper_events.pop_front();
-            let Some(event) = next else {
-                return SessionEnd::Disconnected("the script ended".to_owned());
-            };
-            if let Err(e) = sink.commit(event).await {
-                return SessionEnd::CommitRefused(e);
-            }
-        }
-    }
-}
-
-#[async_trait]
-impl Sender for FakePart {
-    fn render(&self, op: &Admitted) -> Result<Frozen, Refusal> {
-        let mut s = self.script();
-        s.rendered += 1;
-        Ok(Frozen {
-            bytes: Identity::of(&op.payload).as_bytes().to_vec(),
-            native_id: format!("<fake.{}.{}@example.org>", op.number, s.rendered)
-                .parse()
-                .ok(),
-        })
-    }
-
-    async fn attempt(&mut self, frozen: &Frozen) -> Attempt {
-        let mut s = self.script();
-        s.submissions.push(frozen.clone());
-        s.attempts
-            .pop_front()
-            .unwrap_or(Attempt::Accepted { network_id: None })
-    }
-
-    async fn follow_up(&mut self, follow_up: &FollowUp) -> Result<(), Transient> {
-        let mut s = self.script();
-        s.followed_up.push(follow_up.clone());
-        s.follow_ups.pop_front().unwrap_or(Ok(()))
-    }
-}
-
-#[async_trait]
-impl Settler for FakePart {
-    async fn settle(&mut self, thread: &ThreadRef) -> Settle {
-        let mut s = self.script();
-        s.settled.push(thread.clone());
-        s.settles.pop_front().unwrap_or(Settle::Settled)
-    }
-}
-
-#[cfg(test)]
-mod tests;
