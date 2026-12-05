@@ -1,0 +1,11 @@
+//! The mail adapter against `akoe-testkit`'s scripted IMAP and SMTP peers:
+//! the reader, the sender and its follow-ups, settle, and the mail-specific
+//! conformance assertions, each checked by the commands the peers logged
+//! (§AR-testing.3, §AR-networks.4).
+
+mod common;
+mod conformance;
+mod reader;
+mod record;
+mod sender;
+mod settle;

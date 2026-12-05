@@ -1,0 +1,268 @@
+//! Rendering an admitted operation into the exact bytes the one attempt
+//! submits, with the `Message-ID` assigned before submission
+//! (§AR-networks.4, §AR-ledger.2 step 8, §FS-sending.11).
+//!
+//! A reply goes Reply All: to the newest message's `Reply-To`, or its `From`,
+//! and every other recipient of it, less the owner's identities; it carries
+//! that message's subject prefixed `Re: ` once and the `In-Reply-To` and
+//! `References` that keep it in the thread (§FS-names.2). Akoe sets `From`,
+//! `Date` and `Message-ID`. Rendering is synchronous and touches no network.
+
+use std::time::SystemTime;
+
+use lettre::Message;
+use lettre::message::Mailbox;
+use lettre::message::header::ContentType;
+use sha2::{Digest, Sha256};
+
+use akoe_model::NativeId;
+use akoe_model::diagnosis::Refusal;
+use akoe_model::mail::MailHeaders;
+use akoe_model::payload::Payload;
+use akoe_net::send::{Admitted, Frozen, ReplyContext};
+
+use crate::headers::is_digest;
+use crate::settings::MailSettings;
+
+fn unrenderable(what: &str) -> Refusal {
+    Refusal::Unrenderable(what.to_owned())
+}
+
+/// The newest message's subject, prefixed `Re: ` once.
+pub(crate) fn re(subject: Option<&str>) -> String {
+    let s = subject.unwrap_or("").trim();
+    let already = s.len() >= 3 && s[..3].eq_ignore_ascii_case("re:");
+    if already {
+        s.to_owned()
+    } else {
+        format!("Re: {s}")
+    }
+}
+
+fn push_unique(out: &mut Vec<String>, a: &str, skip: &[String]) {
+    let a = a.to_lowercase();
+    if !out.contains(&a) && !skip.contains(&a) {
+        out.push(a);
+    }
+}
+
+/// Reply All's recipients: `(to, cc)`, less the owner's identities. Where
+/// the newest message is the owner's own, it goes to that message's
+/// recipients, as a mail client answers its own message.
+pub(crate) fn reply_all(h: &MailHeaders, owner: &[String]) -> (Vec<String>, Vec<String>) {
+    let owner: Vec<String> = owner.iter().map(|o| o.to_lowercase()).collect();
+    let sender = if h.reply_to.is_empty() {
+        &h.from
+    } else {
+        &h.reply_to
+    };
+    let mut to = Vec::new();
+    for a in sender {
+        push_unique(&mut to, a, &owner);
+    }
+    let mut cc = Vec::new();
+    if to.is_empty() {
+        for a in &h.to {
+            push_unique(&mut to, a, &owner);
+        }
+        for a in &h.cc {
+            push_unique(&mut cc, a, &[owner.clone(), to.clone()].concat());
+        }
+    } else {
+        for a in h.to.iter().chain(&h.cc) {
+            push_unique(&mut cc, a, &[owner.clone(), to.clone()].concat());
+        }
+    }
+    (to, cc)
+}
+
+/// The `References` of a reply: the newest message's, then its id, with any
+/// digest Akoe made left out, since no other client knows it.
+fn references(h: &MailHeaders) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let parent = h.message_id.iter();
+    let ids = if h.references.is_empty() {
+        h.in_reply_to.iter().chain(parent)
+    } else {
+        h.references.iter().chain(parent)
+    };
+    for id in ids.filter(|id| !is_digest(id)) {
+        if !out.iter().any(|o| o == id.as_str()) {
+            out.push(id.as_str().to_owned());
+        }
+    }
+    out
+}
+
+/// The `Message-ID` of operation `number`, unique however the ledger was
+/// rebuilt, in the from address's domain.
+fn message_id(op: &Admitted, domain: &str, now: SystemTime, body: &str) -> String {
+    let nanos = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let mut h = Sha256::new();
+    h.update(op.number.get().to_be_bytes());
+    h.update(op.from.as_str().as_bytes());
+    h.update(nanos.to_be_bytes());
+    h.update(body.as_bytes());
+    let hex: String = h.finalize()[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("<akoe.{}.{hex}@{domain}>", op.number.get())
+}
+
+fn mailbox(a: &str) -> Result<Mailbox, Refusal> {
+    a.parse()
+        .map_err(|_| unrenderable("an address does not parse"))
+}
+
+/// What one rendering writes.
+struct Draft<'a> {
+    to: Vec<String>,
+    cc: Vec<String>,
+    subject: String,
+    body: &'a str,
+    parent: Option<&'a MailHeaders>,
+}
+
+fn draft<'a>(op: &'a Admitted, owner: &[String]) -> Result<Draft<'a>, Refusal> {
+    let headers = match &op.context {
+        Some(ReplyContext::Mail(h)) => Some(h),
+        Some(ReplyContext::Chat { .. }) => return Err(unrenderable("a chat context on mail")),
+        None => None,
+    };
+    match &op.payload {
+        Payload::Reply { text } => {
+            let h = headers.ok_or(Refusal::HeadersUnread)?;
+            let (to, cc) = reply_all(h, owner);
+            Ok(Draft {
+                to,
+                cc,
+                subject: re(h.subject.as_deref()),
+                body: text,
+                parent: Some(h),
+            })
+        }
+        Payload::Send(s) if s.reply_to.is_some() => {
+            let h = headers.ok_or(Refusal::HeadersUnread)?;
+            let (to, cc) = reply_all(h, owner);
+            Ok(Draft {
+                to,
+                cc,
+                subject: re(h.subject.as_deref()),
+                body: &s.body,
+                parent: Some(h),
+            })
+        }
+        Payload::Send(s) => Ok(Draft {
+            to: s.to.clone(),
+            cc: s.cc.clone(),
+            subject: s.subject.clone().unwrap_or_default(),
+            body: &s.body,
+            parent: None,
+        }),
+    }
+}
+
+/// Renders `op` into frozen bytes and its `Message-ID` (§AR-networks.4).
+pub(crate) fn render(_settings: &MailSettings, op: &Admitted) -> Result<Frozen, Refusal> {
+    let owner: Vec<String> = op.owner.iter().map(|p| p.as_str().to_owned()).collect();
+    let d = draft(op, &owner)?;
+    if d.to.is_empty() && d.cc.is_empty() {
+        return Err(unrenderable("the message has no recipient"));
+    }
+    let from = mailbox(op.from.as_str())?;
+    let domain = from.email.domain().to_owned();
+    let now = SystemTime::now();
+    let id = message_id(op, &domain, now, d.body);
+    let mut b = Message::builder()
+        .from(from)
+        .date(now)
+        .message_id(Some(id.clone()))
+        .subject(d.subject)
+        .header(ContentType::TEXT_PLAIN);
+    for a in &d.to {
+        b = b.to(mailbox(a)?);
+    }
+    for a in &d.cc {
+        b = b.cc(mailbox(a)?);
+    }
+    if let Some(h) = d.parent {
+        if let Some(parent) = h.message_id.as_ref().filter(|id| !is_digest(id)) {
+            b = b.in_reply_to(parent.as_str().to_owned());
+        }
+        let refs = references(h);
+        if !refs.is_empty() {
+            b = b.references(refs.join(" "));
+        }
+    }
+    let message = b
+        .body(d.body.to_owned())
+        .map_err(|_| unrenderable("the message does not build"))?;
+    let native_id: NativeId = id
+        .parse()
+        .map_err(|_| unrenderable("the message id is invalid"))?;
+    Ok(Frozen {
+        bytes: message.formatted(),
+        native_id: Some(native_id),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers() -> MailHeaders {
+        MailHeaders {
+            message_id: Some("<o12@supplier.example.org>".parse().unwrap()),
+            references: vec!["<a0@example.org>".parse().unwrap()],
+            in_reply_to: vec![],
+            subject: Some("Order 12".into()),
+            from: vec!["orders@supplier.example.org".into()],
+            reply_to: vec![],
+            to: vec![
+                "owner@example.org".into(),
+                "sales@supplier.example.org".into(),
+            ],
+            cc: vec![],
+        }
+    }
+
+    #[test]
+    fn reply_all_answers_the_sender_and_copies_the_rest() {
+        // §FS-sending.11's example: to orders@, cc sales@, never the owner.
+        let owner = ["owner@example.org".to_owned()];
+        let (to, cc) = reply_all(&headers(), &owner);
+        assert_eq!(to, vec!["orders@supplier.example.org"]);
+        assert_eq!(cc, vec!["sales@supplier.example.org"]);
+        let mut h = headers();
+        h.from = vec!["noreply@supplier.example.org".into()];
+        h.reply_to = vec!["sales@supplier.example.org".into()];
+        let (to, cc) = reply_all(&h, &owner);
+        assert_eq!(to, vec!["sales@supplier.example.org"]);
+        assert!(cc.is_empty());
+        let mut own = headers();
+        own.from = owner.to_vec();
+        own.to = vec!["ana@example.org".into()];
+        own.cc = vec!["bo@example.org".into()];
+        assert_eq!(
+            reply_all(&own, &owner),
+            (
+                vec!["ana@example.org".into()],
+                vec!["bo@example.org".into()]
+            )
+        );
+    }
+
+    #[test]
+    fn the_subject_gets_re_once_and_references_end_with_the_parent() {
+        assert_eq!(re(Some("Order 12")), "Re: Order 12");
+        assert_eq!(re(Some("RE: Order 12")), "RE: Order 12");
+        assert_eq!(
+            references(&headers()),
+            vec!["<a0@example.org>", "<o12@supplier.example.org>"]
+        );
+    }
+}

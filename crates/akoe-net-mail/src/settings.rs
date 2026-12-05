@@ -1,0 +1,188 @@
+//! What the mail adapter needs to reach one account: its IMAP and SMTP
+//! servers, how each is secured, the login, the roots it trusts, and the
+//! folders settle works in (§AR-networks.4, §FS-privacy.1).
+//!
+//! There is no plaintext choice: every mail connection is TLS, implicit or by
+//! `STARTTLS`, with the server's certificate verified (§FS-privacy.1). A test
+//! trusts its own CA by [`Trust::Roots`]; an account trusts the Mozilla roots.
+
+use std::fmt;
+use std::time::Duration;
+
+use akoe_model::scope::{NetworkScope, Scope};
+
+/// How a connection is secured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Security {
+    /// TLS from the first byte: IMAP on 993, SMTP on 465.
+    Implicit,
+    /// Plain until `STARTTLS`; a server that does not offer it is refused
+    /// before any credential is sent.
+    StartTls,
+}
+
+/// One server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endpoint {
+    /// Its host name, which its certificate must name.
+    pub host: String,
+    /// Its port.
+    pub port: u16,
+    /// How the connection is secured.
+    pub security: Security,
+}
+
+/// The account's credential, which never reaches a log (§FS-privacy.2.3).
+#[derive(Clone, PartialEq, Eq)]
+pub enum Secret {
+    /// An app password, sent by `LOGIN` and SMTP `AUTH PLAIN`.
+    AppPassword(String),
+    /// An OAuth access token, sent by `XOAUTH2`.
+    OAuth(String),
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Secret::AppPassword(_) => f.write_str("AppPassword(***)"),
+            Secret::OAuth(_) => f.write_str("OAuth(***)"),
+        }
+    }
+}
+
+impl Secret {
+    /// The secret itself.
+    pub fn expose(&self) -> &str {
+        match self {
+            Secret::AppPassword(s) | Secret::OAuth(s) => s,
+        }
+    }
+}
+
+/// The login of both servers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Login {
+    /// The user name, usually the account's address.
+    pub user: String,
+    /// The credential.
+    pub secret: Secret,
+}
+
+/// The roots a server's certificate must chain to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trust {
+    /// The Mozilla roots `webpki-roots` carries.
+    WebPki,
+    /// These roots alone, each in DER, such as a test CA's.
+    Roots(Vec<Vec<u8>>),
+}
+
+/// The kind of server, where it changes what the adapter may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Server {
+    /// An ordinary IMAP server: no labels, settle by `MOVE`.
+    Imap,
+    /// Gmail: files submitted mail itself and has labels; settle waits for a
+    /// Gmail test account (§FS-interfaces.3.3).
+    Gmail,
+}
+
+/// The folders settle works in, from the account's declared scopes
+/// (§AR-networks.4).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MailFolders {
+    /// The incoming folders any scope reads.
+    pub incoming: Vec<String>,
+    /// The Sent folder.
+    pub sent: Option<String>,
+    /// The archive folder settle moves threads into.
+    pub archive: Option<String>,
+}
+
+impl MailFolders {
+    /// The folders every mail scope of an account reads, in order.
+    pub fn from_scopes(scopes: &[Scope]) -> Self {
+        let mut out = Self::default();
+        for scope in scopes {
+            let NetworkScope::Mail(m) = &scope.network else {
+                continue;
+            };
+            for f in &m.folders {
+                if !out.incoming.contains(f) {
+                    out.incoming.push(f.clone());
+                }
+            }
+            out.sent = out.sent.or_else(|| m.sent.clone());
+            out.archive = out.archive.or_else(|| m.archive.clone());
+        }
+        out
+    }
+}
+
+/// Everything the adapter needs for one account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailSettings {
+    /// The IMAP server.
+    pub imap: Endpoint,
+    /// The SMTP submission server.
+    pub smtp: Endpoint,
+    /// The login of both.
+    pub login: Login,
+    /// The roots certificates must chain to.
+    pub trust: Trust,
+    /// How long one network step may take before it counts as unfinished.
+    pub timeout: Duration,
+    /// The folders settle works in.
+    pub folders: MailFolders,
+    /// The kind of server.
+    pub server: Server,
+    /// The name the client gives in `EHLO`.
+    pub hello_name: String,
+}
+
+impl MailSettings {
+    /// Whether the server files submitted mail into Sent itself, so no Sent
+    /// filing is owed after acceptance (§FS-sending.11).
+    pub fn files_sent_itself(&self) -> bool {
+        self.server == Server::Gmail
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use akoe_model::ScopeName;
+    use akoe_model::scope::{LabelSelection, MailScope, MailSelection, ScopeVersion};
+
+    #[test]
+    fn a_secret_never_prints() {
+        let s = Secret::AppPassword("hunter2".into());
+        assert_eq!(format!("{s:?}"), "AppPassword(***)");
+        assert_eq!(s.expose(), "hunter2");
+    }
+
+    #[test]
+    fn the_folders_come_from_every_mail_scope() {
+        let scope = |folders: &[&str], archive: Option<&str>| Scope {
+            name: ScopeName::all(),
+            version: ScopeVersion(1),
+            start_date: None,
+            owner: vec![],
+            network: NetworkScope::Mail(MailScope {
+                folders: folders.iter().map(|f| (*f).to_owned()).collect(),
+                sent: Some("Sent".into()),
+                archive: archive.map(str::to_owned),
+                selection: MailSelection::AllDelivered,
+                excluded_senders: vec![],
+                labels: LabelSelection::Any,
+            }),
+        };
+        let f = MailFolders::from_scopes(&[
+            scope(&["INBOX"], None),
+            scope(&["INBOX", "Suppliers"], Some("Archive")),
+        ]);
+        assert_eq!(f.incoming, vec!["INBOX", "Suppliers"]);
+        assert_eq!(f.archive.as_deref(), Some("Archive"));
+        assert_eq!(f.sent.as_deref(), Some("Sent"));
+    }
+}

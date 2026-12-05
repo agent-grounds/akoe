@@ -1,0 +1,258 @@
+//! Step 6 of a read and its answer: the bodies of the selected threads'
+//! messages are fetched with `BODY.PEEK[]` into memory for this answer only,
+//! and every thread to record or report becomes an observed conversation
+//! (§AR-networks.4, §FS-record.1.1).
+//!
+//! A mail answer reports only the members this read found on the server; a
+//! thread with none is not reported, and its record stays (§FS-record.6.3).
+//! Each message is reported the same way on every read: its time is its
+//! `Date`, or its `INTERNALDATE` where that is missing, and a thread's
+//! members are ordered by `INTERNALDATE`, ties by native id
+//! (§FS-interfaces.3.4).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use time::OffsetDateTime;
+
+use akoe_model::mail::{MailIndexRow, MailLocation};
+use akoe_model::message::{Addressing, Attachments, ObservedMessage, Recipients};
+use akoe_model::{NativeId, PersonId, Timestamp};
+use akoe_net::observation::{
+    Observation, ObservedConversation, ReadFailure, RoomFact, Venue, VenueFact,
+};
+
+use super::{Plan, Read, store_failed, unfinished};
+use crate::body::{self, Body};
+use crate::headers::native_id;
+
+/// How many bodies one fetch asks for.
+const BODY_CHUNK: usize = 20;
+
+/// The author of a message with no usable `From`.
+const NO_FROM: &str = "(no-from)";
+
+enum Kind {
+    Live,
+    Retired,
+    Held,
+}
+
+impl Read<'_> {
+    fn roots(&mut self, ids: &[NativeId]) -> BTreeSet<usize> {
+        ids.iter().filter_map(|id| self.threads.root(id)).collect()
+    }
+
+    /// One present copy of each message of the live threads, preferring the
+    /// folders in reading order: incoming, the archive, then Sent.
+    fn chosen(&mut self, live: &BTreeSet<usize>) -> BTreeMap<NativeId, MailLocation> {
+        let order: Vec<String> = self.folders.iter().map(|f| f.name.clone()).collect();
+        let rows: Vec<MailIndexRow> = self.present.values().cloned().collect();
+        let mut chosen: BTreeMap<NativeId, MailLocation> = BTreeMap::new();
+        for name in &order {
+            for row in rows.iter().filter(|r| &r.location.folder == name) {
+                let id = native_id(row);
+                if self.threads.root(&id).is_some_and(|r| live.contains(&r)) {
+                    chosen.entry(id).or_insert_with(|| row.location.clone());
+                }
+            }
+        }
+        chosen
+    }
+
+    /// Fetches the live threads' bodies (§AR-networks.4 step 6).
+    pub(crate) async fn bodies(
+        &mut self,
+        plan: &Plan,
+    ) -> Result<BTreeMap<NativeId, Body>, ReadFailure> {
+        let live = self.roots(&plan.live);
+        let chosen = self.chosen(&live);
+        let mut by_folder: BTreeMap<String, Vec<(u32, NativeId)>> = BTreeMap::new();
+        for (id, loc) in &chosen {
+            by_folder
+                .entry(loc.folder.clone())
+                .or_default()
+                .push((loc.uid, id.clone()));
+        }
+        let mut out = BTreeMap::new();
+        for (name, members) in by_folder {
+            self.open(&name).await?;
+            for chunk in members.chunks(BODY_CHUNK) {
+                let uids: Vec<u32> = chunk.iter().map(|(u, _)| *u).collect();
+                let fetched = self
+                    .imap
+                    .fetch(&uids, "(UID BODY.PEEK[])")
+                    .await
+                    .map_err(|_| unfinished(&name))?;
+                for (uid, id) in chunk {
+                    match fetched
+                        .iter()
+                        .find(|x| x.uid == *uid)
+                        .and_then(|x| x.body.as_ref())
+                    {
+                        Some(bytes) => {
+                            out.insert(id.clone(), body::parse(bytes));
+                        }
+                        None => {
+                            let loc = chosen[id].clone();
+                            self.present.remove(&loc);
+                            self.cache.drop_mail_row(&loc).map_err(store_failed)?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Whether the record holds any of `ids` (§AR-networks.4 step 4).
+    fn held(&mut self, ids: &[NativeId]) -> Result<bool, ReadFailure> {
+        for id in ids {
+            if self
+                .cache
+                .conversation_of(id)
+                .map_err(store_failed)?
+                .is_some()
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The observation: every live thread whole with its words, every retired
+    /// thread and every thread the record holds with what this read found.
+    pub(crate) fn report(
+        &mut self,
+        plan: &Plan,
+        bodies: &BTreeMap<NativeId, Body>,
+    ) -> Result<Observation, ReadFailure> {
+        let live = self.roots(&plan.live);
+        let retired = self.roots(&plan.retired);
+        let mut groups: BTreeMap<usize, Vec<NativeId>> = BTreeMap::new();
+        for id in self.threads.ids() {
+            if let Some(r) = self.threads.root(&id) {
+                groups.entry(r).or_default().push(id);
+            }
+        }
+        let sent: BTreeSet<String> = self
+            .folders
+            .iter()
+            .filter(|f| f.sent)
+            .map(|f| f.name.clone())
+            .collect();
+        let mut rows_by_root: BTreeMap<usize, BTreeMap<NativeId, Vec<MailIndexRow>>> =
+            BTreeMap::new();
+        let present: Vec<MailIndexRow> = self.present.values().cloned().collect();
+        for row in present {
+            let id = native_id(&row);
+            if let Some(r) = self.threads.root(&id) {
+                rows_by_root
+                    .entry(r)
+                    .or_default()
+                    .entry(id)
+                    .or_default()
+                    .push(row);
+            }
+        }
+        let mut conversations = Vec::new();
+        for (root, copies) in rows_by_root {
+            let aliases = groups.remove(&root).unwrap_or_default();
+            let kind = if live.contains(&root) {
+                Kind::Live
+            } else if retired.contains(&root) {
+                Kind::Retired
+            } else if self.held(&aliases)? {
+                Kind::Held
+            } else {
+                continue;
+            };
+            let mut messages = Vec::new();
+            for (id, rows) in copies {
+                let body = bodies.get(&id);
+                if matches!(kind, Kind::Live) && body.is_none() {
+                    continue;
+                }
+                messages.push(message(&id, &rows, &sent, body));
+            }
+            if messages.is_empty() {
+                continue;
+            }
+            messages
+                .sort_by(|a, b| (a.received_at, &a.native_id).cmp(&(b.received_at, &b.native_id)));
+            let first = &messages[0].native_id;
+            let name = self
+                .present
+                .values()
+                .find(|r| &native_id(r) == first)
+                .and_then(|r| r.headers.subject.clone());
+            conversations.push(ObservedConversation {
+                venue: VenueFact {
+                    venue: Venue::MailThread,
+                    room: RoomFact::Direct,
+                    aliases,
+                    name,
+                    link: None,
+                },
+                selected: !matches!(kind, Kind::Held),
+                messages,
+                reactions: Vec::new(),
+                revisions: Vec::new(),
+                tombstones: Vec::new(),
+            });
+        }
+        conversations.sort_by(|a, b| {
+            let key = |c: &ObservedConversation| {
+                (c.messages[0].received_at, c.messages[0].native_id.clone())
+            };
+            key(a).cmp(&key(b))
+        });
+        Ok(Observation {
+            completed_at: Timestamp::new(OffsetDateTime::now_utc()),
+            conversations,
+            cursor: None,
+        })
+    }
+}
+
+/// One message from its present copies; `Bcc` comes from a copy in Sent.
+fn message(
+    id: &NativeId,
+    rows: &[MailIndexRow],
+    sent: &BTreeSet<String>,
+    body: Option<&Body>,
+) -> ObservedMessage {
+    let row = rows
+        .iter()
+        .min_by_key(|r| sent.contains(&r.location.folder))
+        .expect("a message has a copy");
+    let bcc = rows
+        .iter()
+        .find(|r| sent.contains(&r.location.folder))
+        .map(|r| r.bcc.clone())
+        .unwrap_or_default();
+    let author: PersonId = row
+        .headers
+        .from
+        .first()
+        .and_then(|f| f.parse().ok())
+        .unwrap_or_else(|| NO_FROM.parse().expect("a valid person id"));
+    ObservedMessage {
+        native_id: id.clone(),
+        author,
+        author_name: body.and_then(|b| b.author_name.clone()),
+        sent_at: row.date.unwrap_or(row.internal_date),
+        received_at: Some(row.internal_date),
+        words: body.map(|b| b.words.clone()),
+        attachments: body.map_or(Attachments::Unknown, |b| {
+            Attachments::Known(b.attachments.clone())
+        }),
+        addressing: Addressing::default(),
+        task: None,
+        thread_mark: None,
+        recipients: Some(Recipients {
+            to: row.headers.to.clone(),
+            cc: row.headers.cc.clone(),
+            bcc,
+        }),
+    }
+}
