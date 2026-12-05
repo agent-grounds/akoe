@@ -1,0 +1,100 @@
+//! A read cache held in memory, for tests of a reader without a store
+//! (§AR-store.4, §AR-networks.2).
+//!
+//! Deleting it changes no answer, only the next read's cost, as with the
+//! store's mail index; a test starts it empty or fills it.
+
+use std::collections::BTreeSet;
+
+use akoe_model::ConversationKey;
+use akoe_model::NativeId;
+use akoe_model::mail::{MailIndexRow, MailLocation};
+use akoe_model::scope::ScopeVersion;
+use akoe_net::cache::{CacheError, ReadCache, SelectedThread};
+
+/// A [`ReadCache`] over plain collections.
+#[derive(Debug, Clone, Default)]
+pub struct MemoryCache {
+    /// The mail index rows.
+    pub rows: Vec<MailIndexRow>,
+    /// Which conversation each native id is held under.
+    pub conversations: Vec<(NativeId, ConversationKey)>,
+    /// The threads marked selected, by the scope version they were selected under.
+    pub selected: Vec<(ScopeVersion, SelectedThread)>,
+    /// The addresses the owner has written to.
+    pub written_to: BTreeSet<String>,
+}
+
+impl ReadCache for MemoryCache {
+    fn mail_rows(
+        &mut self,
+        folder: &str,
+        uidvalidity: u32,
+    ) -> Result<Vec<MailIndexRow>, CacheError> {
+        Ok(self
+            .rows
+            .iter()
+            .filter(|r| r.location.folder == folder && r.location.uidvalidity == uidvalidity)
+            .cloned()
+            .collect())
+    }
+
+    fn mail_rows_of(&mut self, id: &NativeId) -> Result<Vec<MailIndexRow>, CacheError> {
+        Ok(self
+            .rows
+            .iter()
+            .filter(|r| r.headers.message_id.as_ref() == Some(id))
+            .cloned()
+            .collect())
+    }
+
+    fn mail_rows_naming(&mut self, id: &NativeId) -> Result<Vec<MailIndexRow>, CacheError> {
+        Ok(self
+            .rows
+            .iter()
+            .filter(|r| r.headers.references.contains(id) || r.headers.in_reply_to.contains(id))
+            .cloned()
+            .collect())
+    }
+
+    fn put_mail_row(&mut self, row: MailIndexRow) -> Result<(), CacheError> {
+        self.rows.retain(|r| r.location != row.location);
+        self.rows.push(row);
+        Ok(())
+    }
+
+    fn drop_mail_row(&mut self, at: &MailLocation) -> Result<(), CacheError> {
+        self.rows.retain(|r| &r.location != at);
+        Ok(())
+    }
+
+    fn drop_stale_mail_rows(&mut self, folder: &str, uidvalidity: u32) -> Result<(), CacheError> {
+        self.rows
+            .retain(|r| r.location.folder != folder || r.location.uidvalidity == uidvalidity);
+        Ok(())
+    }
+
+    fn conversation_of(&mut self, id: &NativeId) -> Result<Option<ConversationKey>, CacheError> {
+        Ok(self
+            .conversations
+            .iter()
+            .find(|(n, _)| n == id)
+            .map(|(_, k)| *k))
+    }
+
+    fn selected_threads(
+        &mut self,
+        version: ScopeVersion,
+    ) -> Result<Vec<SelectedThread>, CacheError> {
+        Ok(self
+            .selected
+            .iter()
+            .filter(|(v, _)| *v == version)
+            .map(|(_, t)| t.clone())
+            .collect())
+    }
+
+    fn written_to(&mut self) -> Result<BTreeSet<String>, CacheError> {
+        Ok(self.written_to.clone())
+    }
+}

@@ -1,0 +1,38 @@
+[package]
+name = "akoe-net-mail"
+description = "The mail adapter: IMAP reads, SMTP attempts and settle, over async-imap, lettre and mail-parser (AR-networks.4)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The adapter traits and the model; no library type crosses the trait
+# (AR-networks, DA-network-libraries.2).
+[dependencies]
+akoe-model.workspace = true
+akoe-net.workspace = true
+async-imap.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+lettre.workspace = true
+mail-parser.workspace = true
+rustls.workspace = true
+rustls-pki-types.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
+tokio-rustls.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+webpki-roots.workspace = true
+
+[dev-dependencies]
+akoe-testkit.workspace = true
+rcgen.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }

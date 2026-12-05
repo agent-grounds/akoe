@@ -1,0 +1,71 @@
+//! What a reader may read and refill of the account's store during a read:
+//! the mail index, which is cache, and the few record facts a read selects by
+//! (§AR-store.4, §AR-networks.4).
+//!
+//! `akoe-store` depends on the model alone (§AR-crates.1), so the daemon
+//! implements this trait over the store. Deleting the cache changes no answer,
+//! only the next read's cost, so a reader treats a missing row as a row to
+//! fetch, never as an absent message.
+
+use std::collections::BTreeSet;
+
+use akoe_model::mail::{MailIndexRow, MailLocation};
+use akoe_model::scope::ScopeVersion;
+use akoe_model::{ConversationKey, NativeId};
+
+/// A store error a read cannot go past; the read fails with it.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the store could not be read: {0}")]
+pub struct CacheError(pub String);
+
+/// A thread the record marks selected, with the native ids it holds for it,
+/// from which a read completes it when its listing found none of its messages
+/// (§AR-networks.4 step 5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectedThread {
+    /// The conversation's key.
+    pub conversation: ConversationKey,
+    /// Every `Message-ID` the record holds for it.
+    pub message_ids: Vec<NativeId>,
+    /// Whether a person retired its unit.
+    pub retired: bool,
+}
+
+/// A reader's window onto the account's store (§AR-networks.2).
+pub trait ReadCache: Send {
+    /// The index rows of `folder` under `uidvalidity`.
+    fn mail_rows(
+        &mut self,
+        folder: &str,
+        uidvalidity: u32,
+    ) -> Result<Vec<MailIndexRow>, CacheError>;
+
+    /// The index rows, in any folder, of the message `id`.
+    fn mail_rows_of(&mut self, id: &NativeId) -> Result<Vec<MailIndexRow>, CacheError>;
+
+    /// The index rows whose `References` or `In-Reply-To` names `id`.
+    fn mail_rows_naming(&mut self, id: &NativeId) -> Result<Vec<MailIndexRow>, CacheError>;
+
+    /// Adds or replaces the row at its location.
+    fn put_mail_row(&mut self, row: MailIndexRow) -> Result<(), CacheError>;
+
+    /// Drops the row of a message gone from its folder (§AR-networks.4).
+    fn drop_mail_row(&mut self, at: &MailLocation) -> Result<(), CacheError>;
+
+    /// Drops every row of `folder` held under another UIDVALIDITY.
+    fn drop_stale_mail_rows(&mut self, folder: &str, uidvalidity: u32) -> Result<(), CacheError>;
+
+    /// The conversation the record holds `id` under, retired ones included.
+    fn conversation_of(&mut self, id: &NativeId) -> Result<Option<ConversationKey>, CacheError>;
+
+    /// The threads the record marks selected under `version` (§AR-store.2).
+    fn selected_threads(
+        &mut self,
+        version: ScopeVersion,
+    ) -> Result<Vec<SelectedThread>, CacheError>;
+
+    /// The addresses the owner has written to, lower case: the `To`, `Cc` and
+    /// `Bcc` of every message in Sent, whatever its date, and the recipients
+    /// of every operation recorded `accepted` (§FS-record.7.2, §AR-store.4).
+    fn written_to(&mut self) -> Result<BTreeSet<String>, CacheError>;
+}

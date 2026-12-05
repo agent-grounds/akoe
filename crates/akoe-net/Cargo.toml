@@ -1,0 +1,22 @@
+[package]
+name = "akoe-net"
+description = "The adapter traits, the event sink, the lease and the conformance kit (AR-networks.2)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Depends on the model alone (AR-crates.1).
+[dependencies]
+akoe-model.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "sync"] }

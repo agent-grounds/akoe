@@ -1,0 +1,47 @@
+# Every push and pull request: format, lints, every test layer that runs with
+# the fakes, and the gates (AR-testing.9). The toolchain comes from
+# rust-toolchain.toml; grund and fissile are pinned, so a release of either
+# never moves a gate underneath work in flight.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  GRUND_VERSION: 0.23.0
+  FISSILE_VERSION: 0.11.3
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lints
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked
+
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install || rustup show
+      - name: Install grund ${{ env.GRUND_VERSION }} and fissile ${{ env.FISSILE_VERSION }}
+        run: |
+          cargo install grund --version "$GRUND_VERSION" --locked
+          cargo install fissile --version "$FISSILE_VERSION" --locked
+      - name: grund check
+        run: grund check --full
+      - name: grund fmt
+        run: grund fmt --check
+      - name: fissile check
+        run: fissile check

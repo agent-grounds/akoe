@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/agent-grounds/ephor/schemas/forge/v1",
+  "title": "ephor out-of-process forge protocol",
+  "description": "The protocol of FS-001-forge-interface.2: an executable named 'ephor-forge-<name>', resolved on PATH, invoked as 'ephor-forge-<name> <subcommand>' with a request as JSON on stdin and the answer as JSON on stdout. Diagnostics go to stderr; a non-zero exit is a failure, never an empty answer (FS-001-forge-interface.6). Subcommands: capabilities, pull-requests, issues, notices, messages, branch-gates, failures, restart, resolve-task, react, reply, settle. An implementation answers the subcommands whose capabilities it declared; ephor never calls an undeclared one. This document defines the request shape and one response shape per subcommand; message, gate, and failure shapes are the answer envelope's $defs, referenced here so the two transports cannot drift (FS-001-forge-interface.2).",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": ["config"],
+      "properties": {
+        "config": {
+          "type": "object",
+          "description": "The provider block from the person's feed configuration, verbatim. Project keys, repository slugs, the user's address — the forge's business, opaque to ephor (FS-001-forge-interface.4)."
+        },
+        "project": {
+          "type": "string",
+          "description": "The project the source is bound under (FS-001-forge-interface.9). Empty for a source bound once for the site, which is asked about no one project and whose answers ephor places, and for the capabilities probe."
+        },
+        "user": { "type": "string", "description": "The user's login on this forge, where ephor knows it. Omitted where it does not." },
+        "timeout_seconds": { "type": "integer", "minimum": 1 },
+        "repo": { "type": "string", "description": "failures and restart: the repository whose gate is being asked about." },
+        "number": { "type": "string", "description": "failures and restart: the pull request whose gate is being asked about. Absent where the gate is a watched branch's, which carries 'branch' and 'runs' instead." },
+        "branch": { "type": "string", "description": "failures and restart, of an implementation declaring branch_gate: the watched branch whose gate is being asked about, in place of 'number' (FS-001-forge-interface.2)." },
+        "runs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "failures and restart, beside 'branch': the red runs the branch's entry in branch-gates reported, so the implementation never looks them up again (FS-001-forge-interface.2)."
+        },
+        "scope": {
+          "enum": ["failed", "all"],
+          "description": "restart only: how much of the gate to run again \u2014 only what is not green, or everything it covers. The caller's word, never the implementation's guess: the two are different asks and one of them spends an hour of a shared machine pool (FS-004-quick-actions.9)."
+        },
+        "tickets": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "issues only: the ticket keys to fetch, from registry branch inference."
+        },
+        "target": {
+          "type": ["object", "string"],
+          "description": "resolve-task, react, and reply: the descriptor the implementation itself put on the message (task), on the message identity it reported (react), or on the thread (reply), handed back verbatim; always an object. settle: the conversation's own 'id', exactly as the implementation reported it under messages; always a string, and the only subcommand that sends one (FS-001-forge-interface.1)."
+        },
+        "text": {
+          "type": "string",
+          "description": "reply only: the message to send, as the person settled it \u2014 posted exactly as it stands (FS-005-dispatch.13)."
+        },
+        "emoji": { "type": "string", "description": "react only: the reaction to post, as the emoji itself." },
+        "head": { "type": "string", "description": "pull-requests only, of an implementation declaring pull_requests_by_head: answer only the open pull requests whose head is this branch, each carrying 'branch', with their threads and gate (FS-011-command-line.9.2.1). An answer that reports a pull request on another head, or with no 'branch', fails whole. Absent on every other request, which asks for every pull request as before." }
+      }
+    },
+    "capabilities_response": {
+      "type": "object",
+      "properties": {
+        "pull_requests": { "type": "boolean" },
+        "conversation": { "type": "boolean" },
+        "gate": { "type": "boolean" },
+        "review": { "type": "boolean", "description": "Embeds 'review' in the pull requests it returns: the user's own verdict on a change they were asked to look at (FS-001-forge-interface.1)." },
+        "failures": { "type": "boolean" },
+        "restart": { "type": "boolean" },
+        "issues": { "type": "boolean" },
+        "notices": { "type": "boolean", "description": "Answers notices: the forge's own list of what it decided to tell the user (FS-001-forge-interface.1)." },
+        "messages": { "type": "boolean", "description": "Answers messages: the conversations addressed to the user in the other places people talk, each one whole (FS-001-forge-interface.1). An implementation that declares it should not also report the same conversations as notices: one id in both merges into one row, and the notice's verdict on whether it awaits the user would stand beside ephor's own." },
+        "tasks": { "type": "boolean" },
+        "reactions": { "type": "boolean" },
+        "replies": { "type": "boolean" },
+        "reply_reconciliation": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt-in durable repeat reconciliation (FS-001-forge-interface.1): look up the original operation before freshness checks, return its known remote acceptance without another delivery, and refuse changed payloads on a used descriptor. Queue admission is not acceptance."
+        },
+        "settle": {
+          "type": "boolean",
+          "default": false,
+          "description": "Answers settle: put a conversation away at the network it came from, whatever that means there (a mail thread archived, a chat marked done), given its 'id' in request.target (FS-001-forge-interface.1). Asked only by the reader's own move, never because something was read, marked done or answered. Declare it only while a later message in a settled conversation still reaches messages, so that the matter comes back: if settling takes a conversation out of the view messages reads, read that view too, or do not declare it. A name this set does not have, such as 'archive', is not an offer."
+        },
+        "branch_gate": {
+          "type": "boolean",
+          "default": false,
+          "description": "Answers branch-gates: the gate of each branch the source's configuration names, the periodic build that belongs to no change (FS-001-forge-interface.1). Only an implementation declaring it is asked branch-gates, or handed a branch in failures and restart."
+        },
+        "pull_requests_by_head": {
+          "type": "boolean",
+          "default": false,
+          "description": "Honours 'head' on pull-requests: answers only the pull requests whose head is that branch, each with its 'branch' (FS-001-forge-interface.1). Only a forge every block of which declares it is asked one branch's pull requests (FS-011-command-line.9.2.1); one that does not is never asked for everything in its place."
+        }
+      },
+      "description": "The capability set of FS-001-forge-interface.1. ephor degrades to what is declared; a probe that could not run is a failure, not an empty declaration (FS-001-forge-interface.6)."
+    },
+    "pull_request": {
+      "type": "object",
+      "required": ["id", "repo", "number", "title"],
+      "properties": {
+        "id": { "type": "string", "description": "Stable within the forge, 'repo/number' by convention. ephor keys the matter as '<provider>:<id>' (FS-007-matters.1)." },
+        "repo": { "type": "string" },
+        "number": { "type": "string" },
+        "title": { "type": "string" },
+        "url": { "type": "string" },
+        "branch": { "type": "string", "description": "Head branch, for workspace resolution (AR-004-forest.3)." },
+        "draft": { "type": "boolean", "description": "Whether this pull request is still a draft. Omit it where the forge has no notion of drafts: absent is kept apart from `false`, because \"not yet anybody's to review\" is a claim about the world, and one nobody has made is not one made and answered no (FS-001-forge-interface.1). An unattended sweep reads it to decide whether a branch is somebody's to move (FS-004-quick-actions.6.1)." },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "role": { "enum": ["author", "reviewer"], "description": "Which search found it." },
+        "reasons": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/reason" },
+          "description": "Every reason it is the user's (FS-001-forge-interface.1). Which side of the review that puts them on, and whether any of them means an answer is owed, is ephor's to decide (FS-001-forge-interface.3)."
+        },
+        "state": {
+          "type": "string",
+          "description": "As the forge spells it; 'open:needs_work' and 'open:approved' refine open where reviewers have spoken."
+        },
+        "cited": {
+          "type": "boolean",
+          "description": "Whether the user is cited anywhere in the conversation — the forge knows its own mention syntax; whether the citation was answered is ephor's rule (FS-001-forge-interface.3)."
+        },
+        "review": {
+          "enum": ["approved", "changes-requested", "commented"],
+          "description": "The user's own review of this pull request, from an implementation declaring 'review' (FS-001-forge-interface.1). Omit it where they have not reviewed it; a verdict this vocabulary has no word for, such as an approval the forge dismissed, is no review."
+        },
+        "threads": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/thread" },
+          "description": "The conversation as ordered threads (FS-001-forge-interface.1). The channel is implicitly the pull request's review threads."
+        },
+        "gate": {
+          "$ref": "https://github.com/agent-grounds/ephor/schemas/answer/v1#/$defs/gate",
+          "description": "Omitted entirely where the gate has no jobs and no verdict."
+        },
+        "assignees": { "type": "array", "items": { "type": "string" }, "description": "The logins holding this pull request, where the forge names them (FS-005-dispatch.31). Omit it where the forge does not report assignment: an omitted list and an empty one mean different things, and a selector asking about it refuses on the omission." },
+        "labels": { "type": "array", "items": { "type": "string" }, "description": "The labels the forge carries on this pull request (FS-005-dispatch.31). Omit it where the forge has no notion of labels, for the reason 'assignees' is omitted." }
+      }
+    },
+    "reason": {
+      "enum": ["authored", "in-thread", "mentioned", "review-requested", "assigned"],
+      "description": "Why something is the user's, in the one vocabulary the protocol has (FS-001-forge-interface.1): they opened it, spoke in it, are named in it, were asked to review it, or have it assigned. A word outside it fails the whole answer."
+    },
+    "thread": {
+      "type": "object",
+      "required": ["messages"],
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": { "$ref": "https://github.com/agent-grounds/ephor/schemas/answer/v1#/$defs/message" }
+        },
+        "reply": {
+          "type": "object",
+          "description": "Present where this channel can carry a reply (FS-007-matters.4): the implementation's own descriptor for the thread, handed back to the reply subcommand verbatim. Absent means display-only, and a drafted answer is copy material (FS-005-dispatch.13)."
+        }
+      },
+      "description": "One thread of a conversation: its messages in order, and where a reply to it goes."
+    },
+    "pull_requests_response": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/pull_request" }
+    },
+    "issue": {
+      "type": "object",
+      "required": ["key", "title"],
+      "properties": {
+        "key": { "type": "string", "description": "The ticket key as the tracker spells it ('GR-73955'). ephor keys the matter 'ticket:<key>'." },
+        "title": { "type": "string" },
+        "status": { "type": "string" },
+        "url": { "type": "string" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "role": { "enum": ["author", "reviewer"], "description": "Whether the user opened this issue or merely takes part in it (FS-001-forge-interface.1). An implementation with no notion of the difference omits it, and everything it reports counts as the user's own." },
+        "assigned": { "type": "boolean", "description": "Whether anyone has taken this issue, where the tracker holds that (FS-001-forge-interface.1). Omit it where the tracker has no notion of assignment: omitted and false mean different things, and what nobody claimed about is never counted as unclaimed work." },
+        "assignees": { "type": "array", "items": { "type": "string" }, "description": "The logins holding this issue, where the tracker names them (FS-005-dispatch.31). 'assigned' says whether anybody has it; this says who. Omit it where the tracker does not report assignment: an omitted list and an empty one mean different things, and a selector asking about it refuses on the omission rather than reading it as unheld." },
+        "labels": { "type": "array", "items": { "type": "string" }, "description": "The labels the tracker carries on this issue (FS-005-dispatch.31). Omit it where the tracker has no notion of labels, for the reason 'assignees' is omitted." },
+        "blocked_by": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/issue_dependency" },
+          "description": "The tracker's own first-class dependencies for this issue (FS-001-forge-interface.1). Omit it where the tracker has no notion of dependencies; an empty list says it asked and there are none. An issue blocked by one still open awaits its prerequisite rather than its reader (FS-003-feed-categories.4)."
+        },
+        "messages": {
+          "type": "array",
+          "items": { "$ref": "https://github.com/agent-grounds/ephor/schemas/answer/v1#/$defs/message" },
+          "description": "The comment tail, most recent last; bounded by the implementation."
+        }
+      }
+    },
+    "issue_dependency": {
+      "type": "object",
+      "required": ["key", "title"],
+      "properties": {
+        "key": { "type": "string" },
+        "title": { "type": "string" },
+        "status": { "type": "string", "description": "As the tracker spells it; a finished status is what releases the dependent issue." },
+        "url": { "type": "string" }
+      },
+      "description": "One issue another is blocked by: who it is and where it stands, without its own conversation or dependencies."
+    },
+    "issues_response": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/issue" }
+    },
+    "notice": {
+      "type": "object",
+      "required": ["id", "title", "updated_at"],
+      "properties": {
+        "id": { "type": "string", "description": "Stable within the forge and across refreshes. ephor keys the row '<provider>:<repo>#<number>' where both are given and '<provider>:<id>' otherwise, and keeps the reader's unread state under it." },
+        "title": { "type": "string" },
+        "url": { "type": "string" },
+        "reason": { "type": "string", "description": "The forge's own word for why it is telling the user: mention, team_mention, review_requested, assign, ci_activity, \u2026 Free-form: shown to the reader and matched against a few known words, so a reason ephor has never seen still arrives (FS-001-forge-interface.1)." },
+        "subject": { "enum": ["pullrequest", "issue", "other"], "description": "What the notice is about. 'other' is a release, an advisory, an invitation: still addressed to the reader, and the default." },
+        "repo": { "type": "string", "description": "The repository the subject lives in, where the forge has that notion." },
+        "number": { "type": "string", "description": "The subject's number within its repository: what makes this notice the same work as a pull request or issue another capability reported (FS-003-feed-categories.5)." },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "read": { "type": "boolean", "description": "The forge considers the user to have read it. Its own record, kept apart from ephor's unread tracking." }
+      }
+    },
+    "notices_response": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/notice" },
+      "description": "Everything the forge says is directed at the user, whatever it is about. Answered exhaustively or not at all: a truncated list is a failure, never an answer (FS-001-forge-interface.6)."
+    },
+    "conversation": {
+      "type": "object",
+      "required": ["id", "title", "updated_at"],
+      "properties": {
+        "id": { "type": "string", "description": "Stable across refreshes. ephor keys the row '<provider>:<id>' and keeps the reader's unread state under it. Read for nothing else: whatever it looks like, it is never taken for a repository or a number." },
+        "title": { "type": "string" },
+        "url": { "type": "string" },
+        "updated_at": { "type": "string", "format": "date-time", "description": "When the conversation last moved." },
+        "room": { "type": "string", "description": "The room it is in, as the venue names it. Absent for a direct conversation." },
+        "reasons": { "type": "array", "items": { "$ref": "#/$defs/reason" }, "description": "Why it is the user's, in the vocabulary pull requests use." },
+        "threads": { "type": "array", "items": { "$ref": "#/$defs/thread" }, "description": "Its threads, each carrying its own reply descriptor. Each message says who wrote it and whether that was the user ('mine'); whether the conversation awaits the user, and what it refers to, are ephor's to work out from them, so a 'needs_response' sent here is ignored (FS-001-forge-interface.3)." }
+      },
+      "description": "One conversation addressed to the user in a place people talk that is not a forge (a chat room, a direct conversation, a mail thread), with its words (FS-001-forge-interface.1)."
+    },
+    "messages_response": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/conversation" },
+      "description": "The conversations addressed to the user. An implementation that cannot vouch that this is the venue as it is now fails rather than answering: an empty list is a quiet venue, never a listener that stopped hearing it (FS-001-forge-interface.6)."
+    },
+    "branch_gates_response": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["repo", "branch", "updated_at", "workflows"],
+        "properties": {
+          "repo": { "type": "string" },
+          "branch": { "type": "string", "description": "A branch the source's configuration names. ephor keys the row '<provider>:<repo>@<branch>', never by a run (FS-007-matters.1)." },
+          "url": { "type": "string" },
+          "head_sha": { "type": "string", "description": "The commit the red verdict was reached on." },
+          "updated_at": { "type": "string", "format": "date-time" },
+          "workflows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "run", "verdict"],
+              "properties": {
+                "id": { "type": "string", "description": "The forge's stable identity for the workflow, never its display name: two may share a name and a name may change." },
+                "name": { "type": "string", "description": "What the row calls it, so it says which workflow is red." },
+                "run": { "type": "string", "description": "The run that reached the verdict. A red one is handed back in 'runs'." },
+                "url": { "type": "string" },
+                "verdict": { "enum": ["red", "green"], "description": "The workflow's newest verdict: newest by the run's number or creation time, never by its last update. A run still going, or one that ended without a verdict (cancelled, skipped), is passed over before it is reported, so the verdict before it stands." }
+              }
+            },
+            "description": "The newest verdict of each workflow, from the branch's own runs only: a run whose head is in another repository, or that a pull request's event started, is somebody else's change. Empty is an answer: nothing has reached a verdict yet."
+          },
+          "gate": {
+            "$ref": "https://github.com/agent-grounds/ephor/schemas/answer/v1#/$defs/gate",
+            "description": "The job counts under the red runs, where the implementation read them."
+          }
+        }
+      },
+      "description": "One entry per repository and branch the source watches (FS-001-forge-interface.1). The branch needs the reader while any workflow is red, and stops on the first refresh that finds none red; that is ephor's to decide, so an entry carries verdicts, never 'needs_response' (FS-001-forge-interface.3)."
+    },
+    "failures_response": {
+      "type": "array",
+      "items": { "$ref": "https://github.com/agent-grounds/ephor/schemas/answer/v1#/$defs/failure" },
+      "description": "What failed under the red gate of request.repo/request.number, or of request.repo/request.branch for a watched branch. The empty array is an answer — 'the gate is red and nothing failed', a gate blocked on approvals or unstarted jobs — and ephor then shows the blockers it already has. Asked on demand, never during refresh (FS-001-forge-interface.1)."
+    },
+    "restart_response": {
+      "type": "object",
+      "properties": {
+        "asked": { "type": "integer", "minimum": 0, "description": "How many jobs the forge was asked to run again. Zero is an answer \u2014 nothing here needed restarting \u2014 and not a failure. Omit it where the forge takes the request and does not say how much it scheduled: that is an ordinary whole-gate start, and reporting it as zero would read as a restart that found nothing to do." },
+        "note": { "type": "string", "description": "The forge's own sentence about what it did, shown verbatim. What answers the reader where 'asked' is omitted." },
+        "skipped": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "What could not be restarted, one line each: an external status somebody else's system wrote, a run too old to re-run. Reported rather than swallowed \u2014 a restart that silently did three quarters of the job is worse than one that says which quarter it skipped (FS-001-forge-interface.1)."
+        }
+      },
+      "description": "What the restart of request.repo/request.number (or request.branch and its request.runs) actually asked for, at request.scope. A gate is minutes from saying anything itself, so this has to stand on its own until then (FS-004-quick-actions.9)."
+    },
+    "resolve_task_response": {
+      "type": "object",
+      "description": "Empty object on success. A task already resolved is success: the state asked for is the state it is in."
+    },
+    "react_response": {
+      "type": "object",
+      "description": "Empty object on success."
+    },
+    "reply_response": {
+      "description": "Both transports return known acceptance, explicitly unknown delivery, or a definite refusal (FS-001-forge-interface.2). Legacy empty-object success remains accepted; unknown is held for a checked resolution (FS-005-dispatch.13); refused ends the send as not sent, with its note (FS-005-dispatch.13.3).",
+      "oneOf": [
+        { "type": "object", "maxProperties": 0 },
+        { "type": "object", "required": ["status"], "properties": { "status": { "const": "accepted" } } },
+        { "type": "object", "required": ["status", "note"], "properties": { "status": { "const": "unknown" }, "note": { "type": "string" } } },
+        { "type": "object", "required": ["status", "note"], "properties": { "status": { "const": "refused" }, "note": { "type": "string" } } }
+      ]
+    },
+    "settle_response": {
+      "type": "object",
+      "description": "Empty object when the network accepted. A conversation already settled is success: the place asked for is the place it is in, so a settle that timed out is simply asked again. A network that refused is a non-zero exit with its diagnosis on stderr, never an empty answer (FS-001-forge-interface.6)."
+    }
+  }
+}

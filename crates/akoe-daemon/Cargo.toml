@@ -1,0 +1,48 @@
+[package]
+name = "akoe-daemon"
+description = "akoed: accounts, actors, the lease and the sockets (AR-overview)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "akoed"
+path = "src/main.rs"
+
+[features]
+# Kill points for the recovery tests; release builds leave it off (AR-testing.5).
+fault-injection = []
+# Accounts on akoe-net-fake, for the end-to-end tests (AR-testing.4).
+fake-network = ["dep:akoe-net-fake"]
+
+# Everything above it in AR-crates.1.
+[dependencies]
+akoe-config.workspace = true
+akoe-ledger.workspace = true
+akoe-model.workspace = true
+akoe-net.workspace = true
+akoe-net-fake = { workspace = true, optional = true }
+akoe-net-mail.workspace = true
+akoe-rpc.workspace = true
+akoe-store.workspace = true
+akoe-units.workspace = true
+async-trait.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+akoe-net-fake.workspace = true
+tempfile.workspace = true

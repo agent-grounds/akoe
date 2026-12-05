@@ -1,0 +1,29 @@
+[package]
+name = "akoe-forge"
+description = "akoe-forge: ephor's out-of-process forge, mapped onto Akoe's sockets (AR-forge)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "akoe-forge"
+path = "src/main.rs"
+
+# A client: the socket protocol and the model, never a store, adapter or
+# network library (AR-crates.1, AR-forge).
+[dependencies]
+akoe-model.workspace = true
+akoe-rpc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

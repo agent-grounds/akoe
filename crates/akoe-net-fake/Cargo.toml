@@ -1,0 +1,21 @@
+[package]
+name = "akoe-net-fake"
+description = "A scripted network with faults, for every test layer (AR-crates.1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+akoe-model.workspace = true
+akoe-net.workspace = true
+async-trait.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }

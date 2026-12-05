@@ -1,0 +1,31 @@
+[package]
+name = "akoe-cli"
+description = "akoe: the command line for programs and people, and Akoe's own status row (FS-interfaces.4, AR-crates.1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "akoe"
+path = "src/main.rs"
+
+# A client: the socket protocol and the model, never a store, adapter or
+# network library; tests/client_deps.rs asserts it (AR-crates.1).
+[dependencies]
+akoe-model.workspace = true
+akoe-rpc.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true

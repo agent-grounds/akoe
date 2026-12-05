@@ -1,0 +1,348 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/agent-grounds/ephor/schemas/answer/v1",
+  "title": "ephor answer envelope",
+  "description": "What a summoned command may write to the file named by $EPHOR_ANSWER (FS-006-project-interface.4). The exit code is always authoritative (0 done, non-zero failed, 75 parked); this envelope is optional structure on top. Every field is optional; unknown fields are ignored (must-ignore). Fields that describe 'the matter of this summons' (gate, failures, features, summary, url, needs_response) need no matter key: the summons's EPHOR_* environment already names it. Sources reporting more than one subject use matters/discussions/events with explicit keys.",
+  "type": "object",
+  "required": ["v"],
+  "properties": {
+    "v": {
+      "const": 1,
+      "description": "Envelope version. Bumps only on incompatible change (FS-006-project-interface.11)."
+    },
+    "summary": {
+      "type": "string",
+      "description": "One line about the matter of this summons. Read by checks, custom-status."
+    },
+    "url": {
+      "type": "string",
+      "description": "Where a person would look. Read by custom-status, ci.status."
+    },
+    "needs_response": {
+      "type": "boolean",
+      "description": "Source's hint that the matter awaits the person. ephor's own calculus (FS-003-feed-categories.4) governs where it applies; this hint stands where only the source can know."
+    },
+    "gate": {
+      "$ref": "#/$defs/gate",
+      "description": "The gate of the matter of this summons. Read by ci.status (FS-006-project-interface.6)."
+    },
+    "failures": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/failure" },
+      "description": "What actually failed for the matter of this summons. Read by ci.failures and by check verbs (FS-006-project-interface.5, .6)."
+    },
+    "features": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/feature" },
+      "description": "Feature enumeration. Read by smoke --list (FS-006-project-interface.5)."
+    },
+    "matters": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/matter" },
+      "description": "Subjects this command reports (FS-007-matters). Read by task stores and custom-status."
+    },
+    "discussions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/discussion" },
+      "description": "Message groups this command reports, attributed by their matter key or to the matter of this summons."
+    },
+    "events": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/event" },
+      "description": "State observations (FS-007-matters.5)."
+    },
+    "channels": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/channel" },
+      "description": "Capability declarations for channels named by discussions (FS-007-matters.4). Declared once here, not per discussion."
+    },
+    "data": {
+      "type": "object",
+      "description": "Free passthrough. Returns wherever the dossier's metadata goes (EPHOR_RAW, {meta.*})."
+    },
+    "monitors": {
+      "type": "array",
+      "items": {
+        "description": "One monitor's sample. Any entry is accepted here so that one bad sample never refuses the answer: ephor checks each entry on its own against $defs/monitorSample, and one that fails is an unreadable read of that monitor alone (FS-021-monitors.8.2)."
+      },
+      "description": "Samples of the project's monitors (FS-021-monitors.8.1). Read from a monitor's 'from' command or file, and from a custom-status answer on a plain refresh (FS-021-monitors.8.3); ignored by every other verb."
+    }
+  },
+  "$defs": {
+    "monitorSample": {
+      "type": "object",
+      "required": ["id"],
+      "description": "One sample, the shape each entry of 'monitors' is checked against (FS-021-monitors.8.1). Its value must also fit its monitor's kind (FS-021-monitors.8.2). The fields from 'title' on describe a monitor nothing declared, and a declaration overrides each of them (FS-021-monitors.4.3, FS-021-monitors.4.4).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "maxLength": 64,
+          "description": "The monitor this sample is for (FS-021-monitors.1.1)."
+        },
+        "value": {
+          "type": ["boolean", "number", "string"],
+          "description": "true or false for a boolean, a number, or a level's name. A series' value is its last point, and this is ignored beside points (FS-021-monitors.2.4). NaN and Infinity are not JSON: a script with no number to give leaves this out, which is an unreadable read of that monitor (FS-021-monitors.8.2)."
+        },
+        "of": { "type": "number", "description": "The whole a number is a fraction of, this reading's; the declaration's stands where a sample states none (FS-021-monitors.2.2)." },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the value was measured. Absent, or later than the moment the sample is read, it counts as measured when it was read. A sample measured more than one interval before the read, or no later than the reading ephor holds, is stale (FS-021-monitors.7.1)."
+        },
+        "ok": {
+          "type": "boolean",
+          "description": "The sample's own judgement, used only where no home gives a 'healthy'. It comes before the kind's default, and a monitor only it judges is a KPI once a sample states none (FS-021-monitors.3.6)."
+        },
+        "detail": { "type": "string", "description": "One line, shown on the row and carried by the matter (FS-021-monitors.12.1)." },
+        "url": { "type": "string", "description": "Where to look." },
+        "points": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/monitorPoint" },
+          "minItems": 1,
+          "anyOf": [
+            { "items": { "required": ["t"] } },
+            { "items": { "required": ["x"] } }
+          ],
+          "description": "A series' points, or a number's own history, drawn as given and never copied into ephor's history. Every point of one sample uses 't', or every point 'x', and a number's use 't' (FS-021-monitors.2.2, FS-021-monitors.2.4)."
+        },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "kind": { "enum": ["boolean", "number", "level", "series"] },
+        "unit": { "type": "string" },
+        "better": { "enum": ["higher", "lower"] },
+        "levels": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true },
+        "healthy": { "anyOf": [{ "$ref": "#/$defs/monitorCondition" }, { "type": "null" }] },
+        "warn": { "$ref": "#/$defs/monitorCondition" }
+      }
+    },
+    "monitorPoint": {
+      "type": "object",
+      "required": ["v"],
+      "oneOf": [
+        { "required": ["t"], "not": { "required": ["x"] } },
+        { "required": ["x"], "not": { "required": ["t"] } }
+      ],
+      "properties": {
+        "t": { "type": "string", "format": "date-time", "description": "When the point was measured." },
+        "x": { "type": "string", "description": "A label, such as a commit or a version." },
+        "v": { "type": "number" }
+      },
+      "description": "One point of a series: {t, v} or {x, v} (FS-021-monitors.2.4)."
+    },
+    "monitorCondition": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "is": { "type": "boolean" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "in": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "at_most": { "type": "string" }
+      },
+      "description": "A condition on the value, in the manifest's language (FS-021-monitors.3.1)."
+    },
+    "matter": {
+      "type": "object",
+      "required": ["key"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The stated subject key (FS-007-matters.1): 'gh:owner/repo#123', 'ticket:GR-73955', a store's own id such as 'rhei:panta/plan.3' or 'bead:a1f3'. Grammar: '<scheme>:<forge-stated id>'. Never synthesized from a title."
+        },
+        "kind": {
+          "enum": ["pr", "issue", "ticket", "build", "status", "topic"],
+          "description": "Matter kind (FS-007-matters lead)."
+        },
+        "title": { "type": "string" },
+        "state": {
+          "type": "string",
+          "description": "State as the source spells it ('open', 'open:needs_work', 'merged', 'In Progress')."
+        },
+        "terminal": {
+          "type": "boolean",
+          "description": "Whether the state is final as the source understands finality (closed, merged, resolved). When present, true or false takes precedence over state-name inference and drives Recent (FS-003-feed-categories.2)."
+        },
+        "url": { "type": "string" },
+        "repo": { "type": "string", "description": "owner/name or the forge's slug." },
+        "number": { "type": "string" },
+        "branch": { "type": "string", "description": "Head branch name, for workspace resolution." },
+        "time": { "type": "string", "format": "date-time", "description": "Last activity. A custom-status answer matter uses this value as updated_at across refreshes (FS-006-project-interface.4)." },
+        "refs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Referenced subject keys or ticket keys — link evidence (FS-007-matters.2, FS-008-attribution)."
+        },
+        "reasons": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Why this is the person's: authored, engaged, cited, review-requested, assigned (FS-001-forge-interface.1)."
+        },
+        "data": { "type": "object", "description": "Source passthrough." }
+      }
+    },
+    "discussion": {
+      "type": "object",
+      "required": ["messages"],
+      "properties": {
+        "matter": {
+          "type": "string",
+          "description": "Subject key this discussion belongs to. Omitted: the matter of this summons."
+        },
+        "channel": {
+          "type": "string",
+          "description": "Channel id this discussion lives in (e.g. 'review-threads', 'comments', 'mail'). Omitted: the source's single implicit channel."
+        },
+        "label": { "type": "string", "description": "Rendered over the thread where several exist." },
+        "url": { "type": "string" },
+        "messages": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/message" }
+        }
+      }
+    },
+    "message": {
+      "type": "object",
+      "required": ["author", "text"],
+      "properties": {
+        "author": { "type": "string" },
+        "text": { "type": "string" },
+        "when": { "type": "string", "format": "date-time" },
+        "mine": {
+          "type": "boolean",
+          "description": "Whether the configured user wrote it. Decided by the source — only it knows how the venue identifies people."
+        },
+        "task": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/task" }],
+          "description": "Present where the venue tracks this message as a task (FS-003-feed-categories.4)."
+        },
+        "reactions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/reaction" }
+        },
+        "react": {
+          "description": "Present where the venue can take a reaction on this message: the source's own descriptor for it, handed back verbatim when the person reacts (FS-001-forge-interface.1). Absent: the message is display-only."
+        },
+        "attachments": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/attachment" },
+          "description": "The files on this message, as metadata: ephor fetches none of them (FS-001-forge-interface.1). Absent: the source does not report files. An empty list: it reported none. Which files count is the source's call — a logo drawn into a mail's signature is not a file sent."
+        }
+      }
+    },
+    "attachment": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "description": "The file's name as the source has it. Shown on one line wherever a person reads it." },
+        "media_type": { "type": "string", "description": "Its media type, where the source knows it, e.g. image/jpeg." },
+        "size": { "type": "integer", "minimum": 0, "description": "Its size in bytes, where the source knows it." },
+        "id": {
+          "description": "The source's own descriptor for the file, where it could hand the file back: ephor never reads it and would hand it back verbatim, as it does `react`. It is kept in the source's report and is in no reading and no dossier."
+        }
+      },
+      "description": "One file on a message (FS-001-forge-interface.1). Keys beyond these are ignored, so the entry can grow."
+    },
+    "task": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": { "enum": ["open", "resolved"] }
+      },
+      "additionalProperties": true,
+      "description": "Task on a message. 'state' is ephor's; every other property is the source's own resolve descriptor, handed back verbatim when the person ticks the box (FS-004-quick-actions.5)."
+    },
+    "reaction": {
+      "type": "object",
+      "required": ["emoji"],
+      "properties": {
+        "emoji": { "type": "string" },
+        "users": { "type": "array", "items": { "type": "string" } },
+        "mine": { "type": "boolean" }
+      }
+    },
+    "channel": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "can": {
+          "type": "array",
+          "items": { "enum": ["reply", "react", "tick"] },
+          "description": "Declared write capabilities (FS-007-matters.4). Absent capability: display-only, and the surfaces offer no key."
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "matter": {
+          "type": "string",
+          "description": "Subject key. Omitted: the matter of this summons."
+        },
+        "kind": {
+          "type": "string",
+          "description": "'gate', 'state', 'check', or a source's own kind (FS-007-matters.5)."
+        },
+        "time": { "type": "string", "format": "date-time" },
+        "gate": { "$ref": "#/$defs/gate" },
+        "state": { "type": "string", "description": "For kind 'state': the state arrived at." },
+        "summary": { "type": "string" },
+        "url": { "type": "string" },
+        "data": { "type": "object" }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "properties": {
+        "repos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["repo"],
+            "properties": {
+              "repo": { "type": "string" },
+              "passed": { "type": "integer", "minimum": 0 },
+              "failed": { "type": "integer", "minimum": 0 },
+              "running": { "type": "integer", "minimum": 0 },
+              "url": { "type": "string" }
+            }
+          },
+          "description": "Counts per repository the gate covers — one change may gate across a tree (FS-001-forge-interface.1, AR-004-forest.1)."
+        },
+        "blocked": {
+          "type": "boolean",
+          "description": "Whether the forge or gate refuses the merge regardless of counts — approvals, jobs never started (FS-001-forge-interface.1)."
+        },
+        "blockers": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The gate's own reasons, as sentences."
+        },
+        "url": { "type": "string" }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "required": ["job"],
+      "properties": {
+        "job": { "type": "string", "description": "The job or build a reader would recognize ('build 4711', 'style-gate')." },
+        "repo": { "type": "string", "description": "Repository of the forest it failed in, where the gate spans several." },
+        "url": { "type": "string", "description": "The log where it lives." },
+        "trace": { "type": "string", "description": "The error text itself, where it can be extracted." },
+        "log": { "type": "string", "description": "Path to a log file written by this command, relative to its working directory." },
+        "jobs": { "type": "integer", "minimum": 1, "description": "How many jobs hit this identical failure, where deduplicated (FS-004-quick-actions.4)." }
+      }
+    },
+    "feature": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+        "description": { "type": "string" },
+        "paths": { "type": "array", "items": { "type": "string" }, "description": "Globs relating the feature to source paths, for change-driven selection." }
+      }
+    }
+  }
+}
