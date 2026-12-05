@@ -33,6 +33,7 @@ unicode-normalization.workspace = true
 webpki-roots.workspace = true
 
 [dev-dependencies]
+akoe-net-fake.workspace = true
 akoe-testkit.workspace = true
 rcgen.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }

@@ -1,8 +1,189 @@
 //! The mail adapter: IMAP read with `EXAMINE` and `BODY.PEEK`, SMTP submission
-//! with no retry, settle by `MOVE` (§AR-networks.4, §AR-crates.1). A stub: the
-//! adapter lands with step 2 of §AR-crates.2.
+//! with no retry, settle by `MOVE` (§AR-networks.4, §AR-crates.1).
 //!
 //! It implements `akoe_net::{Reader, Sender, Settler}` on async-imap, lettre and
 //! mail-parser over rustls with ring, and no library type crosses those traits
 //! (§FS-interfaces.6). Its conformance run uses `akoe-testkit`'s scripted IMAP
-//! and SMTP peers (§AR-testing.3).
+//! and SMTP peers (§AR-testing.3). Every connection is TLS with the server's
+//! certificate verified (§FS-privacy.1), and no log line carries content: a
+//! line names counts and outcomes, never an address, subject, word, id or
+//! token (§FS-privacy.2.3).
+
+mod body;
+mod follow_up;
+mod headers;
+mod imap;
+mod reader;
+mod render;
+mod select;
+pub mod settings;
+mod settle;
+mod smtp;
+mod thread;
+mod tls;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use async_trait::async_trait;
+
+use akoe_model::Scope;
+use akoe_model::diagnosis::Refusal;
+use akoe_net::adapter::{Adapter, AdapterSet, Reader, Sender, Settler};
+use akoe_net::cache::ReadCache;
+use akoe_net::facts::NetworkFacts;
+use akoe_net::observation::{Observation, ReadFailure};
+use akoe_net::send::{Admitted, Attempt, FollowUp, Frozen, Transient};
+use akoe_net::settle::{Settle, ThreadRef};
+
+pub use settings::{Endpoint, Login, MailFolders, MailSettings, Secret, Security, Server, Trust};
+
+/// What the adapter last learned of the server's `MOVE`: 0 while unknown.
+#[derive(Debug, Default)]
+struct MoveKnown(AtomicU8);
+
+impl MoveKnown {
+    const OFFERED: u8 = 1;
+    const ABSENT: u8 = 2;
+
+    fn learn(&self, offered: bool) {
+        let v = if offered { Self::OFFERED } else { Self::ABSENT };
+        self.0.store(v, Ordering::Relaxed);
+    }
+
+    /// Whether settle may be offered: not while the server is known to lack
+    /// `MOVE` (§AR-networks.4).
+    fn may_settle(&self) -> bool {
+        self.0.load(Ordering::Relaxed) != Self::ABSENT
+    }
+}
+
+#[derive(Debug)]
+struct Shared {
+    settings: MailSettings,
+    moves: MoveKnown,
+}
+
+impl Shared {
+    fn facts(&self) -> NetworkFacts {
+        NetworkFacts::mail(self.moves.may_settle())
+    }
+}
+
+/// The mail reader (§AR-networks.4).
+#[derive(Debug, Clone)]
+pub struct MailReader(Arc<Shared>);
+
+/// The mail sender: render, one SMTP attempt, follow-ups (§AR-networks.4).
+#[derive(Debug, Clone)]
+pub struct MailSender(Arc<Shared>);
+
+/// The mail settler: `UID MOVE` to the archive folder (§AR-networks.4).
+#[derive(Debug, Clone)]
+pub struct MailSettler(Arc<Shared>);
+
+/// The three parts of one account's mail adapter, sharing its settings.
+#[derive(Debug, Clone)]
+pub struct MailAdapter {
+    /// Reads at refresh.
+    pub reader: MailReader,
+    /// Sends.
+    pub sender: MailSender,
+    /// Settles.
+    pub settler: MailSettler,
+}
+
+impl MailAdapter {
+    /// The adapter of the account `settings` describes.
+    pub fn new(settings: MailSettings) -> Self {
+        let shared = Arc::new(Shared {
+            settings,
+            moves: MoveKnown::default(),
+        });
+        Self {
+            reader: MailReader(shared.clone()),
+            sender: MailSender(shared.clone()),
+            settler: MailSettler(shared),
+        }
+    }
+
+    /// The parts as the actor holds them: a reader, a sender and a settler,
+    /// and no keeper (§AR-networks.1).
+    pub fn into_set(self) -> AdapterSet {
+        AdapterSet {
+            reader: Some(Box::new(self.reader)),
+            keeper: None,
+            sender: Some(Box::new(self.sender)),
+            settler: Some(Box::new(self.settler)),
+        }
+    }
+}
+
+impl Adapter for MailReader {
+    fn facts(&self) -> NetworkFacts {
+        self.0.facts()
+    }
+}
+
+impl Adapter for MailSender {
+    fn facts(&self) -> NetworkFacts {
+        self.0.facts()
+    }
+}
+
+impl Adapter for MailSettler {
+    fn facts(&self) -> NetworkFacts {
+        self.0.facts()
+    }
+}
+
+#[async_trait]
+impl Reader for MailReader {
+    async fn observe(
+        &mut self,
+        scope: &Scope,
+        cache: &mut dyn ReadCache,
+    ) -> Result<Observation, ReadFailure> {
+        let r = reader::observe(&self.0.settings, scope, cache).await;
+        match &r {
+            Ok(o) => tracing::info!(conversations = o.conversations.len(), "mail read finished"),
+            Err(_) => tracing::warn!("mail read did not finish"),
+        }
+        r
+    }
+}
+
+#[async_trait]
+impl Sender for MailSender {
+    fn render(&self, op: &Admitted) -> Result<Frozen, Refusal> {
+        render::render(&self.0.settings, op)
+    }
+
+    async fn attempt(&mut self, frozen: &Frozen) -> Attempt {
+        let a = smtp::attempt(&self.0.settings, frozen).await;
+        tracing::info!(outcome = ?a.outcome(), "mail attempt finished");
+        a
+    }
+
+    async fn follow_up(&mut self, follow_up: &FollowUp) -> Result<(), Transient> {
+        let r = follow_up::run(&self.0.settings, follow_up).await;
+        if r.is_err() {
+            tracing::warn!("mail follow-up did not finish");
+        }
+        r
+    }
+}
+
+#[async_trait]
+impl Settler for MailSettler {
+    async fn settle(&mut self, thread: &ThreadRef) -> Settle {
+        let s = settle::settle(&self.0.settings, &self.0.moves, thread).await;
+        let outcome = match &s {
+            Settle::Settled => "settled",
+            Settle::Refused(_) => "refused",
+            Settle::Failed(_) => "failed",
+        };
+        tracing::info!(outcome, "mail settle finished");
+        s
+    }
+}
