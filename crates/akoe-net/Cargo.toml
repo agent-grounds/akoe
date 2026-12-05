@@ -16,7 +16,9 @@ workspace = true
 akoe-model.workspace = true
 async-trait.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+# The conformance kit bounds each network call and plays a keeper's session
+# beside the actor it stands in for (AR-testing.3).
+tokio = { workspace = true, features = ["macros", "sync", "time"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "sync"] }

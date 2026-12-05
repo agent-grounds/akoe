@@ -1,0 +1,117 @@
+//! The fake sender: one attempt is one submission, a fault is classified by
+//! where it fell, and a hang holds until the test answers it
+//! (§AR-networks.2, §AR-testing.2).
+
+use super::{now, reply, send};
+use akoe_model::diagnosis::Refusal;
+use akoe_model::{NativeId, OperationNumber, Outcome};
+use akoe_net::conformance::SendFault;
+use akoe_net::send::{Attempt, FollowUp, FollowUpKind};
+use akoe_net_fake::FakeNetwork;
+
+#[tokio::test]
+async fn one_attempt_is_one_submission_whatever_it_answers() {
+    let net = FakeNetwork::mail(now());
+    net.script().attempts.push_back(Attempt::Unknown {
+        why: "reset after the final .".into(),
+    });
+    let mut set = net.adapter_set();
+    let sender = set.sender.as_mut().unwrap();
+    let frozen = sender.render(&reply(7)).unwrap();
+    assert_eq!(
+        frozen.native_id.as_ref().unwrap().to_string(),
+        "<fake.7.1@example.org>"
+    );
+    assert_eq!(sender.attempt(&frozen).await.outcome(), Outcome::Unknown);
+    assert_eq!(sender.attempt(&frozen).await.outcome(), Outcome::Accepted);
+    assert_eq!(net.submissions().len(), 2);
+    assert!(set.keeper.is_none() && set.settler.is_some());
+}
+
+#[tokio::test]
+async fn a_fault_is_classified_by_where_it_fell() {
+    // §FS-sending.2's example: refused before MAIL FROM, 550 to the data, timeout after `.`.
+    let net = FakeNetwork::mail(now());
+    let mut sender = net.adapter_set().sender.unwrap();
+    for (n, point) in (1..).zip(SendFault::ALL) {
+        net.fault(point);
+        let reached = net.reached().len();
+        let frozen = sender.render(&send(n)).unwrap();
+        let attempt = sender.attempt(&frozen).await;
+        assert_eq!(attempt.outcome(), point.outcome(), "{point:?}");
+        let arrived = net.reached().len() - reached;
+        assert_eq!(arrived, usize::from(point.submits()), "{point:?}");
+    }
+    assert_eq!(net.submissions().len(), SendFault::ALL.len());
+    assert_eq!(net.reached().len(), 4);
+}
+
+#[tokio::test]
+async fn plays_come_before_plain_outcomes_in_the_order_pushed() {
+    let net = FakeNetwork::mail(now());
+    net.script().attempts.push_back(Attempt::Rejected {
+        why: "550 at RCPT TO".into(),
+    });
+    let id: NativeId = "<net.1@example.org>".parse().unwrap();
+    net.accept(Some(id.clone()));
+    net.unknown("reset after the final .");
+    let mut sender = net.adapter_set().sender.unwrap();
+    let frozen = sender.render(&reply(1)).unwrap();
+    assert_eq!(
+        sender.attempt(&frozen).await,
+        Attempt::Accepted {
+            network_id: Some(id)
+        }
+    );
+    assert_eq!(sender.attempt(&frozen).await.outcome(), Outcome::Unknown);
+    assert_eq!(sender.attempt(&frozen).await.outcome(), Outcome::Rejected);
+    assert_eq!(sender.attempt(&frozen).await.outcome(), Outcome::Accepted);
+}
+
+#[tokio::test]
+async fn a_hang_holds_the_attempt_until_the_test_answers_it() {
+    let net = FakeNetwork::mail(now());
+    let release = net.hang();
+    let mut sender = net.adapter_set().sender.unwrap();
+    let frozen = sender.render(&reply(10)).unwrap();
+    let attempt = tokio::spawn(async move { sender.attempt(&frozen).await });
+    while net.submissions().is_empty() {
+        tokio::task::yield_now().await;
+    }
+    assert!(!attempt.is_finished());
+    assert_eq!(net.reached().len(), 1);
+    release.release(Attempt::Accepted { network_id: None });
+    assert_eq!(attempt.await.unwrap().outcome(), Outcome::Accepted);
+
+    // A hang the test lets go of ends unknown, as the adapter's timeout would.
+    let dropped = net.hang();
+    let mut sender = net.adapter_set().sender.unwrap();
+    let frozen = sender.render(&reply(11)).unwrap();
+    drop(dropped);
+    assert_eq!(sender.attempt(&frozen).await.outcome(), Outcome::Unknown);
+}
+
+#[tokio::test]
+async fn a_render_refuses_once_when_scripted_and_a_follow_up_submits_nothing() {
+    let net = FakeNetwork::mail(now());
+    net.script()
+        .render_refusals
+        .push_back(Refusal::Unrenderable("no headers".into()));
+    let mut sender = net.adapter_set().sender.unwrap();
+    assert!(sender.render(&reply(1)).is_err());
+    let frozen = sender.render(&reply(1)).unwrap();
+    net.script()
+        .follow_ups
+        .push_back(Err(akoe_net::send::Transient("APPEND cut off".into())));
+    let filing = FollowUp {
+        operation: OperationNumber(1),
+        kind: FollowUpKind::SentFiling {
+            folder: "Sent".into(),
+        },
+        frozen,
+    };
+    assert!(sender.follow_up(&filing).await.is_err());
+    assert!(sender.follow_up(&filing).await.is_ok());
+    assert_eq!(net.script().followed_up.len(), 2);
+    assert!(net.submissions().is_empty());
+}
