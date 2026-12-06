@@ -17,6 +17,7 @@ mod rooms;
 mod scope;
 mod settle;
 mod split;
+mod ties;
 mod titles;
 mod unobserved;
 mod unpaired;
