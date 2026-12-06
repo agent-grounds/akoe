@@ -70,6 +70,20 @@ pub struct MemberRecord {
     pub project: Option<ProjectName>,
 }
 
+impl MemberRecord {
+    /// Where a mail member stands in its thread: Akoe's own by the `Date` it
+    /// was rendered with, which a late filing of its Sent copy does not move,
+    /// every other by when its server received it; ties by native id
+    /// (§AR-forge.2.1).
+    pub fn mail_place(&self) -> (Timestamp, &str) {
+        let at = match self.operation {
+            Some(_) => self.sent_at,
+            None => self.received_at.unwrap_or(self.sent_at),
+        };
+        (at, self.native_id.as_str())
+    }
+}
+
 /// A deletion as recorded (§FS-record.6.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TombstoneRecord {

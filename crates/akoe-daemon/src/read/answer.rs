@@ -67,7 +67,7 @@ fn shown(
 ) -> Result<Shown, RpcError> {
     let read: Option<BTreeMap<&NativeId, &ObservedMessage>> =
         found.map(|f| f.messages.iter().map(|m| (&m.native_id, m)).collect());
-    let mut members = Vec::new();
+    let mut kept = Vec::new();
     for m in tx.members(unit.id).map_err(failed)? {
         let body = match &read {
             Some(read) => match read.get(&m.native_id) {
@@ -76,6 +76,15 @@ fn shown(
             },
             None => None,
         };
+        kept.push((m, body));
+    }
+    if read.is_some() {
+        // The store places a filed Sent copy by its INTERNALDATE; a mail thread goes by
+        // each member's place, ties by native id (§AR-forge.2.1, §FS-interfaces.3.4).
+        kept.sort_by(|(m, _), (n, _)| m.mail_place().cmp(&n.mail_place()));
+    }
+    let mut members = Vec::new();
+    for (m, body) in kept {
         let addresses = m.addresses_owner || body.is_some_and(|b| names_owner(b, a.owner));
         // Akoe's own mail keeps the place it had before its Sent copy was read (§AR-forge.2.1).
         let order = match (&read, m.operation) {

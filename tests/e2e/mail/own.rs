@@ -13,7 +13,7 @@ use akoe_testkit::{ImapConfig, Mail};
 use serde_json::Value;
 
 use super::world::{
-    ALL_DELIVERED, SUPPLIER, World, descriptor, find, messages_of, to_owner, words,
+    ALL_DELIVERED, OWNER, SUPPLIER, World, descriptor, find, from_now, messages_of, to_owner, words,
 };
 
 /// The owner with a second mail identity.
@@ -154,6 +154,75 @@ fn a_reply_through_akoe_reads_the_same_before_and_after_its_sent_copy_is_filed()
         descriptor(filed),
         descriptor(&k1),
         "nothing new advanced it"
+    );
+}
+
+#[test]
+fn filing_akoes_reply_late_leaves_a_later_answer_last() {
+    // §FS-interfaces.3.4: "Akoe's own message by its `Date`, whether or not a read has
+    // shown it yet", so filing the copy after the supplier answered moves nothing.
+    let mut w = World::with(ImapConfig::default(), ALL_DELIVERED);
+    let question = to_owner("<a1@supplier.example.org>", SUPPLIER, "Crates", "How many?");
+    w.deliver("INBOX", &question, "2026-12-01T09:00:00Z");
+    w.peers.imap.fault(Fault::new(
+        "APPEND",
+        Action::No("[OVERQUOTA] try later".into()),
+    ));
+    w.d.start().unwrap();
+    let target = descriptor(find(&w.refresh(), "k1"));
+    let (code, answer) = w.reply(&target, "Ten crates.");
+    assert_eq!(
+        (code, &answer["status"]),
+        (0, &Value::from("accepted")),
+        "{answer}"
+    );
+    eventually("the failed filing", || {
+        w.peers.imap.log().count("APPEND") == 1
+    });
+    // The supplier answers after the reply's Date and before its copy is filed.
+    let answer = Mail::new()
+        .id("<a2@supplier.example.org>")
+        .from(SUPPLIER)
+        .to(OWNER)
+        .subject("Re: Crates")
+        .in_reply_to("<a1@supplier.example.org>")
+        .references("<a1@supplier.example.org>")
+        .text("And when?");
+    w.deliver("INBOX", &answer, &from_now(1));
+    let before = w.refresh();
+    let k1 = find(&before, "k1").clone();
+    assert_eq!(words(&k1), ["How many?", "Ten crates.", "And when?"]);
+    assert_eq!(mine(&k1), [false, true, false], "the supplier wrote last");
+    // The pass after a restart files the copy two seconds after the answer arrived.
+    std::thread::sleep(Duration::from_millis(2100));
+    w.d.restart().unwrap();
+    eventually("the Sent copy", || {
+        w.peers
+            .imap
+            .folder("Sent")
+            .is_some_and(|f| !f.messages.is_empty())
+    });
+    let after = w.refresh();
+    let filed = find(&after, "k1");
+    assert_eq!(identities(filed), identities(&k1), "filing moved a message");
+    assert_eq!(
+        mine(filed),
+        [false, true, false],
+        "the supplier still wrote last"
+    );
+    assert_eq!(filed["updated_at"], k1["updated_at"]);
+    // The next reply answers the supplier's, the newest message.
+    let (code, answer) = w.reply(&descriptor(filed), "Tomorrow.");
+    assert_eq!(
+        (code, &answer["status"]),
+        (0, &Value::from("accepted")),
+        "{answer}"
+    );
+    let sent = w.peers.smtp.submissions();
+    let data = String::from_utf8_lossy(&sent.last().unwrap().data);
+    assert!(
+        data.contains("In-Reply-To: <a2@supplier.example.org>"),
+        "{data}"
     );
 }
 
