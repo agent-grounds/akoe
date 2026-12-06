@@ -202,3 +202,35 @@ async fn a_follow_up_fails_once_when_told_and_never_submits() {
     assert_eq!(asked, 2);
     assert!(submissions(dir.path()).is_empty());
 }
+
+#[tokio::test]
+async fn a_followed_keeper_catches_up_to_the_position_a_step_names() {
+    // §AR-networks.3: the frontier is how far the session caught up, not the clock.
+    let dir = tempfile::tempdir().unwrap();
+    let net = FakeNetwork::for_network(Network::WhatsApp, now());
+    net.follow(dir.path());
+    let line = r#"{"do":"step","step":{"kind":"catch-up-to","position":"2026-12-01T22:00:00Z"}}"#;
+    std::fs::write(dir.path().join(control::COMMANDS), format!("{line}\n")).unwrap();
+    let mut keeper = net.adapter_set().keeper.unwrap();
+    let (sink, mut inbox) = event_channel(4);
+    let actor = tokio::spawn(async move {
+        let mut events = Vec::new();
+        while let Some(p) = inbox.recv().await {
+            events.push(p.event.clone());
+            p.committed();
+        }
+        events
+    });
+    keeper.run(sink).await;
+    let events = actor.await.unwrap();
+    let position = "2026-12-01T22:00:00Z".parse().unwrap();
+    assert!(
+        matches!(&events[..], [KeeperEvent::Frontier(f)] if f.position == position),
+        "{events:?}"
+    );
+    assert!(
+        !control::records(dir.path())
+            .unwrap()
+            .contains(&Record::Malformed { line: 1 })
+    );
+}

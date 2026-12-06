@@ -139,7 +139,7 @@ pub fn units(
     for unit in tx.reported_units().map_err(failed)? {
         let conv = tx.conversation_known(unit.conversation).map_err(failed)?;
         let members = tx.members(unit.id).map_err(failed)?;
-        match held(&ctx.config, scope, &conv, &unit, &members) {
+        match held(&ctx.config, scope, &conv, &members) {
             Held::Yes => {}
             Held::No => continue,
             Held::Unsupported => {

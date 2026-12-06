@@ -184,6 +184,7 @@ fn keeper_step(step: FileStep) -> Option<KeeperStep> {
         FileStep::Reaction(r) => KeeperStep::Event(KeeperEvent::Reaction(r)),
         FileStep::Gap(i) => KeeperStep::Event(KeeperEvent::Gap(i)),
         FileStep::CatchUp => KeeperStep::CatchUp,
+        FileStep::CatchUpTo { position } => KeeperStep::CatchUpTo(position),
         FileStep::Answer => KeeperStep::Answer,
         FileStep::Probe => KeeperStep::Probe,
         FileStep::Disconnect { why } => KeeperStep::Disconnect(why),

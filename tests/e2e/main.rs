@@ -3,6 +3,7 @@
 //! plays the example of the FS point it cites. [`mail`] plays the mail points
 //! on a synthetic IMAP account. The `sending` files play the send path:
 //! [`sending`] is their world, a synthetic IMAP account on the fake network.
+//! [`streams`] plays a keeper's streams on a fake WhatsApp account.
 
 mod mail;
 mod sending;
@@ -13,6 +14,7 @@ mod sending_outcomes;
 mod sending_programs;
 mod sending_refusals;
 mod sending_unknown;
+mod streams;
 
 use akoe_rpc::exit;
 
