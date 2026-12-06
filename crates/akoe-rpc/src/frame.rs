@@ -113,6 +113,31 @@ pub fn decode_request(line: &str) -> Result<Request, RpcError> {
         .map_err(|e| RpcError::internal(format!("the request cannot be read: {e}")))
 }
 
+/// Whether `line` is longer than either side reads of one line: it and its
+/// newline, ended or not, must fit in [`MAX_LINE_BYTES`] (§AR-rpc.3.2).
+pub fn runs_past(line: &[u8]) -> bool {
+    let unended = line.last() != Some(&b'\n');
+    line.len() as u64 + u64::from(unended) > MAX_LINE_BYTES
+}
+
+/// What a request that does not fit the frame is answered, by `akoed` or by
+/// the client that would have written it (§AR-rpc.3.3).
+pub fn request_runs_past() -> RpcError {
+    RpcError::internal(format!("the request runs past {MAX_LINE_BYTES} bytes"))
+}
+
+/// Reads a request line as `akoed` takes it off the socket: as bytes, then as
+/// UTF-8, then as [`decode_request`] does. The limit is checked first, so a
+/// line it cuts inside a character still says it runs past (§AR-rpc.3.3).
+pub fn decode_request_line(line: &[u8]) -> Result<Request, RpcError> {
+    if runs_past(line) {
+        return Err(request_runs_past());
+    }
+    let text = std::str::from_utf8(line)
+        .map_err(|e| RpcError::internal(format!("the request is not UTF-8: {e}")))?;
+    decode_request(text)
+}
+
 /// An answer line, newline included.
 pub fn encode_answer<T: Serialize>(answer: &Answer<T>) -> String {
     line(answer)
@@ -163,6 +188,48 @@ mod tests {
         assert!(missing.message.contains("version missing"));
         assert!(decode_request("{\"v\":1,\"method\":\"nonesuch\"}").is_err());
         assert!(decode_request("[1]").is_err());
+    }
+
+    #[test]
+    fn a_request_line_is_read_as_bytes_and_only_then_as_utf8() {
+        // §AR-rpc.3.3: a request that is not UTF-8 is answered `internal`, naming it.
+        let e = decode_request_line(b"{\"v\":1,\"method\":\"status\",\"x\":\"\xff\xfe\"}\n")
+            .unwrap_err();
+        assert_eq!(e.code, crate::ErrorCode::Internal);
+        assert!(e.message.starts_with("the request is not UTF-8: "), "{e:?}");
+        let status = decode_request_line(b"{\"v\":1,\"method\":\"status\"}\n").unwrap();
+        assert_eq!(status.method(), crate::Method::Status);
+    }
+
+    #[test]
+    fn a_request_the_frame_s_limit_cuts_inside_a_character_runs_past_it() {
+        // §AR-rpc.3.3: the limit is checked before the line is decoded.
+        let mut line = b"{\"v\":1,\"method\":\"send\",\"body\":\"".to_vec();
+        while (line.len() as u64) < MAX_LINE_BYTES {
+            line.extend_from_slice("\u{0436}".as_bytes());
+        }
+        line.truncate(MAX_LINE_BYTES as usize);
+        assert!(
+            std::str::from_utf8(&line).is_err(),
+            "the cut falls inside a character"
+        );
+        let e = decode_request_line(&line).unwrap_err();
+        assert_eq!(e.code, crate::ErrorCode::Internal);
+        assert_eq!(e.message, "the request runs past 67108864 bytes");
+    }
+
+    #[test]
+    fn a_line_and_its_newline_fit_the_frame_or_run_past_it() {
+        // §AR-rpc.3.2: 64 MiB is the most either side reads of one line, newline and all.
+        let max = MAX_LINE_BYTES as usize;
+        let ended = |len: usize| [vec![b'x'; len - 1], vec![b'\n']].concat();
+        assert!(!runs_past(&ended(max)));
+        assert!(runs_past(&ended(max + 1)));
+        assert!(runs_past(&vec![b'x'; max]), "unended at the limit");
+        assert!(
+            !runs_past(&vec![b'x'; max - 1]),
+            "cut off, yet a newline would fit"
+        );
     }
 
     #[test]

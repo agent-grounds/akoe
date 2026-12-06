@@ -340,6 +340,33 @@ Source: reading 2026-12-06; [§AR-rpc.1](AR-rpc.md#1-framing), [§AR-rpc.3](AR-r
 keeps 69 for a connection closed before `akoed` answers and 70 for an answer
 `akoe-forge` cannot read.
 
+### 3.3 How a request is written and read
+
+The frame's limit holds the request too, and the same reading answers it
+(reading 2026-12-06):
+
+- `akoed` reads the request line as bytes, at most 64 MiB of it, and only then
+  as UTF-8 and as JSON. A line that reaches 64 MiB unended is answered
+  `internal`, `the request runs past 67108864 bytes`, even where the limit cuts
+  inside a character, and a line that is not UTF-8 `internal`, `the request is
+  not UTF-8: <why>`. Each is logged `request outcome=unreadable`, as any request
+  `akoed` cannot read is ([§AR-rpc.3.1](AR-rpc.md#31-what-answers-the-cases-the-table-leaves-out)), and none is dropped without an answer.
+- A client never writes a request longer than the frame. It answers it itself,
+  before it connects, with the answer `akoed` would give: `internal`, `the
+  request runs past 67108864 bytes`, exit 70. Nothing reaches `akoed`, so
+  nothing is admitted.
+- A request whose write fails is not yet a connection that broke: `akoed`
+  answers a request it cannot read and closes, so the client still reads its
+  answer, and only nothing at all is 69 ([§AR-rpc.3.2](AR-rpc.md#32-how-a-client-reads-an-answer)).
+
+**Example.** crop-warden's `akoe send` with a 65 MiB body file exits 70 with
+`mail-sourcing: the request runs past 67108864 bytes`, never 69, so a program
+reading only the exit code does not retry a send that cannot succeed
+([§FS-interfaces.4.1.1](../functional-spec/FS-interfaces.md#411-recipients-the-body-and-answers-the-example-leaves-out)).
+
+Source: reading 2026-12-06; [§AR-rpc.3.1](AR-rpc.md#31-what-answers-the-cases-the-table-leaves-out), [§AR-rpc.3.2](AR-rpc.md#32-how-a-client-reads-an-answer), [§FS-interfaces.4](../functional-spec/FS-interfaces.md#4-the-command-line-for-programs), which keeps 69 for
+Akoe not running or not reachable.
+
 ## 4. Versions
 
 `v` is the protocol version. `akoed` answers a request with an unknown `v` with
