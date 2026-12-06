@@ -7,10 +7,12 @@
 //! test mail servers; [`admin`] runs the person's commands on the admin
 //! socket; [`ci`] holds the workflows to what they must run; [`readme`] runs
 //! README's Run block as a person pastes it; [`docs`] holds the docs to the
-//! test files they name; the rest lands with the parts they join.
+//! test files they name; [`commands`] holds every test command the repository
+//! gives to a workspace run; the rest lands with the parts they join.
 
 mod admin;
 mod ci;
+mod commands;
 mod daemon;
 mod docs;
 mod ephor_schema;

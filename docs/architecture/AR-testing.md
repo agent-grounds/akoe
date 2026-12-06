@@ -449,13 +449,16 @@ others by the network layer or the keeper proof:
 `tests/e2e/mail/cost.rs` measures the mail refresh on the scripted IMAP server,
 in the test's own process, before any real account is read. Its seconds depend
 on the machine, so the test that times a read is ignored: a person runs it by
-hand, in a release build, and writes the figures and the commit they were
-measured at into [§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs). How many IMAP commands a read issues does
+hand, in a release build, with the command the file gives,
+`cargo test --workspace --release --locked -- --ignored --nocapture cost`,
+which builds the release `akoed`, `akoe` and `akoe-forge` beside the release
+test executable, where the harness finds them ([§AR-testing.9.6](AR-testing.md#96-every-test-command-the-repository-gives-is-a-workspace-run)), and writes
+the figures and the commit they were measured at into [§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs). How many IMAP commands a read issues does
 not depend on the machine, and a real server adds a round trip to each, so the
 same file checks on every push that a read issues at most one more command for
 every sixteen more messages, between mailboxes of one and two thousand.
 
-Source: reading 2026-12-07; [§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs), [§AR-testing.1](AR-testing.md#1-the-layers).
+Source: reading 2026-12-07; [§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs), [§AR-testing.1](AR-testing.md#1-the-layers), [§AR-testing.9.6](AR-testing.md#96-every-test-command-the-repository-gives-is-a-workspace-run).
 
 ## 8. The keeper proof
 
@@ -569,6 +572,23 @@ renamed takes the docs with it, and a rule [§AR-testing.4](AR-testing.md#4-end-
 never sent to a file nobody wrote.
 
 Source: reading 2026-12-06; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-testing.9](AR-testing.md#9-continuous-integration).
+
+### 9.6 Every test command the repository gives is a workspace run
+
+Every test command `README.md`, `AGENTS.md`, a Markdown file under `docs/` or
+a workflow names, and every one a `.rs` file under `tests/` or `crates/` gives
+in a code span, is `cargo test --workspace`, narrowed by a test-name filter
+after `--` and never by `--test`. `--test` builds none of the binaries the
+tests start, which belong to other crates of the workspace, so a run with it
+fails on a fresh target and otherwise tests whatever binaries an earlier run
+left. A run in a release build adds `--release`, which builds the release
+binaries beside the release test executable, where the harness finds them
+([§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec)); `--test` with `--release` builds none. An integration test
+reads every such command and fails naming each that is not a workspace run,
+and holds the command `tests/e2e/mail/cost.rs` gives to the release run
+[§AR-testing.7](AR-testing.md#7-measurements) names.
+
+Source: reading 2026-12-07; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-testing.7](AR-testing.md#7-measurements), [§AR-testing.9.2](AR-testing.md#92-the-nightly-run).
 
 ## 10. The addressed-room proof
 
