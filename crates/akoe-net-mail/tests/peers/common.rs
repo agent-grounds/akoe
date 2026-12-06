@@ -63,6 +63,7 @@ impl World {
                 sent: Some("Sent".to_owned()),
                 archives: vec!["Archive".to_owned()],
             },
+            owner: vec![OWNER.parse().unwrap()],
             server: Server::Imap,
             hello_name: "client.example.org".to_owned(),
         }

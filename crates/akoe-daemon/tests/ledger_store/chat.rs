@@ -132,6 +132,7 @@ async fn the_owners_message_is_recorded_and_cut_in_the_record_transaction() {
             vouched: Some(t("2026-12-31T00:00:00Z")),
             words: WordsKept::Record,
         }),
+        ..AccountSide::default()
     };
     let mut h = Harness::new(wa_me, side);
     let ana = ana_stream(&mut h);

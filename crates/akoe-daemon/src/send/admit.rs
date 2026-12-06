@@ -180,8 +180,9 @@ fn shared(ctx: &AccountCtx) -> Option<Box<dyn Sender>> {
 /// index lacks: the one whose headers a reply answers, as admission chose it
 /// (§AR-networks.4, §AR-forge.2.1).
 fn newest_message(ctx: &mut AccountCtx, key: akoe_model::ConversationKey) -> Option<NativeId> {
+    let copies = ctx.copies();
     let tx = ctx.store.read().ok()?;
-    match crate::ledger_store::newest_mail(&tx, key).ok()? {
+    match crate::ledger_store::newest_mail(&tx, key, &copies).ok()? {
         Some(NewestMail::Unindexed(id)) => Some(id),
         Some(NewestMail::Headers(_)) | None => None,
     }

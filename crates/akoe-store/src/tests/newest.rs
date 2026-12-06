@@ -1,7 +1,8 @@
 //! The message a mail reply answers: the newest of its thread by its place,
 //! Akoe's own unshown mail by its `Date`, and the native id of one the mail
 //! index lacks, whose headers the actor fetches (§AR-networks.4,
-//! §AR-forge.2.1).
+//! §AR-forge.2.1). Of a message held in more than one folder, the headers
+//! are the copy's that speaks for it (§AR-networks.4.1).
 
 use akoe_model::mail::{MailHeaders, MailIndexRow, MailLocation};
 use akoe_model::message::ObservedMessage;
@@ -68,6 +69,12 @@ fn received(native: &str, author: &str, sent: &str, received: &str) -> ObservedM
     }
 }
 
+/// The copy that speaks for a message: the first of its rows, as the mail
+/// index lists them.
+fn first(rows: &[MailIndexRow]) -> Option<&MailIndexRow> {
+    rows.first()
+}
+
 /// The `Date` the test's frozen bytes carry, as the mail adapter would read it.
 fn date_of(frozen: &[u8]) -> Option<Timestamp> {
     String::from_utf8_lossy(frozen)
@@ -119,13 +126,13 @@ fn the_newest_mail_goes_by_place_and_names_the_message_the_index_lacks() {
     let last = tx.messages_of(key).unwrap().pop().unwrap();
     assert_eq!(last.native_id, copy.native_id, "last by INTERNALDATE");
     assert_eq!(
-        tx.newest_mail(key, &date_of).unwrap(),
+        tx.newest_mail(key, &date_of, &first).unwrap(),
         Some(NewestMail::Unindexed(a2.native_id.clone()))
     );
     let indexed = a2_row();
     tx.put_mail_row(&indexed).unwrap();
     assert_eq!(
-        tx.newest_mail(key, &date_of).unwrap(),
+        tx.newest_mail(key, &date_of, &first).unwrap(),
         Some(NewestMail::Headers(indexed.headers))
     );
 }
@@ -162,11 +169,11 @@ fn an_unshown_reply_is_placed_by_its_date_and_else_by_its_acceptance() {
     let indexed = a2_row();
     tx.put_mail_row(&indexed).unwrap();
     assert_eq!(
-        tx.newest_mail(key, &date_of).unwrap(),
+        tx.newest_mail(key, &date_of, &first).unwrap(),
         Some(NewestMail::Headers(indexed.headers.clone())),
         "by its Date the reply comes before the answer"
     );
-    let Some(NewestMail::Headers(own)) = tx.newest_mail(key, &|_| None).unwrap() else {
+    let Some(NewestMail::Headers(own)) = tx.newest_mail(key, &|_| None, &first).unwrap() else {
         panic!("no headers");
     };
     assert_eq!(
@@ -214,7 +221,7 @@ fn a_message_gone_from_every_folder_is_never_the_newest() {
     a1_row.location.uid = 1;
     a1_row.headers.message_id = Some(a1.native_id.clone());
     a1_row.headers.subject = Some("Crates".into());
-    let newest = |tx: &Tx<'_>| tx.newest_mail(key, &date_of).unwrap();
+    let newest = |tx: &Tx<'_>| tx.newest_mail(key, &date_of, &first).unwrap();
     let a1_newest = Some(NewestMail::Headers(a1_row.headers.clone()));
     let a2_newest = Some(NewestMail::Headers(a2_row().headers));
     tx.put_mail_row(&a1_row).unwrap();
@@ -268,4 +275,43 @@ fn a_message_gone_from_every_folder_is_never_the_newest() {
     tx.mark_mail_gone(&a1.native_id).unwrap();
     assert!(!tx.mail_gone(&a1.native_id).unwrap());
     assert_eq!(newest(&tx), a1_newest);
+}
+
+#[test]
+fn the_newest_mails_headers_are_those_of_the_copy_that_speaks_for_it() {
+    // §AR-networks.4.1: a message held twice is reported from one copy, so a reply answers
+    // that copy's headers, never another's the index happens to list first; where no
+    // copy speaks, as when every row is in a folder no scope reads, the actor fetches.
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let (key, unit) = mail_thread(&tx, "2026-12-01T09:00:00Z");
+    let a2 = received(
+        "a2@supplier.example.org",
+        SUPPLIER,
+        "2026-12-01T10:01:00Z",
+        "2026-12-01T10:01:00Z",
+    );
+    observe(&tx, key, Some(unit), &inbound(&a2)).unwrap();
+    let direct = a2_row();
+    let mut list = a2_in("Archive", 8);
+    list.headers.from = vec!["growers@lists.example.org".into()];
+    list.headers.subject = Some("[Growers] Re: Crates".into());
+    tx.put_mail_row(&direct).unwrap();
+    tx.put_mail_row(&list).unwrap();
+    assert_eq!(
+        tx.mail_rows_of(&a2.native_id).unwrap()[0],
+        list,
+        "the index lists Archive first"
+    );
+    fn inbox(rows: &[MailIndexRow]) -> Option<&MailIndexRow> {
+        rows.iter().find(|r| r.location.folder == "INBOX")
+    }
+    assert_eq!(
+        tx.newest_mail(key, &date_of, &inbox).unwrap(),
+        Some(NewestMail::Headers(direct.headers))
+    );
+    assert_eq!(
+        tx.newest_mail(key, &date_of, &|_| None).unwrap(),
+        Some(NewestMail::Unindexed(a2.native_id.clone()))
+    );
 }

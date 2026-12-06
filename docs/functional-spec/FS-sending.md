@@ -537,5 +537,13 @@ Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply
   reaches that folder ([§FS-record.1.2](FS-record.md#12-the-read-is-the-observation)) does not change which message a reply
   answers: it still answers the newest message the last answer showed
   (reading 2026-12-07).
+- A message the server holds in more than one folder, as when a list sends
+  it back under the same `Message-ID` with its `From` rewritten and its
+  subject tagged, is answered as the answer shows it, the owner's own copy
+  first ([§FS-record.6.1](FS-record.md#61-the-owners-own-messages-from-other-clients)). Bo's mail to the owner, Cc a list, whose list
+  copy is filed in Archive, is answered to Bo with the list in Cc and
+  subject `Re: Order 12`, never to the list alone under
+  `Re: [Growers] Order 12`; a reply after the owner's own post comes back
+  from the list keeps the post's subject (reading 2026-12-07).
 
-Source: reading 2026-12-05 and 2026-12-07; [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would), [§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send), [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation).
+Source: reading 2026-12-05 and 2026-12-07; [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would), [§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send), [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation), [§FS-record.6.1](FS-record.md#61-the-owners-own-messages-from-other-clients).

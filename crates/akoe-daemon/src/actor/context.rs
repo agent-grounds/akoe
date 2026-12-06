@@ -15,13 +15,14 @@ use akoe_ledger::{Account as LedgerAccount, Filing};
 use akoe_model::{AccountName, Network, PersonId, Timestamp};
 use akoe_net::lease::{Lease, LeaseStatus, MonoTime};
 use akoe_net::{AdapterSet, NetworkFacts};
+use akoe_net_mail::MailFolders;
 use akoe_rpc::RpcError;
 use akoe_store::{Store, TroubleKind};
 use tokio::sync::mpsc;
 
 use crate::clock::DaemonClock;
 use crate::kill::Kill;
-use crate::ledger_store::{AccountSide, Cutting, LedgerDb};
+use crate::ledger_store::{AccountSide, Copies, Cutting, LedgerDb};
 use crate::log::Line;
 
 use super::{AccountHandle, Job};
@@ -153,11 +154,23 @@ impl AccountCtx {
     }
 
     /// What the store side of the ledger needs: the mail address a label room
-    /// is spelled with, and how Akoe's own chat message is cut.
+    /// is spelled with, how Akoe's own chat message is cut, and which copy of
+    /// a mail speaks for it.
     pub fn side(&self, cutting: Option<Cutting>) -> AccountSide {
         AccountSide {
             mail_address: self.config.mail.as_ref().map(|m| m.address.clone()),
             cutting,
+            copies: self.copies(),
+        }
+    }
+
+    /// Which copy of a mail speaks for it, as a read picks it: by the folders
+    /// the account's mail scopes read and the owner's identities, as each
+    /// scope carries them (§AR-networks.4.1).
+    pub fn copies(&self) -> Copies {
+        Copies {
+            folders: MailFolders::from_scopes(&self.config.scopes()),
+            owner: self.owner.clone(),
         }
     }
 
