@@ -5,6 +5,9 @@ FS-001-forge-interface states it at the ephor commit Akoe pins
 ([§AR-testing.6](AR-testing.md#6-the-ephor-contract)). The behavior it must show is [§FS-interfaces.1](../functional-spec/FS-interfaces.md#1-one-executable-for-ephor) to
 [§FS-interfaces.3](../functional-spec/FS-interfaces.md#3-the-forge-answers); this is how. The crate is `akoe-forge`; it depends on
 `akoe-rpc` and `akoe-model` and on nothing that touches a store or a network.
+The one other way ephor reads Akoe, the custom-status answer `akoe attention`
+writes for Akoe's own status row ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)), is mapped here too
+([§AR-forge.7](AR-forge.md#7-the-akoeattention-answer)); it belongs to `akoe-cli` and adds nothing of its own either.
 
 ## 1. Invocation
 
@@ -16,19 +19,29 @@ the rows. It sends the request to `akoed` and prints the answer.
 
 | Subcommand | Socket | Answer |
 |---|---|---|
-| `capabilities` | none | `{"messages": true, "replies": true, "reply_reconciliation": true}`, printed without contacting `akoed` |
-| `messages` | `read.sock` | the conversations ([§AR-forge.2](AR-forge.md#2-messages)) |
-| `reply` | `send.sock` | the outcome ([§AR-forge.3](AR-forge.md#3-reply)) |
+| `capabilities` | none | `{"messages": true, "replies": true, "reply_reconciliation": true, "settle": true}`, printed without contacting `akoed` |
+| `messages` | `read.sock` | the units in the source's scope ([§AR-forge.2](AR-forge.md#2-messages)) |
+| `reply` | `send.sock` | the typed outcome ([§AR-forge.3](AR-forge.md#3-reply)) |
+| `settle` | `send.sock` | `{}` when the network accepted, or a refusal ([§AR-forge.6](AR-forge.md#6-settle)) |
 | any other | none | exit 64, `akoe-forge: unsupported subcommand <name>` |
 
 `capabilities` stays offline because ephor probes it, with an empty
 configuration and a fixed 15-second budget, before every fetch, every reply and
-every dry run ([§FS-interfaces.1.3](../functional-spec/FS-interfaces.md#13-capabilities-do-not-depend-on-configuration)).
+every dry run ([§FS-interfaces.1.3](../functional-spec/FS-interfaces.md#13-capabilities-do-not-depend-on-configuration)). It names no account, so whether an account
+can send or settle is decided by `akoed` when the request arrives, never in
+`capabilities`.
 
-A failure is a non-zero exit and one line on stderr that starts with the source
-name and a word ephor's line picker looks for: `failed`, `refused`, `cannot`,
-`unable to`. When `akoed` itself cannot be reached, the line says `connection
-refused`, so ephor marks the source unreachable rather than broken.
+A failure is a non-zero exit and one line on stderr that starts with the
+account's name, the block's `account`, and a word ephor's line picker looks for:
+`failed`, `refused`, `cannot`, `unable to`. It names the account, never the
+source, since `akoe-forge` does not parse `provider`, so the sources of a split
+account share it. `messages` and `settle` say no this way. `reply` fails only
+when Akoe could not answer at all: `akoed` unreachable, a malformed request, an
+account Akoe does not know, a request on the wrong socket, or a defect in
+`akoed` ([§AR-forge.3](AR-forge.md#3-reply)). A reply Akoe refused is an answer, `refused`, printed on
+stdout with exit 0, never a failure ([§AR-forge.3](AR-forge.md#3-reply)). When `akoed` itself cannot be
+reached, the line says `connection refused`, so ephor marks the source
+unreachable rather than broken.
 
 **Example.** `akoed` is stopped for an upgrade. A refresh's `akoe-forge messages`
 for `mail-me` exits 69 with `mail-me: akoed connection refused at
@@ -36,63 +49,112 @@ for `mail-me` exits 69 with `mail-me: akoed connection refused at
 
 ## 2. `messages`
 
-`akoe-forge` prints `akoed`'s conversations as ephor's JSON:
+`akoe-forge` prints `akoed`'s units as ephor's conversations. A unit is a
+native thread, a mail thread included, or one episode or exchange of a stream
+([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes), [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)); each unit is one conversation:
 
 | ephor field | Akoe's value |
 |---|---|
-| `id` | the conversation's reported id ([§FS-names.1](../functional-spec/FS-names.md#1-conversation-ids)) |
-| `title` | mail: the first message's subject; a chat: the contact's or the room's name |
-| `updated_at` | the time of the newest message, revision or tombstone |
+| `id` | the unit's reported id ([§FS-names.1](../functional-spec/FS-names.md#1-conversation-ids)): a native thread's id, or `<stream>~<n>` for an episode or an exchange |
+| `title` | mail: the subject of the thread's current first message, read at each refresh ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)); a native chat thread: the network's name for it, or else the first line of its first message, or `[<attachment name>]` when that message has no text; an episode or an exchange: `<counterpart or room name>: <first line of its first message>`, or `<counterpart or room name>: [<attachment name>]` when that message has no text; a chat unit's title is fixed when the unit opens, except that its words follow an edit of the message they came from and give way to the deletion text once it is deleted ([§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments)) |
+| `url` | the link the network issues, where it issues one: a Slack permalink, a Discord message link, a matrix.to link; for mail only where the account opts in; absent otherwise |
+| `updated_at` | the time of the unit's newest member, or of the latest revision or tombstone of one of its members, whichever is later; for mail, the latest `INTERNALDATE` among the members, or for Akoe's own accepted message no read has shown yet its acceptance time, so a mail that arrives late moves it whatever its `Date` |
 | `room` | the room ([§FS-names.3](../functional-spec/FS-names.md#3-rooms)); absent for a direct conversation |
 | `reasons` | [§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason)'s words |
-| `threads` | exactly one thread: every message in order, and the reply descriptor where the account can send |
+| `threads` | exactly one thread: every member of the unit in order, and no message of an earlier unit before them; the reply descriptor only where the account can send, its `replies` setting is on, and the unit is a native thread or its stream's newest unit ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor), [§FS-sending.8](../functional-spec/FS-sending.md#8-the-sender-allowlist-guards-against-mistakes)) |
+| `terminal` | never sent ([§FS-interfaces.3.1](../functional-spec/FS-interfaces.md#31-messages)): ephor defines no finality for a conversation, and E2, the change that would, is proposed only after E1 ([§FS-loop.7.2](../functional-spec/FS-loop.md#72-e2-finality-on-a-conversation-proposed-only-after-e1)) |
 | message `author` | the author's address in [§FS-names.4.4](../functional-spec/FS-names.md#44-an-author-is-reported-by-address)'s form |
 | message `mine` | [§FS-names.4.2](../functional-spec/FS-names.md#42-the-owners-identities-and-mine) |
-| message `when` | the time the message was first sent, never an edit's time |
-| message `text` | the newest revision's words; `(message deleted)` for a tombstone |
-| message `attachments` | name, media type and size of each, never the contents |
-| message `revision`, `deleted`, `author_name` | Akoe's own keys, which ephor ignores and `akoe thread` shows |
+| message `when` | the time the message was first sent, at the network's full precision (Slack's microsecond `ts`, Matrix's milliseconds), never rounded and never an edit's time |
+| message `text` | the newest revision's words, unmarked; for a tombstone, the network's own deletion text where it gives one, else `(message deleted)`; never the deleted words |
+| message `attachments` | each file's name, or where the network gives it none a fixed name for its kind (`photo`, `video`, `voice message`, `sticker`, `file`), with its media type and size only where known, never its contents; the key absent where files are not observed, and `[]` only where none is known; for a tombstone `[]` where files are observed, never the deleted files' names ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones)) |
+| message `reactions` | each reaction's emoji, its users, and `mine` across all the owner's identities ([§FS-names.4.2](../functional-spec/FS-names.md#42-the-owners-identities-and-mine)); absent where the network does not report reactions |
+| message `revision`, `edited`, `deleted`, `author_name` | Akoe's own keys, which ephor ignores and `akoe thread` shows; `edited` is true from revision 2, and `edited` and `deleted` are the fields the optional ephor change E3 proposes ([§FS-loop.7.3](../functional-spec/FS-loop.md#73-e3-edits-and-deletions-as-fields)) |
+
+`akoe-forge` never sets `terminal` on a conversation. An episode that closes is
+still reported, and nothing in the answer marks it finished: the reader's `m`
+hides it only from the overview's unread view, and it stays in the all-items
+view and in `ephor feed` until the person retires it ([§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act),
+[§FS-loop.3.4](../functional-spec/FS-loop.md#34-an-answered-conversation-stays-until-a-person-retires-it)). No message
+carries `react`, because Akoe offers no way to post a reaction, so ephor shows
+reactions for reading only.
 
 ephor recognises a message by its author, `when` and text, and a thread by its
-first message ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones)). So `akoe-forge` keeps the order of a
-conversation's messages, never drops its first message, and keeps `when` unique
-for each author within it: two messages from one author at the same instant are
-told apart by adding a millisecond to the later one in native order, the same on
-every refresh.
+first message ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones)). A chat unit's order is the network's; a mail
+thread's is by `INTERNALDATE`, ties by native id, and Akoe's own accepted
+message no read has shown yet by its acceptance time ([§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments)).
+So `akoe-forge` keeps the order of a unit's messages, never drops its first message, and keeps `when` unique for each
+author within it: two messages from one author at the same instant, at the
+network's precision, are told apart by adding the smallest step that precision
+allows to the later one in native order, the same on every refresh.
 
 **Example.** A Signal contact edits "€100" to "€1,000". The next answer reports
-the message with the same author and `when` and the words "€1,000", with
-`"revision": 2`. ephor sees an edit of a message its draft saw and refuses the
-draft as stale before calling Akoe.
+the message with the same author and `when` and the words "€1,000", with no
+marker in them and `"revision": 2, "edited": true`. ephor sees an edit of a
+message its draft saw and refuses the draft as stale before calling Akoe.
+
+**Example.** In Ana's WhatsApp chat the owner's "See you Friday" at 21:00 is the
+last word of `~3`, and Ana's uncaptioned photo at 09:30 the next day opens
+`~4`. The next answer reports `15550142@s.whatsapp.net~3` as before, with no
+`terminal` and no reply descriptor, and `15550142@s.whatsapp.net~4` titled
+`Ana: [photo]`, since WhatsApp gives a photo no file name, holding only its own
+messages and the descriptor.
 
 ## 3. `reply`
 
 `akoe-forge` sends the block's account and the request's `target` and `text` to
-`akoed`, which refuses a target whose account is not the block's, admits the
-rest as [§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor) says, and maps the result:
+`akoed`, which admits the request as [§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor) says, its lookup before any
+refusal. Every result Akoe can give is an answer on stdout with exit 0:
 
 | Akoe's result | `akoe-forge` prints | ephor then |
 |---|---|---|
-| accepted now, or found accepted | `{"status": "accepted"}`, exit 0 | confirms the saved send and retires the draft |
-| `unknown` now, or found `unknown` | `{"status": "unknown", "note": "<account>: operation <n> may have reached the network; resolve it with akoe resolve"}`, exit 0 | holds the saved send for the person |
-| `rejected`, `blocked`, `stale`, used generation, replies off | non-zero exit, one diagnosis line ([§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply)) | keeps the saved send pending ([§FS-privacy.5.5](../functional-spec/FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)) |
+| accepted now, or found accepted, or found sent by a person | `{"status": "accepted"}` | confirms the saved send and retires the draft |
+| `unknown` now, or found `unknown`; or a new request on an account restored and not yet released ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act)) | `{"status": "unknown", "note": "<account>: operation <n> may have reached the network; resolve it with akoe resolve"}`, or for a restored account a note naming the copy | holds the saved send for the person |
+| `rejected` by the network; refused as blocked, stale or a used generation; replies off, or an account that cannot send; a full record quota; a keeper that cannot vouch, or a mail reply whose newest message's headers could not be read, with no admitted operation found; a descriptor of another account, or of an `akoe` version `akoed` does not know ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)); a descriptor naming no conversation of a known account that no restore holds ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)) | `{"status": "refused", "note": "<account>: <diagnosis>; nothing sent"}` ([§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply)) | ends the saved send as not sent, and the draft stays ([§FS-privacy.5.5](../functional-spec/FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)) |
 
-The note on `unknown` and every diagnosis name the operation's number, so the
-person can find it in `akoe operation`.
+`akoe-forge` turns `akoed`'s errors `refused`, `rejected`, `cannot-vouch` and a
+`not-found` whose `of` is `conversation` ([§AR-rpc.1](AR-rpc.md#1-framing), [§AR-rpc.3](AR-rpc.md#3-error-codes)) on a reply into
+that `refused`: each
+means nothing was sent, which is all ephor's `refused` may mean (its
+FS-005-dispatch.13.3). Only an unreachable `akoed` (exit 69), a malformed
+request, a `not-found` whose `of` is `account` or `source`, which leaves no
+ledger to look in, `wrong-socket` and `internal` (exit 70) stay non-zero; ephor
+reads such an exit as uncertainty and keeps the send pending. Every note names
+the operation, what moved, or the account's reason, so the person knows where
+to look.
 
 **Example.** `p` on a draft: the SMTP session times out after the final `.`.
 `akoed` records operation 10 `unknown`; `akoe-forge` prints `{"status":
 "unknown", "note": "mail-me: operation 10 may have reached the network; resolve
 it with akoe resolve"}`; ephor holds the send and shows the note.
 
+**Example.** On `wa-me`, operation 7 was accepted, operation 10 is `unknown`,
+and the keeper has lost its lease. ephor's replay of 7 prints `{"status":
+"accepted"}`, and its replay of 10 the `unknown` note naming operation 10. A new
+reply that matches neither prints `{"status": "refused", "note": "wa-me: cannot
+vouch it has seen the newest messages; nothing sent"}` with exit 0; ephor ends
+that send as not sent, and its draft stays.
+
 ## 4. The reply descriptor
 
 The descriptor Akoe puts on a thread is the JSON object
 `{"akoe": 1, "account": "<account UUID>", "conversation": <internal key>,
 "generation": <n>}`. It names no network id and has no key `provider`, which
-ephor reserves. It changes exactly when the conversation's generation does
-([§AR-ledger.5](AR-ledger.md#5-the-generation)), because ephor treats a changed descriptor as a moved thread
-and refuses drafts made before it.
+ephor reserves. `conversation` is the internal key of the conversation the
+store keeps; for a stream that is the whole stream, never one of its units, and
+for a thread a merge joined to another, the canonical conversation of the two
+([§AR-store.2](AR-store.md#2-the-record-tables)), so both rows carry one descriptor. So
+an operation, its lookup and what blocks it belong to the stream
+([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)), and a descriptor an older unit carried while it was the newest still
+finds its operation ([§FS-sending.5.1](../functional-spec/FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)).
+
+Only a native thread or a stream's newest unit carries the descriptor. It moves
+to a new unit when that unit opens, and leaves the older one copy-only. It
+changes exactly when the conversation's generation does ([§AR-ledger.5](AR-ledger.md#5-the-generation)),
+because ephor treats a changed descriptor as a moved thread and refuses drafts
+made before it. On a stream the generation also moves for messages no reported
+unit holds, such as room traffic an exchange leaves out, so a draft made before
+that traffic is refused: that is the room moving [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange) intends.
 
 `akoed` refuses a descriptor whose account UUID is not the account's current
 one, which is what a pairing to a different identity leaves behind
@@ -102,16 +164,150 @@ one, which is what a pairing to a different identity leaves behind
 "0b6e…", "conversation": 17, "generation": 3}` on every refresh until a message
 arrives; then it carries generation 4, and ephor stales the drafts made at 3.
 
+**Example.** Ana's WhatsApp chat is conversation 22. While `~3` is its newest
+unit, `~3`'s thread carries generation 9. Ana's next message opens `~4` and
+moves the stream to generation 10; `~4` carries the descriptor and `~3` none. A
+send ephor saved from `~3`'s descriptor, and Akoe admitted, is found by the
+lookup when replayed; one Akoe never admitted is refused as stale, naming Ana's
+message.
+
 ## 5. Source blocks
 
-`akoe config sources` prints the status.json block for every source in Akoe's
-configuration, in the order the configuration lists them:
-`{"provider": "<name>", "command": "<path of akoe-forge>", "account":
-"<account>", "scope": "<scope>", "timeout_seconds": <n>}`, with `scope` left out
-for an account that is not split ([§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources)). The output depends on the configuration alone, so
-printing it again after an unrelated change gives the same bytes: ephor refuses
-to recover a saved send when its source's block has changed.
+`akoe config sources` prints what Akoe proposes for ephor's configuration, as
+one JSON object the person pastes from ([§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources)):
+
+- `sources`: the status.json block for every source in Akoe's configuration, in
+  the order the configuration lists them: `{"provider": "<name>", "command":
+  "<path of akoe-forge>", "account": "<account>", "scope": "<scope>",
+  "timeout_seconds": <n>}`, with `scope` in every block, `all` for an account
+  that is not split unless its configuration names its one scope otherwise, so
+  splitting the account later leaves that block byte-identical
+  ([§FS-interfaces.1.2](../functional-spec/FS-interfaces.md#12-each-source-has-its-own-block)).
+- `private_sources`: the sources proposed for ephor's `work.private.sources`,
+  from the ownership each account declares in Akoe's configuration: every
+  source of an account that is the owner's own, and every source of an
+  organization's account whose scope holds direct conversations, its direct
+  scope and any project-owned scope that names a direct chat
+  ([§FS-privacy.5.1](../functional-spec/FS-privacy.md#51-ownership-follows-the-source), [§FS-interfaces.2.2](../functional-spec/FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation)).
+- `fallback_sources`: `{"me": [...]}`, the sources of the accounts that are the
+  owner's own, proposed for the `me` row's `fallback_sources`, so a direct
+  conversation that names no project lands under `me` ([§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason)). An
+  organization account's direct scope is private, and is proposed as a
+  fallback of `me` too ([§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources)).
+- `providers`: `{"me": [{"provider": "custom-status", "command": "akoe
+  attention", "format": "answer"}]}`, the binding of Akoe's own status row
+  ([§AR-forge.7](AR-forge.md#7-the-akoeattention-answer)), which belongs under `me` and never in the site `sources`.
+- `rooms_seen`: every distinct room the accounts' conversations carry, spelled
+  as `messages` reports it and sorted, each with the accounts that saw it, for
+  the person to write into a project row's `rooms`. `akoed` reads it from the
+  account stores ([§AR-crates.1](AR-crates.md#1-the-crates)).
+
+The blocks depend on the configuration alone, so printing again after an
+unrelated change gives the same bytes for every block: ephor refuses to recover
+a saved send when its source's block has changed. The rooms list grows as rooms
+are seen. The output goes to the caller only and is never logged
+([§FS-privacy.2.3](../functional-spec/FS-privacy.md#23-logs-carry-no-content)), and Akoe never writes ephor's files. A `provider` name is
+permanent: a source renamed in Akoe's configuration prints a block ephor takes
+for a new source, and the old name's rows, drafts and saved sends stay stranded
+under it.
 
 **Example.** `akoe config sources` prints seven blocks, from `mail-me` to
-`discord-ag-rooms`. The owner adds an eighth account and prints again; the
-first seven are byte-identical, and saved sends on them stay recoverable.
+`discord-ag-rooms`. It proposes `mail-me`, `wa-me-direct`, `wa-me-rooms`,
+`signal-me` and `slack-ag-direct` as private, and not `slack-ag-rooms` or
+`discord-ag-rooms`; the same sources as `me`'s fallback;
+and lists `slack:T024BE7LD/C0123ABCD` as seen by `slack-ag`. The owner adds an
+eighth account and prints again; the first seven blocks are byte-identical, and
+saved sends on them stay recoverable.
+
+## 6. `settle`
+
+`akoe-forge settle` reads `target` as a string, the id it reported for the unit
+([§FS-names.1](../functional-spec/FS-names.md#1-conversation-ids)), and sends it with the block's account and scope to `akoed`'s
+`settle` method on `send.sock` ([§AR-rpc.2.3](AR-rpc.md#23-settle-acts-at-the-network-and-is-not-an-operation)). `akoed` routes it to the account's
+actor, and the adapter's settle act runs ([§AR-overview.4.3](AR-overview.md#43-settle)): on an ordinary
+IMAP account, a move of the thread to an archive folder the account's scope
+reads ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)).
+
+- When the server took the move, or the thread is already in the archive
+  folder, `akoe-forge` prints `{}` and exits 0. It never prints a `status`
+  envelope, because ephor's settle answer is an empty object.
+- When `akoed` answers `refused`, it exits 1 with one line, `<account>: refused:
+  settle: <why>`, which carries the word ephor's line picker looks for
+  ([§AR-forge.1](AR-forge.md#1-invocation)). That covers every account with no act to run (a stream, a
+  thread on a network with no archive of the owner's own, a mail account whose scope reads no
+  archive folder, an IMAP server that does not offer `MOVE`, a Gmail account
+  until a Gmail test account has proven the move) and a move the server
+  refused.
+- When `akoed` answers `failed`, because the move did not finish or its answer
+  was lost, it exits 1 with `<account>: settle failed: <why>`. Asking again
+  finishes the move, or finds the thread archived, and prints `{}`.
+- Settling changes nothing Akoe reports. The actor never edits the unit, its
+  episode or its membership, and the done mark ephor writes is what clears the
+  row. A later message in an archived thread still reaches `messages`, which is
+  what lets `capabilities` declare `settle`.
+
+**Example.** `s` on the row `mail-me:k1` sends `"target": "k1"`; the thread
+moves to `Archive` and `akoe-forge` prints `{}`. Bo's reply a week later reaches
+the next refresh in `k1`, and the row comes back. `s` on
+`wa-me-direct:15550142@s.whatsapp.net~4` exits 1 with `wa-me: refused:
+settle: a chat is never archived`, and the reader presses `m` instead.
+
+## 7. The `akoe:attention` answer
+
+Akoe's own troubles reach ephor as one status row ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)), through
+ephor's custom-status contract (its FS-006-project-interface.4) rather than the
+forge protocol. `akoe-forge` declares no `notices` and answers none, so this
+row is the only way Akoe's own troubles reach the feed: ephor reads a notice as
+needing the owner only for one of five reasons it knows, and the `me` row's
+fallback places conversations only. The site binds a `custom-status` source under `me` with
+`"command": "akoe attention"` and `"format": "answer"`. `akoe attention` asks
+`akoed` for `attention` on `read.sock` ([§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)), writes `{"v": 1,
+"needs_response": <bool>, "matters": [{"key": "akoe:attention", "kind":
+"status", "title": "…", "state": "attention", "time": "…", "data": {"items":
+[…]}}]}` to the file `$EPHOR_ANSWER` names, and exits 0.
+
+- The items are `akoed`'s. The unresolved operations come from the `operation`
+  table ([§AR-store.3](AR-store.md#3-the-ledger-tables)): every reply or send whose outcome is `unknown` and that
+  has no finding, whoever started it. Each is listed with its account, its
+  number, its kind, for a `reply` the ephor row whose saved send it is when
+  Akoe knows it, and
+  `sudo -u akoe akoe resolve <account> <n> sent|not-sent`. It leaves the list
+  only when `akoe resolve` records a finding, never because ephor resolved the
+  send it saved, which Akoe cannot see ([§FS-loop.4](../functional-spec/FS-loop.md#4-when-a-send-is-unknown)).
+- The other items are a gap no person has acknowledged, pairing or quota
+  trouble on an account, a restored account no person has released, with `sudo
+  -u akoe akoe release-restore <account>`, and an acknowledged gap's receipt for
+  the period the person chose.
+- `needs_response` is true while any item but a receipt is listed, so always
+  while an operation is; a receipt alone never sets it. ephor puts the flag on
+  the answer's first matter only, so `akoe:attention` is `matters[0]` and the
+  only matter.
+- `time` is when an item last joined or left the list, which `akoed` answers
+  beside the items. ephor takes a stated `time` as the row's activity on every
+  refresh, so a refresh that lists nothing new does not read as movement, and a
+  change to the list does.
+- When nothing is listed, it writes `{"v": 1, "matters": []}` and exits 0: a
+  successful answer that leaves out the key ends the row. It never exits 75,
+  which ephor reads as parked, not as an answer.
+- It never sets `terminal`, and never lists a merge: merges stay in
+  `akoe thread` and the diagnostics. The title gives the count of items that ask
+  for the person and the first one's diagnosis. The title and the items name
+  only accounts, operation numbers, intervals, commands and the ephor row ephor
+  already holds, never a message's words or subject, because the row runs on
+  ephor's shared `custom-status` provider, which no site lists as private
+  ([§FS-privacy.5.1](../functional-spec/FS-privacy.md#51-ownership-follows-the-source)).
+- When `akoed` cannot be reached, `akoe attention` exits 69, and ephor keeps the
+  last answer, marked stale.
+
+**Example.** Operation 10 on `mail-me` came through `akoe-forge reply` at 09:12
+and is `unknown`, and Akoe has just found that `k4` names the same thread as
+`k3`. `akoe attention` writes `{"v": 1, "needs_response": true, "matters":
+[{"key": "akoe:attention", "kind": "status", "title": "Akoe: 1 needs you:
+mail-me operation 10 may have reached the network", "state": "attention",
+"time": "2026-12-05T09:12:00Z", "data": {"items": [{"account": "mail-me",
+"operation": 10, "kind": "reply", "row": "mail-me:k1", "since":
+"2026-12-05T09:12:00Z", "resolve": "sudo -u akoe akoe resolve mail-me 10
+sent|not-sent", "asks": true}]}}]}`, and says nothing of the merge. The owner
+resolves the send in ephor alone, and the row stays, flagged. Once `sudo -u
+akoe akoe resolve mail-me 10 sent` records the finding, the next refresh writes
+`{"v": 1, "matters": []}`, and the row ends.

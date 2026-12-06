@@ -3,8 +3,9 @@
 How Akoe is put together. One long-running daemon, `akoed`, holds every
 session, store and ledger as Akoe's own Unix user ([§FS-privacy.2.2](../functional-spec/FS-privacy.md#22-akoes-own-unix-user)). ephor and
 programs, which run as the owner, reach it through two thin clients that hold
-nothing: `akoe-forge` for ephor ([§FS-interfaces.1](../functional-spec/FS-interfaces.md#1-one-executable-for-ephor)) and `akoe` for programs
-and people ([§FS-interfaces.4](../functional-spec/FS-interfaces.md#4-the-command-line-for-programs), [§FS-interfaces.7](../functional-spec/FS-interfaces.md#7-commands-for-a-person)). The decision and its
+nothing: `akoe-forge` for ephor's sources ([§FS-interfaces.1](../functional-spec/FS-interfaces.md#1-one-executable-for-ephor)), and `akoe` for
+programs and people ([§FS-interfaces.4](../functional-spec/FS-interfaces.md#4-the-command-line-for-programs), [§FS-interfaces.7](../functional-spec/FS-interfaces.md#7-commands-for-a-person)) and for Akoe's own
+status row in ephor's feed ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)). The decision and its
 alternatives are [§DA-local-daemon](../decisions/architectural/DA-local-daemon.md#da-local-daemon-the-owners-processes-reach-akoe-through-a-daemon-and-unix-sockets-not-through-sudo).
 
 ## 1. The parts
@@ -13,6 +14,7 @@ alternatives are [§DA-local-daemon](../decisions/architectural/DA-local-daemon.
  owner's uid                         │  akoe's uid
                                      │
  ephor ──argv/stdin──▶ akoe-forge ───┼──▶ /run/akoe/read.sock ─┐
+ ephor (custom-status) ▶ akoe ───────┼──▶ /run/akoe/read.sock ─┤
                                      │                         │
  programs ───────────▶ akoe ─────────┼──▶ /run/akoe/send.sock ─┼──▶ akoed ──▶ account actors ──▶ adapters ──▶ networks
                                      │                         │                 │
@@ -29,10 +31,18 @@ alternatives are [§DA-local-daemon](../decisions/architectural/DA-local-daemon.
 The clients never open a store, read a credential or speak to a network. Every
 fact they print comes from `akoed` over a socket ([§AR-rpc](AR-rpc.md#ar-rpc-clients-speak-one-json-request-per-connection-over-three-sockets-whose-paths-are-the-permissions)).
 
+ephor reaches Akoe one other way. Akoe's own troubles reach the feed as one
+status row, `akoe:attention`, under `me` ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)): a `custom-status`
+source bound under `me` runs `akoe attention`, as the owner like every command
+ephor runs, and the client asks `akoed` for `attention` over `read.sock`. The
+answer is that one matter, or none while nothing is listed.
+
 **Example.** ephor's refresh runs `/usr/bin/akoe-forge messages` as the owner.
 `akoe-forge` reads ephor's request on stdin, sends `messages` for account
 `mail-me` over `read.sock`, and prints `akoed`'s answer. It never sees the
-IMAP password, which only `akoed` can read.
+IMAP password, which only `akoed` can read. The same refresh runs `akoe
+attention` in `me`'s root; while operation 10 on `mail-me` is `unknown`, the
+answer lists it, and the `akoe:attention` row asks for the person.
 
 ## 2. Users, groups and sockets
 
@@ -42,15 +52,19 @@ systemd creates for it:
 
 | Socket | Mode and group | Carries |
 |---|---|---|
-| `read.sock` | `0660 akoe-read` | `messages`, `thread`, `operation`, `wait`, `status`, `config show`, `config sources` |
-| `send.sock` | `0660 akoe-send` | `reply`, `send` |
+| `read.sock` | `0660 akoe-read` | `messages`, `thread`, `operation`, `wait`, `status`, `attention`, `config show`, `config sources` |
+| `send.sock` | `0660 akoe-send` | `reply`, `send`, `settle` |
 | `admin.sock` | `0600 akoe` | the person's commands: `pair`, `retire`, `purge`, `resolve`, `ack-gap`, `reset-identity`, `backup`, `restore`, `release-restore`, `reload` |
 
 The owner is in `akoe-read` and `akoe-send`. A confined worker's sandbox
 denies `/run/akoe` ([§FS-privacy.4.2](../functional-spec/FS-privacy.md#42-what-confinement-means)); the split lets a deployment grant reading
-without sending. A person's command runs as `akoe` through `sudo -u akoe`, at a
-terminal and behind the owner's password, which is what makes it a person's
-act ([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act)).
+without sending. `settle` is on `send.sock` because, like a send, it acts at
+the network ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)). A person's command runs as `akoe` through
+`sudo -u akoe`, at a terminal and behind the owner's password, which is what
+makes it a person's act ([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act)). A site that offers
+retirement on ephor's `x` menu writes the action the same way, `sudo -u akoe
+akoe retire "$EPHOR_ITEM_ID"`: ephor runs it in the foreground, and `sudo` asks
+for the password at the owner's terminal.
 
 `akoed` reads each connection's peer credentials (`SO_PEERCRED`) and records the
 caller's uid on every operation it admits. The uid is evidence for a person
@@ -59,8 +73,9 @@ authorization.
 
 **Example.** An agent in a sandbox that hides `/run/akoe` runs `akoe send …`;
 the client cannot connect and exits 69 with `akoe: /run/akoe/send.sock: no such
-file or directory`. The owner at a terminal runs `akoe retire mail-me k1` and is
-told to run it as `sudo -u akoe akoe retire mail-me k1`.
+file or directory`. The owner at a terminal runs `akoe retire mail-me:k1` and is
+told to run it as `sudo -u akoe akoe retire mail-me:k1`; a menu action that left
+out `sudo -u akoe` would be refused the same way.
 
 ## 3. Account actors
 
@@ -89,13 +104,42 @@ the `mail-me` actor goes on answering.
    of the network that completes now ([§AR-networks.4](AR-networks.md#4-mail), [§AR-networks.5](AR-networks.md#5-slack-discord-and-matrix)); for a
    keeper, by its current lease and the absence of an unacknowledged gap.
 3. The actor writes what the read observed (issued ids, aliases, generations,
-   revisions, the owner's messages) in one transaction, then builds the answer
-   from the store and, for mail, from the bodies just read, which are never
-   written down ([§FS-record.1.1](../functional-spec/FS-record.md#11-no-listener-and-no-body-store)).
+   revisions, the owner's messages, the unit each new message joins) in one
+   transaction, then builds the answer from the store and, for mail, from the
+   bodies just read, which are never written down ([§FS-record.1.1](../functional-spec/FS-record.md#11-no-listener-and-no-body-store)).
 4. `akoe-forge` prints the answer in ephor's shape ([§AR-forge.2](AR-forge.md#2-messages)).
 
 If step 2 fails, the actor answers an error naming the account and the cause,
 and `akoe-forge` exits non-zero with it ([§FS-record.1.2](../functional-spec/FS-record.md#12-the-read-is-the-observation)).
+
+Each new message of a stream is given its unit, an episode or an exchange, in
+the transaction that records it; a message that a room read `addressed` leaves
+out is given none, until a later answer of the owner's in the open exchange
+brings it in; a message recorded before that exchange opened never joins it. A membership, once given, is never revised ([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes),
+[§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). A keeper records its events as they arrive, between requests,
+so its `commit` ([§AR-networks.2](AR-networks.md#2-the-adapter-traits)) gives the unit in that transaction too. The
+actor judges whether a unit has closed only as far as the account vouches: up
+to a keeper's committed `Frontier` while it holds its lease, or up to a
+reader's completed read. When the close rule holds there, the actor closes the
+unit, and the next message that needs a unit opens the next one: any message of
+the stream for an episode, and in a room read `addressed` only one that
+addresses the owner natively ([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)). The close rule lives in
+`akoe-units` ([§AR-crates.1](AR-crates.md#1-the-crates)), which is given the records, the time, that frontier
+and the scope's start date. A stream message dated before the start date is
+given no unit, so a stream's `~1` opens on its first message on or after the
+date ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)); such a message is still recorded and still advances the
+generation, like room traffic an exchange leaves out. On Slack and Discord a
+channel message that is a native thread's root, or a thread reply the network
+also shows in the channel, is given no unit of the channel's stream: it is a
+member of its thread's unit alone ([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes), [§AR-networks.5](AR-networks.md#5-slack-discord-and-matrix)).
+
+**Example.** The owner's last word to Ana in
+`wa-me-direct:15550142@s.whatsapp.net~3` is at 20:00, and `akoed` is down
+from 21:00 to 10:00. On restart the keeper catches up and commits Ana's queued
+23:00 message before it holds a lease, so nothing can close `~3`, and the
+message joins it; `~3` waits on her. Judged by the wall
+clock at 10:00, fourteen quiet hours would have closed `~3` and opened `~4` on
+a subject that had not changed.
 
 ### 4.2 `reply` and `send`
 
@@ -115,6 +159,36 @@ outcome is recorded, and ephor's replay later reads it ([§FS-sending.5.1](../fu
 ephor kills `akoe-forge`; `akoed` records operation 7 `accepted` at second 40.
 The owner presses `p` again; ephor replays the saved request, and the actor
 answers operation 7's acceptance without opening a session.
+
+### 4.3 `settle`
+
+1. `akoe-forge` sends `settle` with the account, the scope and the unit's id
+   on `send.sock` ([§AR-rpc.2.3](AR-rpc.md#23-settle-acts-at-the-network-and-is-not-an-operation)).
+2. The actor checks that the account can settle: an ordinary IMAP account whose
+   scope reads an archive folder can, and a Gmail account only once a Gmail
+   test account has proven the move. Any other account refuses with a diagnosis
+   naming why: a stream, a network with no archive per thread, mail with no
+   archive folder in scope, or an IMAP server that does not offer `MOVE`
+   ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)).
+3. The mail adapter moves the thread into the account's archive folder, one its
+   declared scope reads ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)), on a connection of its own, as it makes a
+   follow-up ([§AR-networks.4](AR-networks.md#4-mail)).
+4. The actor answers done once the server has taken the move, or the refusal,
+   or `failed` when the move did not finish; `akoe-forge` prints `{}` for the
+   first and exits non-zero with the others ([§AR-forge.6](AR-forge.md#6-settle)).
+
+Settle sends no message, so it is no operation: the actor writes nothing to the
+ledger, advances no generation and closes no unit, and nothing Akoe reports
+changes. A thread already in the archive folder is answered done, so a settle
+that failed or timed out is simply asked again. Because the archive folder
+stays in scope, a later reply still reaches the next read and brings the row
+back.
+
+**Example.** The reader presses `s` on `mail-me`'s supplier thread `k1`. The
+mail adapter moves its two messages to `Archive`, and `akoe-forge` prints `{}`;
+the next refresh still reports `k1`, read from `Archive`, and ephor's done mark
+is what clears the row. On `wa-me`, `s` on the chat with a delivery bot exits
+non-zero with `wa-me: refused: settle: a chat is never archived`.
 
 ## 5. Startup and recovery
 

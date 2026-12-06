@@ -17,6 +17,12 @@ administrator's install for Slack and Discord bots. Akoe verifies and records
 the remote identity before it reuses an account's id ([§FS-names.4.1](FS-names.md#41-the-account-namespace)). Pairing
 tokens and codes never enter a persistent log ([§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content)).
 
+Where the network or an OAuth grant says when a session or grant will expire,
+Akoe lists it in `akoe:attention` once that end is nearer than the warning
+period the account declares, so before it fails, and lists one already lost
+there beside the source's failure ([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)). Akoe never predicts
+expiry from an account's age.
+
 A mail server that offers no OAuth is paired with an app password: a password
 issued for Akoe alone, which the person can revoke without changing the
 account's own. The person types it at `akoe pair`'s prompt, never on a command
@@ -30,9 +36,12 @@ scans the QR code with the phone for +1 555 0100. The session lands in
 `~/.secrets/akoe/wa-me/`, and the QR payload appears in no log. For
 `mail-small`, on a host that offers no OAuth, `akoe pair mail-small` asks for an
 app password without echoing it, connects to `imap.example.org:993`, and
-records the identity `owner@example.org`.
+records the identity `owner@example.org`. The OAuth grant for `mail-me` says it
+ends on 2026-12-20 and the account declares a warning period of a week, so
+`akoe:attention` lists `mail-me` from 2026-12-13; `mail-small`'s app password
+states no end, and is never listed for its age.
 
-Source: V-A21; the owner's choice of 2026-10-13.
+Source: V-A21; the owner's choice of 2026-10-13; matters V-C05, matters ruling V-D03; settled 2026-12-05.
 
 ## 2. Where things live
 
@@ -71,7 +80,7 @@ may do what ([§DA-local-daemon](../decisions/architectural/DA-local-daemon.md#d
 | Socket | Who may connect | What it carries |
 |---|---|---|
 | read | members of the group `akoe-read` | reading conversations, operations, status and configuration |
-| send | members of the group `akoe-send` | ephor's replies and `akoe send` |
+| send | members of the group `akoe-send` | ephor's replies, `settle` and `akoe send` |
 | admin | Akoe's user alone | the person's commands ([§FS-interfaces.7](FS-interfaces.md#7-commands-for-a-person)) |
 
 The owner belongs to both groups. A person's command runs as Akoe's user, through
@@ -79,12 +88,20 @@ The owner belongs to both groups. A person's command runs as Akoe's user, throug
 running as the owner can supply. `akoe-forge` and `akoe` hold nothing
 themselves: every fact they print comes from the service.
 
+Settling a thread archives it at the network on the owner's behalf, so it goes
+through the send socket: a deployment that grants reading without sending grants
+no archiving, and a confined worker is kept from it as from sending
+([§FS-privacy.4.2](FS-privacy.md#42-what-confinement-means)).
+
 **Example.** An agent running as the owner lists `~/.secrets/akoe/wa-me/` and
 is refused, because the directory belongs to Akoe's user. The same agent's
-`akoe retire mail-me k1` is refused as well, because only Akoe's user can reach
-the admin socket.
+`akoe retire mail-me:k1` is refused as well, because only Akoe's user can reach
+the admin socket. The owner can still retire the row from ephor's `x` menu,
+where the site configures `sudo -u akoe akoe retire "$EPHOR_ITEM_ID"`: ephor
+runs it in the foreground at the owner's terminal, and `sudo` asks for the
+owner's password there.
 
-Source: V-A21, V-A22; the owner's choice of 2026-10-13.
+Source: V-A21, V-A22; the owner's choice of 2026-10-13; matters V-A05, matters V-C12, matters V-A13; settled 2026-12-05.
 
 ### 2.3 Logs carry no content
 
@@ -184,11 +201,28 @@ came from; which project it is about follows ephor's attribution. ephor marks a
 source private in its own site configuration (its change E3'), and private work
 goes to the owner's overlay through every entry point, not only one recipe.
 
+Akoe expects ephor to mark private every source of a personal account, and an
+organization account's direct-message source as well, because a colleague's
+direct message is the owner's to answer, as the example shows. A scope of an
+organization's account that names direct chats for a project
+([§FS-interfaces.2.2](FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation)) holds direct conversations too, so Akoe proposes it private
+and the person decides. Only an organization account's sources that hold rooms
+alone are not private. The list stays ephor's
+site configuration ([§GRUND-akoe.2](../grund.md#2-what-it-deliberately-does-not-do)); Akoe states which sources it expects on it.
+
+Akoe's own status row, `akoe:attention` ([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row)), is not a forge
+source. It runs on ephor's shared `custom-status` provider, so binding it under
+`me` gives it no private-source classification, and for that reason it carries
+no message's words.
+
 **Example.** A colleague's DM about `rhei#12` in the organization's Slack
 appears under rhei, and its answer is written under the owner's overlay for
-rhei, including through a plain `ephor work ask`.
+rhei, including through a plain `ephor work ask`. So `slack-ag-direct` is listed
+in ephor's `work.private.sources`, and `slack-ag-rooms` is not; `wa-me-direct`,
+`wa-me-rooms` and `mail-me` are all listed, because their accounts are the
+owner's own.
 
-Source: V-A11, V-A13, V-A14, V-C14.
+Source: V-A11, V-A13, V-A14, V-C14; matters V-A15, matters V-C06, matters ruling V-D03; settled 2026-12-05; reading where matters is silent: a project-owned scope that names direct chats is proposed private like the direct scope.
 
 ### 5.2 An answer on a private source is a person's act
 
@@ -198,25 +232,45 @@ only, and goes to a model provider fixed for the source and shown to the person
 before dispatch. Attachments go as names and metadata unless the person selects
 them.
 
+ephor holds the first half: work on a private source is written or started only
+by the person's named move, never by a sweep, and the hand is shown on the offer
+(its FS-018-private-sources.3). It does not hold the second: its
+FS-018-private-sources.4 lists a fixed hand per private source as not yet held.
+So binding a personal source is allowed today ([§FS-privacy.5.4](FS-privacy.md#54-personal-sources-reach-site-wide-placement-last)), but nothing yet
+promises that its drafts go to one fixed model.
+
 **Example.** The owner asks for an answer on a family WhatsApp row. ephor shows
 that this one conversation, with its attachment names and not their contents,
-goes to the provider configured for `wa-me`, and dispatches only when the owner
-confirms. No timer ever dispatches that row.
+goes to the hand named on the offer, and dispatches only when the owner
+confirms. No timer ever dispatches that row. Today, `akoe config sources`
+([§FS-interfaces.2.3](FS-interfaces.md#23-a-budget-of-about-ten-sources)) proposes `wa-me-rooms` as private and prints its block with
+its account and scope, and the owner pastes both. The binding is allowed, but
+nothing yet promises that drafts from it go to one fixed model.
 
-Source: V-A23.
+Source: V-A23; matters V-A16, matters V-A17; ephor's FS-018-private-sources.3 and FS-018-private-sources.4; settled 2026-12-05.
 
 ### 5.3 Every copy is covered
 
 ephor keeps its own copies of message bodies, in its feed cache and in every
-dossier and proposal made from them. Retiring or purging a conversation in Akoe
-removes none of those copies, so ephor's private-copy policy covers its caches,
+dossier and proposal made from them. Its send records keep words too: a not-sent
+record holds the carrier's note durably ([§FS-privacy.5.5](FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)), and a stale note may
+quote the newer or edited message, which Akoe may tell its caller
+([§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content)). Retiring or purging a conversation in Akoe removes none
+of those copies, so ephor's private-copy policy covers its caches, send records,
 dossiers, proposals and logs.
+
+ephor does not hold this yet. Its FS-018-private-sources.4 lists what a private
+copy means for its feed cache and reply records as not yet held; only the logs
+and proposals of private work already sit in the private root. So full privacy
+for a real account is not yet in place.
 
 **Example.** A family DM placed under rhei is written into ephor's feed cache
 for rhei. Purging it from `~/.local/state/akoe/wa-me/` leaves that copy, and an
-`answer` plan made from it, untouched.
+`answer` plan made from it, untouched. A refused reply on `mail-me` leaves its
+note, with the supplier's "€1,000", in ephor's send record, and purging the
+thread in Akoe leaves that too.
 
-Source: V-A23, V-C17.
+Source: V-A23, V-C17; matters V-A12, matters V-A16, matters V-A17; ephor's FS-018-private-sources.4; settled 2026-12-05.
 
 ### 5.4 Personal sources reach site-wide placement last
 
@@ -227,31 +281,39 @@ claims (E1'). Without the second, any contributor's manifest could pull the
 owner's personal mail under a project by its sender's address. All three
 shipped in ephor on 2026-10-08, as its private sources, the registry's
 `addresses` override and the fallback home, so the gate is now the owner's
-decision to bind a source more widely, never a missing change.
+decision to bind a source more widely, never a missing change. A personal
+source may therefore be bound at the site today, as [§FS-loop.1.3](FS-loop.md#13-giving-ephor-the-sources) does; that
+is not full privacy for a real account, which still waits on
+[§FS-privacy.5.2](FS-privacy.md#52-an-answer-on-a-private-source-is-a-persons-act) and [§FS-privacy.5.3](FS-privacy.md#53-every-copy-is-covered).
 
 **Example.** rhei's `ephor.json` lists `alice@example.org`. While the owner's
 mail source is bound under `me`, a personal mail from Alice about a birthday
-stays under `me`, and never lands under rhei by address.
+stays under `me`, and never lands under rhei by address. Bound at the site, the
+same mail stays out of rhei because rhei's registry row writes its own
+`addresses`, such as `[]`, which refuses the manifest's hint.
 
-Source: V-A12, V-A14, V-C16; ephor's FS-018, FS-008 and DF-005 (2026-10-08).
+Source: V-A12, V-A14, V-C16; matters V-A16; ephor's FS-018, FS-008 and DF-005 (2026-10-08); settled 2026-12-05.
 
 ### 5.5 A definite refusal releases the saved send
 
-When Akoe refuses a reply and nothing was sent (it was `rejected`, or refused as
-blocked, stale, a used generation or not allowed), ephor should release its
-saved send, so the person can draft again or type other words. ephor ships no
-way for a reconciling forge to say so: a non-zero exit leaves the saved send
-pending, replaying it gets the same refusal, and ephor refuses to resolve it
-because the carrier reconciles. Akoe asks ephor for an outcome that means
-"definitely not sent", which ephor records as `not-sent` (its change E7). Until
-it ships, Akoe answers every refusal with a non-zero exit, and the saved send
-stays pending: ephor as it ships has no command that clears it.
+When Akoe refuses a reply and nothing was sent, ephor releases its saved send,
+so the person can draft again or type other words. ephor shipped this on
+2026-10-17 as a typed outcome (its FS-001-forge-interface.2 and
+FS-005-dispatch.13.3). Akoe answers every definite non-delivery with that
+outcome, `refused`, and exit 0, and never answers it for an operation whose
+delivery is unresolved, which stays `unknown` ([§FS-interfaces.3.2](FS-interfaces.md#32-reply)). ephor records the intent
+as not-sent with the note, shows `Reply not sent: <note>`, and leaves the draft
+where it was, copyable. The note may quote the newer message, and ephor's send
+record keeps it, so the copy policy of [§FS-privacy.5.3](FS-privacy.md#53-every-copy-is-covered) covers that record.
 
 **Example.** The owner presses `p` on the €100 draft after the supplier's
-"€1,000" reached Akoe but before ephor fetched it. Akoe refuses it as stale and
-sends nothing. With E7, ephor marks the saved send `not-sent`, and the next
-refresh offers a new draft against "€1,000". Without it, the draft stays pending
-and every `p` gets the same refusal.
+"€1,000" reached Akoe but before ephor fetched it. Akoe refuses it as stale,
+sends nothing, and answers with exit 0:
+`{"status": "refused", "note": "mail-me: stale: newer message from orders@supplier.example.org: \"€1,000\"; nothing sent"}`.
+ephor marks the saved send not-sent, shows `Reply not sent:` with that note, and
+keeps the €100 draft copyable. The next refresh brings "€1,000", the draft reads
+as stale against it, and ephor offers a new draft against "€1,000" or the
+owner's own words.
 
-Source: ruling V-D02, V-A15; ephor's FS-001-forge-interface and `src/api/reply.rs` at d444b84006; settled 2026-10-13.
+Source: ruling V-D02, V-A15; matters V-A12, matters V-A17; ephor's FS-001-forge-interface.2 and FS-005-dispatch.13.3 (2026-10-17); settled 2026-10-13, amended 2026-12-05: ephor has shipped the definite refusal since.
 

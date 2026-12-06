@@ -9,7 +9,8 @@ No crate is published ([§FS-interfaces.6](../functional-spec/FS-interfaces.md#6
 | Crate | Holds | Depends on |
 |---|---|---|
 | `akoe-model` | ids, generations, operations and outcomes, descriptors, scopes, diagnoses; no I/O | nothing of Akoe's |
-| `akoe-config` | the configuration files, their validation, and the source blocks | model |
+| `akoe-units` | the cutter: which episode or exchange a message joins, and when a unit closes ([§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes), [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)); pure rules, the time passed in, no I/O | model |
+| `akoe-config` | the configuration files, their validation, the source blocks, and the printer's other proposals: the private sources, the fallback claims and `me`'s status provider ([§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources)) | model |
 | `akoe-store` | the schema, migrations and every query ([§AR-store](AR-store.md#ar-store-one-sqlite-file-per-account-its-tables-split-into-record-and-cache)) | model |
 | `akoe-ledger` | admission, the attempt protocol, recovery, the generation ([§AR-ledger](AR-ledger.md#ar-ledger-admission-is-one-transaction-an-attempt-is-bracketed-by-two-and-recovery-never-resubmits)) | model, net (traits only) |
 | `akoe-net` | the adapter traits, the event sink, the lease, the conformance kit ([§AR-networks.2](AR-networks.md#2-the-adapter-traits)) | model |
@@ -21,13 +22,31 @@ No crate is published ([§FS-interfaces.6](../functional-spec/FS-interfaces.md#6
 | `akoe-cli` | the `akoe` binary | rpc, model |
 | `akoe-testkit` | scripted IMAP and SMTP peers, temporary daemons, ephor request builders | dev-dependency only |
 
+The cutter keeps no clock and reads nothing. The account's actor
+([§AR-overview.3](AR-overview.md#3-account-actors)) hands it a stream's records, the time, how far the account
+vouches and the scope's start date, and commits the membership it returns with
+the record. The cutter gives no unit to a stream message dated before the start
+date, nor to a Slack or Discord channel message the reader marked as a native
+thread's root or as a thread reply also shown in the channel, which belongs to
+its thread's unit alone ([§AR-overview.4.1](AR-overview.md#41-messages)). So
+[§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules) proves every close, and every message that must select nothing,
+with a fake clock.
+
+`akoed` answers `config-sources` ([§AR-rpc.2](AR-rpc.md#2-methods)) from `akoe-config`'s blocks and
+proposals and from the rooms seen, which it reads from the account stores, so
+`akoe-config` reads no store.
+
 The clients depend on no store, adapter or library of a network, and a test in
 `akoe-cli` asserts it from `cargo metadata`, so a client cannot grow a way
 around `akoed`.
 
 **Example.** A change to how Signal reports sync-sent events touches
 `akoe-net-signal` alone; `akoe-forge` is not rebuilt, and the conformance kit
-and the end-to-end tests are what tell whether it still fits.
+and the end-to-end tests are what tell whether it still fits. A change to when
+an episode closes touches `akoe-units` alone, and its fake-clock fixtures tell
+whether it still holds: the owner answers Ana at 21:00, and her next message
+joins `~3` if it comes at 08:59 the next morning, and opens `~4` if it comes at
+09:01.
 
 ## 2. What lands first
 
@@ -37,12 +56,14 @@ The order that lets the most work run at once:
    types of `akoe-rpc`, `akoe-net-fake`'s skeleton, and CI. Every other part
    codes against these.
 2. **In parallel:** `akoe-store`; `akoe-ledger` on in-memory fakes;
-   `akoe-config` with the source blocks; `akoe-testkit`'s mail peers; the mail
-   adapter; `akoe-forge` and `akoe-cli` against a stub daemon.
+   `akoe-units` with its fake-clock fixtures; `akoe-config` with the source
+   blocks; `akoe-testkit`'s mail peers; the mail adapter; `akoe-forge` and
+   `akoe-cli` against a stub daemon.
 3. **Then:** `akoe-daemon`, which joins them; the end-to-end suite; the ephor
    loop.
 4. **Alongside, from step 1:** each keeper and each history reader (Slack,
-   Discord, Matrix) with its conformance run, and the keeper proof's runbook.
+   Discord, Matrix) with its conformance run, and the runbooks of the keeper
+   proof and the addressed-room proof.
 
 A part changes a type of step 1 only through its own small pull request, which
 lands before the change that uses it.
@@ -53,4 +74,5 @@ The workspace pins one Rust toolchain in `rust-toolchain.toml`, high enough for
 every adapter (Rust 1.96, for `matrix-sdk` 0.19.1), and commits `Cargo.lock`;
 every build and install is `--locked` ([§DA-network-libraries.2](../decisions/architectural/DA-network-libraries.md#2-decision)). Each network
 library is pinned to an exact version, and moving one reruns that adapter's
-conformance kit and, for a keeper, the keeper proof.
+conformance kit and, for a keeper, the keeper proof; moving WhatsApp's also
+reruns the addressed-room proof ([§AR-testing.10](AR-testing.md#10-the-addressed-room-proof)).

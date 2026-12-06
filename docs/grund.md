@@ -29,7 +29,9 @@ tried again; an attempt that may have reached the network is never repeated.
 `accepted` means the network took the message. It does not mean the recipient
 received it, or received exactly one copy. Completeness is promised the same
 way: an answer is complete only while Akoe can show it is observing the
-account now, and otherwise the source fails and names the gap.
+account now, and otherwise the source fails and names the gap. An interval a
+person acknowledged stays recorded as an exception to the account's coverage
+([§FS-record.3.4](functional-spec/FS-record.md#34-gaps)).
 
 **Example.** crop-warden's first mail to a new supplier is admitted as
 operation 41, and the SMTP session times out after the server may have accepted
@@ -37,7 +39,7 @@ it. Akoe records `unknown`. Neither a retry by crop-warden nor anything inside
 Akoe submits operation 41 again, and Akoe does not claim the supplier got one
 copy.
 
-Source: V-A01, V-C01.
+Source: V-A01, V-C01; matters V-C10, matters V-A17; settled 2026-12-05.
 
 ## 2. What it deliberately does not do
 
@@ -78,7 +80,8 @@ Signal, the other network with no history to read, passes the same four checks
 on a test pair of its own. A network whose library fails them leaves scope
 alone. If Akoe's own keeper fails them, its lease, its commit before
 acknowledgement or its replay after a kill, Akoe shrinks to adapters that read
-history at refresh plus the send record. If the WhatsApp library cannot surface
+history at refresh plus the send record; whether Signal's keeper survives that
+shrink is open ([§FS-record.3.1](functional-spec/FS-record.md#31-what-is-kept)). If the WhatsApp library cannot surface
 replies the owner types on the phone, WhatsApp leaves scope: a feed in which
 every answered chat looks unanswered is worse than none.
 
@@ -86,7 +89,7 @@ every answered chat looks unanswered is worse than none.
 Sunday?" and the owner answers "Yes" on the phone. If the next refresh shows the
 chat still waiting on the owner, check 2 has failed and WhatsApp leaves scope.
 
-Source: V-A02, V-A25.
+Source: V-A02, V-A25; matters V-D02.
 
 ## 4. Why a project of its own
 
