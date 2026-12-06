@@ -10,6 +10,9 @@
 //! use example.org and example.com and names like Ana, Bo and Cy, never
 //! anything real (§FS-privacy.3).
 //!
+//! A test that is not async, such as one running the built daemon, serves
+//! the peers from a thread of their own through [`Served`].
+//!
 //! For the thin clients, built before the daemon (§AR-crates.2): [`stub`] is a
 //! stub `akoed` on temporary sockets, [`ephor`] builds the requests ephor
 //! writes to `akoe-forge`, and [`ephor_schema`] holds every answer to ephor's
@@ -24,6 +27,7 @@ pub mod imap;
 mod log;
 mod proto;
 mod sasl;
+pub mod served;
 pub mod smtp;
 pub mod stub;
 pub mod tls;
@@ -33,5 +37,6 @@ pub use conn::Security;
 pub use fixture::Mail;
 pub use imap::{ImapConfig, ImapPeer};
 pub use log::{CommandLog, Logged};
+pub use served::Served;
 pub use smtp::{SmtpConfig, SmtpPeer};
 pub use tls::TestCa;

@@ -22,6 +22,7 @@ pub const PEER_NAMES: [&str; 2] = ["127.0.0.1", "localhost"];
 /// A certificate authority made up for one test run.
 pub struct TestCa {
     root: CertificateDer<'static>,
+    root_pem: String,
     issuer: Issuer<'static, KeyPair>,
 }
 
@@ -45,6 +46,7 @@ impl TestCa {
         let cert = params.self_signed(&key).expect("the CA signs itself");
         Self {
             root: cert.der().clone(),
+            root_pem: cert.pem(),
             issuer: Issuer::new(params, key),
         }
     }
@@ -52,6 +54,12 @@ impl TestCa {
     /// The CA's certificate in DER: the one root a test client trusts.
     pub fn root_der(&self) -> Vec<u8> {
         self.root.as_ref().to_vec()
+    }
+
+    /// The CA's certificate in PEM, as an `akoed` account's `ca_file` holds
+    /// it, for a test that runs the built daemon against the peers.
+    pub fn root_pem(&self) -> String {
+        self.root_pem.clone()
     }
 
     /// A server configuration with a leaf certificate for [`PEER_NAMES`],

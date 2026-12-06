@@ -43,7 +43,9 @@ mod store;
 pub use account::{Account, Filing};
 pub use admission::{admit, refusal_of_descriptor};
 pub use answer::{Answer, Note};
-pub use attempt::{Clock, KillPoint, KillSwitch, NoKill, admit_and_attempt, attempt, mark, record};
+pub use attempt::{
+    Clock, KillPoint, KillSwitch, NoKill, admit_and_attempt, attempt, mark, record, record_with,
+};
 pub use error::{LedgerError, ResolveError};
 pub use joiners::Joiners;
 pub use record::{Caller, OperationRecord, Resolution};

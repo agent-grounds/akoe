@@ -51,6 +51,9 @@ pub struct AccountCtx {
     /// (§AR-testing.4.1).
     #[cfg(feature = "fake-network")]
     pub fake: Option<akoe_net_fake::FakeNetwork>,
+    /// The send path's state between visits: requests joined to an attempt
+    /// in flight, a lent sender, the follow-up pass (§AR-ledger.3).
+    pub send: crate::send::SendState,
     pub(crate) inbox: Option<mpsc::WeakSender<Job>>,
 }
 

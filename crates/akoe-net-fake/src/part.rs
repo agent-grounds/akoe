@@ -198,6 +198,12 @@ impl Sender for FakePart {
         s.followed_up.push(follow_up.clone());
         s.follow_ups.pop_front().unwrap_or(Ok(()))
     }
+
+    fn share(&self) -> Option<Box<dyn Sender>> {
+        Some(Box::new(FakePart {
+            script: Arc::clone(&self.script),
+        }))
+    }
 }
 
 #[async_trait]
