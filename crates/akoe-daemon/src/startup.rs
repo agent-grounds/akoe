@@ -1,7 +1,13 @@
-//! Startup and recovery: load the configuration, open each account's store,
-//! run the ledger's recovery, start one actor per account, and open the
-//! sockets last, so no client is answered from a state recovery has not
-//! settled (§AR-overview.5, §AR-ledger.4).
+//! Startup and recovery: take the home's lock, load the configuration, open
+//! each account's store, run the ledger's recovery, start one actor per
+//! account, and open the sockets last, so no client is answered from a state
+//! recovery has not settled (§AR-overview.5, §AR-ledger.4).
+//!
+//! The lock comes first: a second `akoed` on a home a live one serves stops
+//! before it opens any store, since one account's store has exactly one
+//! writer and recovery settles only a daemon that stopped (§AR-overview.3,
+//! §AR-overview.5.1). The lock is the kernel's, so a daemon that dies, even
+//! by `SIGKILL`, leaves it free.
 //!
 //! Recovery never resubmits: an operation still `attempting` becomes
 //! `unknown`, one still `admitted` becomes `rejected` (§FS-sending.9). Each
@@ -9,6 +15,7 @@
 //! cannot be opened stops the start, naming its account, because its ledger
 //! cannot be settled.
 
+use std::fs::{File, OpenOptions, TryLockError};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -55,12 +62,27 @@ impl Settings {
     }
 }
 
+/// The file in the home that a running `akoed` holds an exclusive lock on
+/// (§AR-overview.5.1).
+pub const LOCK_FILE: &str = "akoed.lock";
+
 /// Why `akoed` did not start; each names no content (§FS-privacy.2.3).
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
     /// `AKOE_KILL_AT` names no point.
     #[error("{0}")]
     Kill(String),
+    /// Another `akoed` holds the home's lock.
+    #[error("{0}: another akoed is running on this home")]
+    Running(PathBuf),
+    /// The home's lock could not be taken.
+    #[error("{path}: the home cannot be locked: {why}")]
+    Lock {
+        /// The lock file.
+        path: PathBuf,
+        /// What went wrong.
+        why: String,
+    },
     /// The configuration is refused whole (§FS-privacy.2.3.1).
     #[error("the configuration is refused:\n{0}")]
     Config(#[from] akoe_config::ConfigError),
@@ -85,11 +107,46 @@ pub struct Started {
     pub daemon: Daemon,
     /// The three listeners.
     pub listeners: Listeners,
+    /// The home's lock, held until the daemon is dropped.
+    pub lock: HomeLock,
+}
+
+/// The home's lock, held for as long as the daemon runs.
+#[derive(Debug)]
+pub struct HomeLock {
+    _file: File,
+}
+
+/// Takes the home's lock before anything else is read (§AR-overview.5.1); one
+/// another `akoed` holds stops the start, naming the file.
+pub fn lock_home(layout: &Layout) -> Result<HomeLock, StartError> {
+    let path = layout.home().join(LOCK_FILE);
+    let opened = std::fs::create_dir_all(layout.home()).and_then(|()| {
+        OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+    });
+    let file = opened.map_err(|e| StartError::Lock {
+        path: path.clone(),
+        why: e.to_string(),
+    })?;
+    match file.try_lock() {
+        Ok(()) => Ok(HomeLock { _file: file }),
+        Err(TryLockError::WouldBlock) => Err(StartError::Running(path)),
+        Err(TryLockError::Error(e)) => Err(StartError::Lock {
+            path,
+            why: e.to_string(),
+        }),
+    }
 }
 
 /// Starts `akoed` (§AR-overview.5): every step but serving.
 pub async fn start(settings: Settings) -> Result<Started, StartError> {
     let began = Instant::now();
+    // First: a live daemon's stores are never opened, migrated or recovered.
+    let lock = lock_home(&settings.layout)?;
     let clock: Arc<dyn DaemonClock> = Arc::new(SystemClock);
     let config = Config::load(&settings.layout)?;
     let mut running = Vec::new();
@@ -112,7 +169,11 @@ pub async fn start(settings: Settings) -> Result<Started, StartError> {
         .count("accounts", daemon.accounts().len() as u64)
         .duration(began.elapsed())
         .info();
-    Ok(Started { daemon, listeners })
+    Ok(Started {
+        daemon,
+        listeners,
+        lock,
+    })
 }
 
 /// Opens `account`'s store, runs its recovery and builds its actor's state;

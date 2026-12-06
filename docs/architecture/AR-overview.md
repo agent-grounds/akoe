@@ -226,6 +226,14 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
 
 ### 5.1 What a start does where this is silent
 
+- Before it reads the configuration or opens any store, a start takes an
+  exclusive lock on `akoed.lock` in the home, held until `akoed` exits
+  (reading 2026-12-06). One that finds it held exits 71 with `akoed: <path>:
+  another akoed is running on this home`, having opened, migrated and
+  recovered nothing: one account's store has exactly one writer
+  ([§AR-overview.3](AR-overview.md#3-account-actors)), and recovery settles a daemon that stopped, never the
+  in-flight operations of one that runs. The lock is the kernel's, so a daemon
+  that died, even by `SIGKILL`, leaves it free.
 - A store that cannot be opened or recovered stops the whole start: `akoed`
   exits 71 with `akoed: <account>: the store at <path> cannot be used: <why>`,
   and no account starts. `reload` and `restore` open an account the same way,
