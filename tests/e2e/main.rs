@@ -3,6 +3,8 @@
 //! plays the example of the FS point it cites. The frame holds one test; the
 //! suite lands with the daemon.
 
+mod kill;
+
 use akoe_rpc::exit;
 
 #[test]
