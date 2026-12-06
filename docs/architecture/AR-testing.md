@@ -17,7 +17,9 @@ gates below pass.
 | addressed-room proof | `tests/room-proof/` | [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange) | by hand, before a release and after a WhatsApp library bump; three test numbers ([§AR-testing.10](AR-testing.md#10-the-addressed-room-proof)) |
 
 The workspace's root package `akoe-acceptance` owns the `tests/` targets.
-Nothing in `tests/` holds a real name, address, number, message or session
+`tests/keeper-proof/` and `tests/room-proof/` land with the keepers they prove
+([§AR-crates.2](AR-crates.md#2-what-lands-first)), so the first slice, mail, has neither. Nothing in `tests/`
+holds a real name, address, number, message or session
 ([§FS-privacy.3](../functional-spec/FS-privacy.md#3-the-repository-holds-nothing-personal)).
 
 ## 2. Unit tests hold the rules
@@ -226,19 +228,28 @@ show that a keeper detects a gap, which only a test pair's live session shows
 Beside the tests that play each example, these hold rules a single example
 does not show whole:
 
-- `tests/e2e/settle.rs`, citing [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle): on the fake IMAP account,
-  `settle k1` answers `{}`, the scripted server logs the move on a connection
-  that is not an observe, the next `messages` reports `k1` unchanged, and a
+- `tests/e2e/mail/settle.rs`, citing [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle): on the synthetic IMAP
+  account, `settle k1` answers `{}`, the scripted server logs the move on a
+  connection no read used, the next `messages` reports `k1` unchanged, and a
   later reply filed in Archive still arrives. On a fake WhatsApp account settle
   exits non-zero with a diagnosis, and the store and the next answer are
-  unchanged.
-- `tests/e2e/reply_without_lease.rs`, citing [§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply): [§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules)'s
-  second example through `akoe-forge reply`, each answer typed, all with exit
-  0, and no `attempt` on the fake adapter.
-- `tests/e2e/origin.rs`, citing [§FS-names.3.4](../functional-spec/FS-names.md#34-origin-does-not-place): after `akoe send --as rhei` to
-  a fake WhatsApp contact, the next `messages` answer has that DM with no room,
-  `"reasons": []` and nothing naming rhei, and `akoe thread` shows `as: rhei`.
-- `tests/e2e/attention.rs`, citing [§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), plays its example.
+  unchanged; `tests/e2e/loop_settle.rs` plays that through the pinned ephor
+  ([§AR-testing.6](AR-testing.md#6-the-ephor-contract)), so it runs where the loop runs.
+- [§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules)'s second example through `akoe-forge reply`, citing
+  [§FS-sending.5.6](../functional-spec/FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new), on a fake WhatsApp keeper that has lost its lease, with no
+  new submission. In `tests/e2e/kill/keeper.rs` a replay of an `unknown` reply
+  is answered `unknown` and a new reply is refused, each a typed answer with
+  exit 0; in `tests/e2e/loop_lease.rs`, through the pinned ephor, a replay of
+  an `accepted` reply is answered `accepted` and a new one is refused.
+- `tests/e2e/mail/rooms.rs`, citing [§FS-names.3.4](../functional-spec/FS-names.md#34-origin-does-not-place): after `akoe send --as
+  crop-warden --label suppliers`, the next `messages` answer places the thread
+  by its label alone and nothing in it names crop-warden, `akoe thread` shows
+  `as: crop-warden`, and a later send with another label does not move it.
+- `tests/e2e/streams/attention.rs`, citing [§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), on a fake
+  WhatsApp account: an `unknown` operation and a gap each ask for the person,
+  with the command that clears it, until cleared, a merge neither makes nor
+  keeps the row, and nothing listed is no row. The example's resolution in
+  ephor alone is `tests/e2e/loop_unknown.rs`'s, through the pinned ephor.
 - `tests/e2e/printer.rs`, citing [§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources), on the generated ten-source
   fixture: the proposed private sources are the personal sources plus each
   organization account's direct scope ([§FS-privacy.5.1](../functional-spec/FS-privacy.md#51-ownership-follows-the-source)), the proposed `me`
@@ -252,7 +263,7 @@ adapter against the test kit's IMAP and SMTP servers, counting each `MAIL FROM`
 in the SMTP server's log, and `tests/e2e/mail/generation.rs` refuses a draft
 older than a reply the owner sent from the phone, naming it ([§FS-sending.4](../functional-spec/FS-sending.md#4-the-thread-generation)).
 
-**Example.** `tests/e2e/gap_acknowledged.rs`, a state proof, cites
+**Example.** `tests/e2e/streams/gaps.rs`, a state proof, cites
 [§FS-record.3.4](../functional-spec/FS-record.md#34-gaps). The fake keeper reports a gap from 2026-12-01T08:00Z, and
 `messages` fails. `akoe ack-gap` while the fake session produces no network
 evidence leaves `messages` failing as unable to vouch. Once the fake session
@@ -462,7 +473,14 @@ CI installs pinned releases of `grund` and of `fissile`, `fissile` at 0.11.3
 with its built-in defaults, so a release of either never moves a gate under a
 pull request.
 
-Source: reading 2026-12-05; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-crates.3](AR-crates.md#3-the-toolchain).
+A file `fissile` finds over a soft budget is split along a seam it already
+has. A split that has to wait, such as one that would move citable sections,
+is recorded instead in `fissile`'s default soft registry,
+`docs/file-size-agent-exceptions.toml`, as a `deferred` exception naming the
+split and what it waits for. That registry is one of the built-in defaults, so
+no configuration of `fissile`'s own is added (reading 2026-12-06).
+
+Source: reading 2026-12-05 and 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-crates.3](AR-crates.md#3-the-toolchain).
 
 ### 9.2 The nightly run
 
@@ -524,6 +542,17 @@ a daemon with stores to recover is held, and a block that asks before
 ([§AR-overview.2.1](AR-overview.md#21-how-the-sockets-and-the-service-are-installed)).
 
 Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-overview.2.1](AR-overview.md#21-how-the-sockets-and-the-service-are-installed), [§AR-overview.5](AR-overview.md#5-startup-and-recovery).
+
+### 9.5 The docs name test files that exist
+
+Every test file `README.md`, `AGENTS.md` or a Markdown file under `docs/`
+names by its path, a `.rs` file under a `tests/` directory such as
+`tests/e2e/mail/settle.rs`, is a file of the repository. An integration test
+reads them all and fails naming each path that is not, so a test moved or
+renamed takes the docs with it, and a rule [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec) says a file holds is
+never sent to a file nobody wrote.
+
+Source: reading 2026-12-06; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-testing.9](AR-testing.md#9-continuous-integration).
 
 ## 10. The addressed-room proof
 

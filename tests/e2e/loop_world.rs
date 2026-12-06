@@ -4,19 +4,11 @@
 //! (§FS-loop.1.3, §FS-interfaces.2.3).
 //!
 //! ephor runs with a home, a registry and a `status.json` of its own, and
-//! this world's `bin/` first on its `PATH`. `bin/akoe-forge` is the command
-//! the printed blocks name: it keeps each request and answer, then becomes
-//! the built `akoe-forge`, so ephor's timeout still ends the real process,
-//! and every answer ephor read is held to ephor's vendored forge schema
-//! (§FS-interfaces.3). Told to lose the next reply's acknowledgement, it lets
-//! the built `akoe-forge` finish, keeps its answer, and gives ephor nothing
-//! but a failed call, as a connection lost after Akoe answered would. `bin/akoe` runs the built `akoe` and keeps each envelope
-//! `akoe attention` wrote, held to the answer schema (§FS-interfaces.8).
-//! `bin/rhei` is a runner that runs nothing and reports no live run, so
-//! ephor's work commands are bound. The registry has `me`, with no checkout,
-//! claiming the proposed fallback sources (§FS-privacy.5.4), and `supplier`,
-//! claiming the supplier's address. Every name, address and number is
-//! synthetic (§FS-privacy.3).
+//! this world's `bin/` first on its `PATH`, holding the [`commands`] that
+//! keep what ephor asked and what it was answered. The registry has `me`,
+//! with no checkout, claiming the proposed fallback sources
+//! (§FS-privacy.5.4), and `supplier`, claiming the supplier's address. Every
+//! name, address and number is synthetic (§FS-privacy.3).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,6 +17,12 @@ use std::time::{Duration, Instant};
 
 use akoe_testkit::{Akoed, FakeAccount, ImapConfig, Mail, Served, SmtpConfig};
 use serde_json::{Value, json};
+
+mod commands;
+mod config;
+
+use commands::{LOSE, install};
+use config::akoe_config;
 
 /// The owner's mailbox.
 pub const OWNER: &str = "owner@example.org";
@@ -319,118 +317,6 @@ impl Drop for World {
             self.check();
         }
     }
-}
-
-/// `akoe.toml` and the two accounts' files.
-fn akoe_config(
-    peers: &Served,
-    ca: &Path,
-    forge: &Path,
-    options: &Options,
-) -> (String, String, String) {
-    let main = format!(
-        r#"forge = "{}"
-accounts = ["mail-me", "wa-me"]
-
-[identities]
-mail = ["{OWNER}"]
-whatsapp = ["+15550100"]
-"#,
-        forge.display()
-    );
-    let timeout = |t: Option<u32>| {
-        t.map(|t| format!("timeout_seconds = {t}\n"))
-            .unwrap_or_default()
-    };
-    let mail_timeout = timeout(options.mail_timeout);
-    let mail = format!(
-        r#"network = "mail"
-{mail_timeout}
-[mail]
-address = "{OWNER}"
-imap = {{ host = "127.0.0.1", port = {}, tls = "implicit" }}
-smtp = {{ host = "127.0.0.1", port = {}, tls = "implicit" }}
-ca_file = "{}"
-
-[[scope]]
-provider = "mail-me"
-folders = ["INBOX"]
-sent = "Sent"
-archive = "Archive"
-selection = "all-delivered"
-"#,
-        peers.imap.port(),
-        peers.smtp.port(),
-        ca.display()
-    );
-    let timeout = timeout(options.chat_timeout);
-    let chat = format!(
-        r#"network = "whatsapp"
-identity = "+15550100"
-max_lease_age_seconds = {}
-{timeout}
-[[scope]]
-provider = "wa-me-direct"
-name = "direct"
-selection = "direct"
-"#,
-        options.lease_seconds
-    );
-    (main, mail, chat)
-}
-
-/// The file whose presence loses the next reply's acknowledgement.
-const LOSE: &str = "lose-acknowledgement";
-
-/// The three commands on ephor's `PATH` (see the module's doc).
-fn install(dir: &Path, d: &Akoed) {
-    let log = dir.join("forge-log");
-    let forge = format!(
-        "#!/usr/bin/env bash\n\
-         n=\"$(date +%s%N)-$$\"\n\
-         printf '%s' \"${{1:-}}\" > '{log}'/\"$n.cmd\"\n\
-         cat > '{log}'/\"$n.in\"\n\
-         if [ \"${{1:-}}\" = reply ] && rm '{lose}' 2>/dev/null; then\n\
-         \x20 '{real}' \"$@\" < '{log}'/\"$n.in\" > '{log}'/\"$n.out\" 2> '{log}'/\"$n.err\"\n\
-         \x20 : > '{log}'/\"$n.lost\"\n\
-         \x20 exit 1\n\
-         fi\n\
-         exec > >(tee '{log}'/\"$n.out\") 2> >(tee '{log}'/\"$n.err\" >&2) \
-         < '{log}'/\"$n.in\"\n\
-         exec '{real}' \"$@\"\n",
-        log = log.display(),
-        lose = dir.join(LOSE).display(),
-        real = d.binaries().forge.display()
-    );
-    let akoe = format!(
-        "#!/usr/bin/env bash\n\
-         '{real}' \"$@\"\n\
-         code=$?\n\
-         if [ \"${{1:-}}\" = attention ] && [ -s \"${{EPHOR_ANSWER:-}}\" ]; then\n\
-         \x20 cp \"$EPHOR_ANSWER\" '{log}'/\"$(date +%s%N)-$$.answer\"\n\
-         fi\n\
-         exit $code\n",
-        log = log.display(),
-        real = d.binaries().akoe.display()
-    );
-    let rhei = format!(
-        "#!/usr/bin/env bash\n\
-         printf '%s\\n' \"$*\" >> '{}'\n\
-         case \"${{1:-}}\" in\n\
-         \x20 runs) echo '[]' ;;\n\
-         \x20 *) exit 0 ;;\n\
-         esac\n",
-        dir.join("rhei.calls").display()
-    );
-    for (name, body) in [("akoe-forge", forge), ("akoe", akoe), ("rhei", rhei)] {
-        executable(&dir.join("bin").join(name), &body);
-    }
-}
-
-fn executable(path: &Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    fs::write(path, body).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// `2026-12-01T09:00:00Z` as a mail's `Date`, `01 Dec 2026 09:00:00 +0000`,

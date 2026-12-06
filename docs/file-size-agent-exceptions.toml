@@ -1,0 +1,11 @@
+fissile_exceptions_version = 2
+[[exceptions]]
+path = "docs/functional-spec/FS-interfaces.md"
+match = "exact"
+rules = ["citable-spec"]
+kind = "deferred"
+max_accepted = { value = 1000, unit = "lines" }
+until = "§4 and §7, the command line for programs and the person's commands, are a declaration of their own under docs/functional-spec/, and every §FS-interfaces.4.* and §FS-interfaces.7.* citation in the specs, the architecture, the crates and the tests has been repointed at it, in a change of its own made once the branches finishing the mail slice have merged."
+reason = """
+The boundary this document needs does not exist yet. Its second subject is the command line: §4, what programs run (akoe send, thread, operation, wait, and how akoe fails; 211 lines), and §7, the commands a person runs (97 lines). Lifting both leaves the forge protocol, its sources and answers, labels, the no-library rule and the akoe:attention row at about 600 lines, under the budget. They cannot leave as a section move. An FS declaration's numbered sections are its stable citable coordinates, so the two sections need a declaration of their own, and every citation of them, 222 in 73 files, has to be rewritten by hand: grund fmt re-derives link targets but never an authored ID. The mail slice is being finished on several branches at once that cite these sections, and a rename on one of them would merge cleanly as text and leave every citation another adds pointing at a section that moved, which grund check finds only after the merge. So the split is a restructure with its own review, made on one tree once those branches are in, not part of a hygiene pass.
+"""

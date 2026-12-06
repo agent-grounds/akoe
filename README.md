@@ -119,7 +119,9 @@ target/debug/akoe status
 `akoed &` returns before the daemon answers: it opens its sockets last, after
 its stores and recovery, and a socket's path appears only once `akoed` answers
 on it ([§AR-overview.2.1](docs/architecture/AR-overview.md#21-how-the-sockets-and-the-service-are-installed)). So the first client waits for `read.sock`, and stops
-waiting if `akoed` exits, whose error then says why.
+waiting if `akoed` exits, whose error then says why. Where `CARGO_TARGET_DIR`
+is set, the binaries are in `$CARGO_TARGET_DIR/debug/` rather than
+`target/debug/`.
 
 The configuration is `$AKOE_HOME/.config/akoe/akoe.toml` and a file per
 account beside it ([§FS-privacy.2.1](docs/functional-spec/FS-privacy.md#21-configuration-secrets-and-record)).
