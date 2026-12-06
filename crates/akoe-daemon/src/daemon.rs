@@ -42,6 +42,10 @@ struct State {
     out: Vec<AccountName>,
     /// The accounts the configuration names whose store did not open.
     unopened: Vec<Unopened>,
+    /// When an item last left `attention`'s list at a time no record keeps:
+    /// an account whose store did not open was opened or dropped, or an
+    /// account with items was dropped (§AR-rpc.2.4).
+    left_at: Option<Timestamp>,
 }
 
 /// Why an account out for its restart cannot answer, without its name
@@ -58,7 +62,8 @@ pub struct Unopened {
     pub account: akoe_config::Account,
     /// Why its store did not open, without the account's name.
     pub why: String,
-    /// When it did not open.
+    /// When it first did not open; a `reload` that fails to open it again
+    /// keeps it, since nothing joined the list (§AR-rpc.2.4).
     pub since: Timestamp,
 }
 
@@ -105,6 +110,7 @@ impl Daemon {
                 accounts,
                 out: Vec::new(),
                 unopened: Vec::new(),
+                left_at: None,
             }),
         }))
     }
@@ -232,8 +238,10 @@ impl Daemon {
     /// Puts `config` in place, with `started` beside the actors still in
     /// place, in the configuration's order, and `unopened` the accounts whose
     /// store did not open just now; an account named before as not open, and
-    /// still with no actor, stays so. Hands back every actor the
-    /// configuration no longer names, for the caller to stop.
+    /// still with no actor, stays so, from when it first did not open, and one
+    /// that opened or left the configuration takes its item off the list now
+    /// (§AR-rpc.2.4). Hands back every actor the configuration no longer
+    /// names, for the caller to stop.
     pub fn install(
         &self,
         config: Config,
@@ -246,25 +254,47 @@ impl Daemon {
         let mut ordered = Vec::with_capacity(config.accounts.len());
         let mut closed = Vec::new();
         let before = std::mem::take(&mut state.unopened);
+        let was = |name: &AccountName| before.iter().find(|u| &u.account.name == name);
         for account in &config.accounts {
             if let Some(i) = pool.iter().position(|r| r.handle.name() == &account.name) {
                 ordered.push(pool.swap_remove(i));
-            } else if let Some(u) = unopened
-                .iter()
-                .chain(&before)
-                .find(|u| u.account.name == account.name)
-            {
+            } else if let Some(u) = unopened.iter().find(|u| u.account.name == account.name) {
+                // Not opening again changes why, and lists nothing new.
                 closed.push(Unopened {
                     account: account.clone(),
-                    ..u.clone()
+                    why: u.why.clone(),
+                    since: was(&account.name).map_or(u.since, |b| b.since),
+                });
+            } else if let Some(b) = was(&account.name) {
+                closed.push(Unopened {
+                    account: account.clone(),
+                    ..b.clone()
                 });
             }
+        }
+        if before
+            .iter()
+            .any(|b| !closed.iter().any(|c| c.account.name == b.account.name))
+        {
+            state.left_at = Some(self.0.clock.now());
         }
         state.accounts = ordered;
         state.unopened = closed;
         state.config = Arc::new(config);
         state.out.clear();
         pool
+    }
+
+    /// Notes that an item left `attention`'s list just now at a time no
+    /// record keeps, as when an account with items is dropped (§AR-rpc.2.4).
+    pub fn note_left(&self) {
+        let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
+        state.left_at = Some(self.0.clock.now());
+    }
+
+    /// When an item last left `attention`'s list at a time no record keeps.
+    pub fn left_at(&self) -> Option<Timestamp> {
+        self.state().left_at
     }
 
     /// Takes every actor out, for shutdown; each is out, as for a restart,

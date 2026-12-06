@@ -12,7 +12,9 @@
 //! in ephor as last read (§AR-overview.5.1). A merge is
 //! never an item (ruling V-D03). An item names its account, when it began, the
 //! command that clears it and whether it asks for the person; none carries a
-//! message's words. A reply's row is the source holding the unit it answered,
+//! message's words. The list's time is the newest an item joined or left, from
+//! the records and, where no record keeps it, from `akoed`: an account opened
+//! or dropped. A reply's row is the source holding the unit it answered,
 //! joined to that unit's id, unless it was admitted on a merged thread after
 //! the merge, when Akoe cannot know which row its send was saved on.
 
@@ -50,10 +52,19 @@ pub async fn attention(ctx: &Ctx, _req: AttentionRequest) -> Result<AttentionAns
         items.extend(mine);
         changed_at = changed_at.max(changed);
     }
+    // An item that left with no record keeping when, as an account dropped (§AR-rpc.2.4).
+    changed_at = changed_at.max(ctx.daemon.left_at());
     Ok(AttentionAnswer { items, changed_at })
 }
 
 type Items = (Vec<AttentionItem>, Option<akoe_model::Timestamp>);
+
+/// Whether the account's record lists any item now; one that cannot be read
+/// may, so it says yes. A reload asks it of an account it drops, whose items
+/// then leave the list at a time no record keeps (§AR-rpc.2.4).
+pub(crate) fn lists_anything(ctx: &mut AccountCtx) -> bool {
+    items_of(ctx).map_or(true, |(items, _)| !items.is_empty())
+}
 
 /// An account whose store did not open: it asks for the person, who makes the
 /// store usable and runs `reload`, since its own items cannot be read

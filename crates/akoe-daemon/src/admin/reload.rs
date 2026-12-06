@@ -79,11 +79,17 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
         .collect();
     let (mut started, mut failed, mut unopened) = (Vec::new(), Vec::new(), Vec::new());
     let mut busy: Vec<AccountName> = Vec::new();
+    let mut left = false;
     for actor in daemon.take(&out) {
-        if let Err(running) = actor.stop_within(restart_wait()).await {
-            busy.push(running.handle.name().clone());
-            failed.push(still_busy(running.handle.name(), "restarted"));
-            started.push(running);
+        let name = actor.handle.name().clone();
+        match actor.stop_within(restart_wait()).await {
+            // A dropped account's items leave the list with it (§AR-rpc.2.4).
+            Ok(listed) => left |= listed && answer.stopped.contains(&name),
+            Err(running) => {
+                failed.push(still_busy(&name, "restarted"));
+                busy.push(name);
+                started.push(running);
+            }
         }
     }
     for name in answer.started.iter().chain(&answer.changed) {
@@ -125,8 +131,11 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
             None => installed.accounts.push(before.clone()),
         }
     }
-    for left in daemon.install(installed, started, unopened) {
-        left.stop().await;
+    if left {
+        daemon.note_left();
+    }
+    for gone in daemon.install(installed, started, unopened) {
+        gone.stop().await;
     }
     for (account, owner) in kept {
         // Reached by name at its own visit, so a slow one holds no other (§AR-overview.5.1).

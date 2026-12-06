@@ -137,12 +137,13 @@ impl WeakHandle {
 /// A running actor: its handle, and its task, which ends once every handle is
 /// dropped and its inbox is empty, after recording again any outcome whose
 /// record did not commit, so a stop leaves recovery no known outcome to
-/// settle `unknown` (§AR-ledger.3.1).
+/// settle `unknown` (§AR-ledger.3.1), and answers whether its record listed
+/// anything for `attention` as it closed (§AR-rpc.2.4).
 #[derive(Debug)]
 pub struct Running {
     /// The handle requests go through.
     pub handle: AccountHandle,
-    task: JoinHandle<()>,
+    task: JoinHandle<bool>,
 }
 
 impl Running {
@@ -155,24 +156,29 @@ impl Running {
         Line::new("actor stopped").account(&name).info();
     }
 
-    /// As [`Self::stop`], waiting at most `limit`: an actor something still
-    /// holds after it, such as an attempt that has not ended, is handed back
-    /// running, its store still open, for the caller to put back in place
-    /// (§AR-overview.5.1).
-    pub async fn stop_within(self, limit: Duration) -> Result<(), Running> {
+    /// As [`Self::stop`], waiting at most `limit`, and answers whether the
+    /// record listed anything for `attention` as it closed (§AR-rpc.2.4): an
+    /// actor something still holds after it, such as an attempt that has not
+    /// ended, is handed back running, its store still open, for the caller to
+    /// put back in place (§AR-overview.5.1).
+    pub async fn stop_within(self, limit: Duration) -> Result<bool, Running> {
         let Running { handle, mut task } = self;
         let name = handle.name.clone();
         let weak = handle.downgrade();
         drop(handle);
-        if tokio::time::timeout(limit, &mut task).await.is_err() {
-            if let Some(handle) = weak.upgrade() {
-                Line::new("actor still busy").account(&name).warn();
-                return Err(Running { handle, task });
+        let ended = match tokio::time::timeout(limit, &mut task).await {
+            Ok(ended) => ended,
+            Err(_) => {
+                if let Some(handle) = weak.upgrade() {
+                    Line::new("actor still busy").account(&name).warn();
+                    return Err(Running { handle, task });
+                }
+                task.await
             }
-            let _ = task.await;
-        }
+        };
         Line::new("actor stopped").account(&name).info();
-        Ok(())
+        // An actor that ended without saying may have listed something.
+        Ok(ended.unwrap_or(true))
     }
 }
 
@@ -195,6 +201,7 @@ pub fn spawn(mut ctx: AccountCtx) -> Running {
         }
         // An outcome held unrecorded is recorded before the store closes (§AR-ledger.3.1).
         crate::send::record_unrecorded(&mut ctx);
+        crate::read::lists_anything(&mut ctx)
     });
     if keeps {
         // The session starts without a lease and earns one (§AR-overview.5).
