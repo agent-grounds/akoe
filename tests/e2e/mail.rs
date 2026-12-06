@@ -4,11 +4,15 @@
 //! Each test plays the example or the rule of the FS point it cites; the
 //! world they share is [`world`].
 
+mod activation;
+mod cost;
+mod logs;
 mod names;
 mod own;
 mod read;
 mod retire;
 mod rooms;
+mod scope;
 mod settle;
 mod titles;
 mod world;

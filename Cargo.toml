@@ -110,6 +110,10 @@ path = "tests/e2e/main.rs"
 name = "integration"
 path = "tests/integration/main.rs"
 
+[[test]]
+name = "network"
+path = "tests/network/main.rs"
+
 [dev-dependencies]
 akoe-model.workspace = true
 akoe-rpc.workspace = true

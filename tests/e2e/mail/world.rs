@@ -60,8 +60,27 @@ pub struct World {
 
 impl World {
     /// `mail-me` reading `scope`, the `[[scope]]` table's keys after its
-    /// provider, on peers set up by `imap`; not yet started.
+    /// provider, on peers set up by `imap`, paired; not yet started.
     pub fn with(imap: ImapConfig, scope: &str) -> Self {
+        let w = Self::peers(imap);
+        w.configure(scope);
+        let secrets = w.d.secrets_dir("mail-me");
+        std::fs::create_dir_all(&secrets).unwrap();
+        std::fs::write(secrets.join("secret"), "app-password\n").unwrap();
+        w
+    }
+
+    /// `mail-me` declared with no scope and not paired, started: it reads
+    /// nothing until `akoe pair` (§FS-record.7.3).
+    pub fn declared() -> Self {
+        let mut w = Self::peers(ImapConfig::default());
+        w.d.write_config(MAIN, &[("mail-me", &w.declared_file())])
+            .unwrap();
+        w.d.start().unwrap();
+        w
+    }
+
+    fn peers(imap: ImapConfig) -> Self {
         let peers = Served::start(imap, SmtpConfig::default());
         for (folder, validity) in [("INBOX", 7), ("Archive", 8), ("Sent", 9)] {
             peers.imap.create(folder, validity);
@@ -69,16 +88,11 @@ impl World {
         let d = Akoed::new().expect("the test binaries are built");
         let ca = d.home().join("ca.pem");
         std::fs::write(&ca, peers.ca.root_pem()).unwrap();
-        let w = Self {
+        Self {
             d,
             peers,
             schemas: EphorSchemas::load(),
-        };
-        w.configure(scope);
-        let secrets = w.d.secrets_dir("mail-me");
-        std::fs::create_dir_all(&secrets).unwrap();
-        std::fs::write(secrets.join("secret"), "app-password\n").unwrap();
-        w
+        }
     }
 
     /// `mail-me` reading all delivered mail plus Sent, started.
@@ -88,16 +102,24 @@ impl World {
         w
     }
 
-    /// The account file with `scope`, replacing the configuration.
-    pub fn account_file(&self, scope: &str) -> String {
+    /// The account file with no scope: the account and its servers.
+    pub fn declared_file(&self) -> String {
         format!(
             "network = \"mail\"\nsenders = [\"crop-warden\"]\n\n[mail]\naddress = \"{OWNER}\"\n\
              imap = {{ host = \"127.0.0.1\", port = {}, tls = \"implicit\" }}\n\
              smtp = {{ host = \"127.0.0.1\", port = {}, tls = \"implicit\" }}\n\
-             ca_file = {:?}\n\n[[scope]]\nprovider = \"mail-me\"\n{scope}",
+             ca_file = {:?}\n",
             self.peers.imap.port(),
             self.peers.smtp.port(),
             self.d.home().join("ca.pem").to_str().unwrap(),
+        )
+    }
+
+    /// The account file with `scope`.
+    pub fn account_file(&self, scope: &str) -> String {
+        format!(
+            "{}\n[[scope]]\nprovider = \"mail-me\"\n{scope}",
+            self.declared_file()
         )
     }
 
