@@ -144,5 +144,8 @@ systemctl enable --now akoed
 usermod -aG akoe-read,akoe-send <owner>
 ```
 
+The package cannot know who the owner is, so `usermod` puts them in both
+groups, and the owner has them from their next login ([§FS-loop.1.1](docs/functional-spec/FS-loop.md#11-installing-akoe)).
+
 The unit has no `RuntimeDirectory`: `/run/akoe` is the tmpfiles entry's, so
 `systemd-tmpfiles --create` runs before the first start, as every boot does.

@@ -2,7 +2,8 @@
 //! systemd container, `akoed` started by its unit as Akoe's own user, each
 //! socket's owner, group and mode checked, and the owner, a stranger and
 //! Akoe's user each let in or kept out by them (§FS-privacy.2.2,
-//! §FS-privacy.2.1, §FS-interfaces.4.5).
+//! §FS-privacy.2.1, §FS-interfaces.4.5). The owner is put in both groups by
+//! hand, as the install's last step, and finds nothing paired (§FS-loop.1.1).
 //!
 //! It runs only with `AKOE_INSTALL_TESTS=1`, and needs `podman` and an image
 //! with systemd and a C library no older than the build host's:
@@ -155,12 +156,18 @@ fn the_packaging_creates_akoe_s_user_its_groups_and_sockets_with_their_modes() {
     for g in ["akoe", "akoe-read", "akoe-send"] {
         assert!(groups.split_whitespace().any(|x| x == g), "{groups}");
     }
-    c.ok(
-        "useradd -m -G akoe-read,akoe-send owner && useradd -m -G akoe-read reader \
-          && useradd -m stranger",
-    );
+    c.ok("useradd -m owner && useradd -m -G akoe-read reader && useradd -m stranger");
+    // §FS-loop.1.1: the package cannot name the owner, who is put in both groups by hand.
+    c.ok("usermod -aG akoe-read,akoe-send owner");
+    let groups = c.ok("runuser -u owner -- id -nG");
+    for g in ["akoe-read", "akoe-send"] {
+        assert!(groups.split_whitespace().any(|x| x == g), "{groups}");
+    }
+    // §FS-loop.1.1: nothing is paired yet, and status says so as indented JSON.
+    let (code, out, err) = c.sh("runuser -u owner -- akoe status");
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, "{\n  \"accounts\": []\n}\n", "{err}");
     // The owner reads; Akoe's admin socket refuses it and says how to run it.
-    assert_eq!(c.sh("runuser -u owner -- akoe status").0, 0);
     let (code, _, err) = c.sh("runuser -u owner -- akoe retire mail-me:k1");
     assert_eq!(code, 69, "{err}");
     assert_eq!(
