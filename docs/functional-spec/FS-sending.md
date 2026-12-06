@@ -561,6 +561,11 @@ Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply
   `<1@münchen.example.org>`; the owner's reply goes out with
   `In-Reply-To: <1@münchen.example.org>`, and `k1` shows the reply read back
   from Sent, then her answer to it, which names only the reply's id
+  (reading 2026-12-07). Only the newest message's own id makes a reply need
+  `SMTPUTF8`: an older id past 7-bit, such as the one a thread began under,
+  is named only beside a newest one past 7-bit. Where Bo answers Ana's
+  question under `<b2@example.org>`, the owner's reply to him names his id
+  alone and goes out through a server with or without `SMTPUTF8`
   (reading 2026-12-07).
 - The newest message is the newest one the answer shows. A mail deleted from
   the server is no longer read ([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)) and is never the one a reply

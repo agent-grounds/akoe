@@ -431,7 +431,12 @@ all four messages.
   `In-Reply-To` and `References` as it was written, in UTF-8 (RFC 6532), one
   id to a line, where lettre would write an RFC 2047 encoded word that no
   reader takes for an id; its attempt then declares `SMTPUTF8`, as an address
-  past ASCII does (below). An id read with U+FFFD for bytes that were not
+  past ASCII does (below). An older id past 7-bit, one the newest message's
+  `References` or `In-Reply-To` name, is named in the reply's `References`
+  only where the newest message's own id is past 7-bit too, which needs
+  `SMTPUTF8` anyway: a reply to a 7-bit id stays 7-bit, so a server without
+  `SMTPUTF8` sends it, threaded under the newest message's id, however the
+  thread began ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), reading 2026-12-07). An id read with U+FFFD for bytes that were not
   UTF-8 is not the id its sender wrote, and a reply leaves it out, as it
   leaves a digest out. Akoe's record does not depend on the two headers: the
   reply's own `Message-ID` joins the conversation's aliases when it is

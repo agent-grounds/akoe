@@ -1,7 +1,8 @@
 //! The mail sender against the scripted peers: the frozen bytes, and the one
 //! SMTP attempt and its classification (§AR-networks.4, §AR-networks.2,
 //! §FS-sending.2, §FS-sending.11). Its follow-ups on IMAP are
-//! [`crate::follow_up`]'s.
+//! [`crate::follow_up`]'s, and a reply naming an id past 7-bit is
+//! [`crate::eight_bit`]'s.
 
 use std::time::Duration;
 
@@ -13,7 +14,6 @@ use akoe_model::{OperationNumber, PersonId};
 use akoe_net::Sender;
 use akoe_net::send::{Admitted, Attempt, Frozen, ReplyContext};
 use akoe_testkit::smtp::{Reaction, SmtpFault, Step};
-use akoe_testkit::{ImapConfig, SmtpConfig};
 use mail_parser::MessageParser;
 
 use crate::common::{OWNER, World};
@@ -82,83 +82,6 @@ async fn a_reply_is_rendered_as_reply_all_with_its_message_id() {
     assert_eq!(m.in_reply_to().as_text(), Some("o12@supplier.example.org"));
     assert!(m.date().is_some());
     assert_eq!(m.body_text(0).unwrap().trim(), "Thanks, confirmed.");
-}
-
-/// A reply to a mail whose `Message-ID` is 8-bit, as a sender on an SMTPUTF8
-/// domain writes it, names that id in `In-Reply-To` and `References` as it was
-/// written, in UTF-8, as RFC 6532 lets a message carry it, never as an RFC
-/// 2047 encoded word, which no reader takes for an id. An id read with U+FFFD
-/// for bytes that were not UTF-8 is not the one its sender wrote, and is left
-/// out as a digest is, so a thread holding only such an id leaves the bytes
-/// 7-bit (§AR-networks.4.1).
-#[tokio::test]
-async fn a_reply_to_an_eight_bit_id_names_it_raw_in_the_threading_headers() {
-    let w = World::new().await;
-    let sender = w.adapter().sender;
-    let mut op = reply(11);
-    let Some(ReplyContext::Mail(h)) = &mut op.context else {
-        unreachable!()
-    };
-    h.message_id = Some("<1@m\u{fc}nchen.example.org>".parse().unwrap());
-    h.references = vec![
-        "<0@example.org>".parse().unwrap(),
-        "<\u{fffd}t\u{fffd}@spam.example.org>".parse().unwrap(),
-    ];
-    let f = sender.render(&op).unwrap();
-    let head = String::from_utf8(f.bytes.clone()).unwrap();
-    assert!(!head.contains("=?"), "{head}");
-    let m = MessageParser::default().parse(&f.bytes).unwrap();
-    assert_eq!(
-        m.in_reply_to().as_text(),
-        Some("1@m\u{fc}nchen.example.org")
-    );
-    let refs = m.references().as_text_list().unwrap_or_default();
-    assert_eq!(refs, ["0@example.org", "1@m\u{fc}nchen.example.org"]);
-
-    let Some(ReplyContext::Mail(h)) = &mut op.context else {
-        unreachable!()
-    };
-    h.message_id = Some("<2@example.org>".parse().unwrap());
-    let f = sender.render(&op).unwrap();
-    assert!(f.bytes.is_ascii(), "{}", String::from_utf8_lossy(&f.bytes));
-    let m = MessageParser::default().parse(&f.bytes).unwrap();
-    let refs = m.references().as_text_list().unwrap_or_default();
-    assert_eq!(refs, ["0@example.org", "2@example.org"]);
-}
-
-/// A reply naming an id past ASCII has no 7-bit form, as an address's local
-/// part past ASCII has none: its attempt declares `SMTPUTF8` where the server
-/// offers it, and is rejected before `MAIL FROM` where it does not, nothing
-/// sent (§AR-networks.4.1).
-#[tokio::test]
-async fn a_reply_naming_an_eight_bit_id_declares_smtputf8_or_is_rejected() {
-    let mut op = reply(12);
-    let Some(ReplyContext::Mail(h)) = &mut op.context else {
-        unreachable!()
-    };
-    h.message_id = Some("<1@m\u{fc}nchen.example.org>".parse().unwrap());
-    let w = World::new().await;
-    let mut sender = w.adapter().sender;
-    let f = sender.render(&op).unwrap();
-    assert_eq!(
-        sender.attempt(&f).await,
-        Attempt::Accepted { network_id: None }
-    );
-    let mail = w.smtp.log().starting("MAIL FROM");
-    assert!(mail[0].ends_with(" SMTPUTF8"), "{mail:?}");
-
-    let plain = SmtpConfig {
-        smtputf8: false,
-        ..SmtpConfig::default()
-    };
-    let old = World::with(ImapConfig::default(), plain).await;
-    let why = "the SMTP server offers no SMTPUTF8 for a message id past ASCII";
-    assert_eq!(
-        old.adapter().sender.attempt(&f).await,
-        Attempt::Rejected { why: why.into() }
-    );
-    assert_eq!(old.smtp.log().count("MAIL"), 0);
-    assert!(old.smtp.submissions().is_empty());
 }
 
 /// A new mail goes where `--to` and `--cc` say; one with no recipient, or

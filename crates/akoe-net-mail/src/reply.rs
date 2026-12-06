@@ -87,16 +87,23 @@ fn nameable(id: &NativeId) -> bool {
 }
 
 /// The `References` of a reply: the newest message's, then its id, each one
-/// a reply may name (§AR-networks.4.1).
+/// a reply may name. An older id past 7-bit is named only where the newest
+/// message's own is past 7-bit too, which needs `SMTPUTF8` anyway: a reply to
+/// a 7-bit id stays 7-bit, so a server without it sends the reply, whatever
+/// ids the thread began under (§FS-sending.11.1, §AR-networks.4.1).
 fn references(h: &MailHeaders) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let parent = h.message_id.iter();
-    let ids = if h.references.is_empty() {
-        h.in_reply_to.iter().chain(parent)
+    let parent = h.message_id.as_ref().filter(|id| nameable(id));
+    let utf8 = parent.is_some_and(|id| !id.as_str().is_ascii());
+    let older = if h.references.is_empty() {
+        &h.in_reply_to
     } else {
-        h.references.iter().chain(parent)
+        &h.references
     };
-    for id in ids.filter(|id| nameable(id)) {
+    let older = older
+        .iter()
+        .filter(|id| nameable(id) && (utf8 || id.as_str().is_ascii()));
+    for id in older.chain(parent) {
         if !out.iter().any(|o| o == id.as_str()) {
             out.push(id.as_str().to_owned());
         }
@@ -244,5 +251,23 @@ mod tests {
                 "<1@m\u{fc}nchen.example.org>"
             ]
         );
+    }
+
+    #[test]
+    fn references_of_a_reply_to_a_seven_bit_id_name_no_older_eight_bit_one() {
+        // §AR-networks.4.1: a reply to a 7-bit id stays 7-bit, whatever ids the thread began
+        // under, so a server without SMTPUTF8 sends it (§FS-sending.11.1).
+        let mut h = headers();
+        h.references = vec![
+            "<0@m\u{fc}nchen.example.org>".parse().unwrap(),
+            "<a1@example.org>".parse().unwrap(),
+        ];
+        assert_eq!(
+            references(&h),
+            vec!["<a1@example.org>", "<o12@supplier.example.org>"]
+        );
+        h.references = vec![];
+        h.in_reply_to = vec!["<0@m\u{fc}nchen.example.org>".parse().unwrap()];
+        assert_eq!(references(&h), vec!["<o12@supplier.example.org>"]);
     }
 }

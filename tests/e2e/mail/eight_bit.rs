@@ -101,3 +101,45 @@ fn a_reply_naming_an_eight_bit_id_is_rejected_by_a_server_without_smtputf8() {
     assert_eq!(w.peers.smtp.log().count("MAIL"), 0);
     assert!(w.peers.smtp.submissions().is_empty());
 }
+
+#[test]
+fn a_reply_to_a_seven_bit_mail_in_a_thread_begun_under_an_eight_bit_id_needs_no_smtputf8() {
+    // §FS-sending.11.1: only a newest message whose `Message-ID` is past 7-bit makes the
+    // reply need `SMTPUTF8`; Bo's answer to Ana's question is 7-bit, so the reply to it goes
+    // out through a server without it, threaded under Bo's id (§FS-sending.11).
+    let w = World::started_with(SmtpConfig {
+        smtputf8: false,
+        ..SmtpConfig::default()
+    });
+    w.deliver("INBOX", &question(), "2026-12-01T09:00:00Z");
+    let bo = Mail::new()
+        .id("<b2@example.org>")
+        .from("bo@example.org")
+        .to(OWNER)
+        .subject("Re: Crates")
+        .date("Tue, 01 Dec 2026 10:00:00 +0000")
+        .in_reply_to("<1@m\u{fc}nchen.example.org>")
+        .references("<1@m\u{fc}nchen.example.org>")
+        .text("Ten from me.");
+    w.deliver("INBOX", &bo, "2026-12-01T10:00:00Z");
+    let answer = w.refresh();
+    let k1 = find(&answer, "k1");
+    assert_eq!(words(k1), ["How many crates?", "Ten from me."]);
+    let (code, answer) = w.reply(&descriptor(k1), "Twenty, then.");
+    assert_eq!(
+        (code, &answer["status"]),
+        (0, &Value::from("accepted")),
+        "{answer}"
+    );
+    let submitted = &w.peers.smtp.submissions()[0];
+    let sent = String::from_utf8_lossy(&submitted.data);
+    for header in ["In-Reply-To", "References"] {
+        let named = format!("\r\n{header}: <b2@example.org>\r\n");
+        assert!(
+            sent.contains(&named),
+            "{header} names Bo's id alone: {sent}"
+        );
+    }
+    let mail_from = w.peers.smtp.log().starting("MAIL FROM");
+    assert!(!mail_from[0].contains("SMTPUTF8"), "{mail_from:?}");
+}
