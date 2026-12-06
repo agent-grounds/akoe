@@ -117,11 +117,13 @@ messages and the descriptor.
   not the request's text. Shown or not, it is placed, and counts toward
   `updated_at`, by that `Date` rather than by an `INTERNALDATE`, which the
   server stamps whenever the copy is filed, a minute or more later where the
-  first filing failed. So filing the copy moves neither the row nor a message,
+  first filing failed; a tie with another message at that second goes by the
+  `Message-ID` it was rendered with, the native id its copy is read under
+  (reading 2026-12-07). So filing the copy moves neither the row nor a message,
   and ephor neither marks a draft stale nor shows the row unread for it. Where
   the frozen bytes carry no readable `Date`, its acceptance time stands in.
 
-Source: reading 2026-12-05; [§AR-forge.2](AR-forge.md#2-messages), [§FS-interfaces.3.1](../functional-spec/FS-interfaces.md#31-messages), [§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments).
+Source: reading 2026-12-05 and 2026-12-07; [§AR-forge.2](AR-forge.md#2-messages), [§FS-interfaces.3.1](../functional-spec/FS-interfaces.md#31-messages), [§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments).
 
 ## 3. `reply`
 
