@@ -58,11 +58,7 @@ fn operation_exits_by_the_recorded_outcome_and_the_person_s_finding() {
     assert_eq!(s.akoe(&["resolve", ACCOUNT, "4", "not-sent"]).code, 0);
     let found = operation(&s, &["--key", "lead-3"]);
     assert_eq!(found.code, 0, "found sent: {found:?}");
-    assert_eq!(
-        found.json()["finding"]["finding"],
-        json!("sent"),
-        "{found:?}"
-    );
+    assert_eq!(found.json()["finding"], json!("sent"), "{found:?}");
     let not_sent = operation(&s, &["--key", "lead-4"]);
     assert_eq!(
         not_sent.code, 3,

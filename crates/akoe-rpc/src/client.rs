@@ -154,16 +154,23 @@ impl Client {
 /// One answer line. A connection that ends before the line does is one that
 /// broke, as when `akoed` is killed under the request, never an answer that
 /// cannot be read: it exits 69 (§FS-interfaces.1.1.1, §AR-rpc.3), and its words
-/// carry `connection closed`, which ephor reads as unreachable.
+/// carry `connection closed`, which ephor reads as unreachable. A line that
+/// reaches the frame's limit unended is an answer that cannot be read, 70.
 fn read_line(reader: &mut impl BufRead) -> Result<String, ClientError> {
     let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 || !line.ends_with('\n') {
-        return Err(ClientError::Io(io::Error::new(
+    reader.read_line(&mut line)?;
+    if line.ends_with('\n') {
+        Ok(line)
+    } else if line.len() as u64 >= MAX_LINE_BYTES {
+        Err(ClientError::Malformed(format!(
+            "akoed's answer runs past {MAX_LINE_BYTES} bytes"
+        )))
+    } else {
+        Err(ClientError::Io(io::Error::new(
             io::ErrorKind::UnexpectedEof,
             "connection closed before akoed answered",
-        )));
+        )))
     }
-    Ok(line)
 }
 
 #[cfg(test)]
@@ -219,5 +226,14 @@ mod tests {
         assert!(matches!(err, ClientError::Io(_)), "{err:?}");
         assert_eq!(err.exit_code(), 69);
         assert!(err.to_string().contains("connection closed"), "{err}");
+    }
+
+    #[test]
+    fn an_answer_past_the_frame_s_limit_cannot_be_read_and_exits_70() {
+        // §FS-interfaces.1.1.1: an answer that cannot be read is no broken connection.
+        let mut reader = BufReader::new(io::repeat(b'x').take(MAX_LINE_BYTES));
+        let err = read_line(&mut reader).unwrap_err();
+        assert!(matches!(err, ClientError::Malformed(_)), "{err:?}");
+        assert_eq!(err.exit_code(), 70);
     }
 }

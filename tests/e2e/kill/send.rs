@@ -157,10 +157,7 @@ fn a_killed_send_found_not_sent_is_sent_once_more_and_found_sent_is_done() {
     let resolved = akoe(&d, &["resolve", "mail-me", "1", "not-sent"]);
     assert_eq!(resolved.code, 0, "{resolved:?}");
     let op = operation(&d, "mail-me", &["1"]);
-    assert_eq!(
-        (op.code, &op.out["finding"]["finding"]),
-        (3, &json!("not-sent"))
-    );
+    assert_eq!((op.code, &op.out["finding"]), (3, &json!("not-sent")));
     let again = send(&d, "Three sacks, please.");
     assert_eq!(
         (again.code, &again.out["operation"]),
