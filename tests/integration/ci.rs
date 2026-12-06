@@ -1,0 +1,110 @@
+//! The workflows run what §AR-testing.9 says they run: every pull request the
+//! layers that need only the fakes, and every night and before a release the
+//! layers that need more, each with the switch that makes it run rather than
+//! skip (§AR-testing.9.2).
+//!
+//! The workflows are read as text, top-level keys and jobs by their indent,
+//! which is all the shape the checks need.
+
+use std::path::Path;
+
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+
+fn read(path: &str) -> String {
+    let full = Path::new(ROOT).join(path);
+    std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("{}: {e}", full.display()))
+}
+
+/// The lines under the top-level `key:`, up to the next top-level key.
+fn section<'a>(text: &'a str, key: &str) -> Vec<&'a str> {
+    let header = format!("{key}:");
+    let mut lines = text.lines().skip_while(|l| l.trim_end() != header);
+    assert!(lines.next().is_some(), "no top-level `{header}`");
+    lines
+        .take_while(|l| l.is_empty() || l.starts_with(' ') || l.starts_with('#'))
+        .collect()
+}
+
+/// Each job under `jobs:`, by name, with its lines.
+fn jobs(text: &str) -> Vec<(String, Vec<&str>)> {
+    let mut found: Vec<(String, Vec<&str>)> = Vec::new();
+    for line in section(text, "jobs") {
+        let indent = line.len() - line.trim_start().len();
+        if indent == 2 && line.trim_end().ends_with(':') {
+            found.push((line.trim().trim_end_matches(':').to_owned(), Vec::new()));
+        } else if let Some((_, body)) = found.last_mut() {
+            body.push(line);
+        }
+    }
+    found
+}
+
+fn job<'a>(jobs: &'a [(String, Vec<&'a str>)], name: &str) -> &'a [&'a str] {
+    jobs.iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, body)| body.as_slice())
+        .unwrap_or_else(|| panic!("nightly.yml has no `{name}` job"))
+}
+
+fn sets(body: &[&str], key: &str, value: &str) -> bool {
+    body.iter()
+        .any(|l| l.trim() == format!("{key}: {value}") || l.trim() == format!("{key}: \"{value}\""))
+}
+
+#[test]
+fn the_layers_a_pull_request_skips_run_nightly_and_before_a_release() {
+    // §AR-testing.9.2: the network layer, the ephor loop and the install test, never on a push.
+    let nightly = read(".github/workflows/nightly.yml");
+    let on = section(&nightly, "on").join("\n");
+    for trigger in [
+        "schedule:",
+        "- cron:",
+        "workflow_dispatch:",
+        "workflow_call:",
+    ] {
+        assert!(
+            on.contains(trigger),
+            "nightly.yml is not run on `{trigger}`"
+        );
+    }
+    for trigger in ["push:", "pull_request:"] {
+        assert!(!on.contains(trigger), "nightly.yml runs on `{trigger}`");
+    }
+
+    let jobs = jobs(&nightly);
+    let looped = job(&jobs, "loop");
+    // §AR-testing.6.1: a job that runs the loop sets both, so a loop that cannot run fails.
+    assert!(
+        sets(looped, "AKOE_EPHOR_REQUIRED", "1"),
+        "the loop may skip"
+    );
+    let src = looped
+        .iter()
+        .find_map(|l| l.trim().strip_prefix("AKOE_EPHOR_SRC: "))
+        .expect("the loop job names no ephor clone");
+    // Outside the checkout, so the repository scan (§FS-privacy.3) never reads ephor.
+    assert!(
+        src.starts_with("${{ runner.temp }}"),
+        "ephor is cloned at {src}"
+    );
+    let pin = read("tests/ephor.pin");
+    assert!(
+        looped.iter().any(|l| l.contains("tests/ephor.pin")) && !nightly.contains(pin.trim()),
+        "the loop job must fetch the commit tests/ephor.pin names, never a copy of it"
+    );
+    assert!(sets(job(&jobs, "network"), "AKOE_NETWORK_TESTS", "1"));
+    assert!(sets(job(&jobs, "install"), "AKOE_INSTALL_TESTS", "1"));
+
+    for (name, body) in &jobs {
+        let tests: Vec<&&str> = body.iter().filter(|l| l.contains("cargo test")).collect();
+        assert!(!tests.is_empty(), "the `{name}` job runs no tests");
+        for line in tests {
+            // `--test` would build none of the binaries the harness starts (§AR-testing.4).
+            assert!(
+                line.contains("cargo test --workspace --locked") && !line.contains(" --test "),
+                "the `{name}` job runs `{}`",
+                line.trim()
+            );
+        }
+    }
+}
