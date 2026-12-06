@@ -49,6 +49,7 @@ pub struct AccountHandle {
     name: AccountName,
     network: Network,
     tx: mpsc::Sender<Job>,
+    stop: StopSignal,
 }
 
 impl std::fmt::Debug for AccountHandle {
@@ -102,13 +103,17 @@ impl AccountHandle {
         back.await.map_err(|_| self.stopped())
     }
 
-    /// A visit the actor dropped, or could not take, at `akoed`'s stop: the
-    /// account is out, as for a restart (§AR-overview.5.1).
+    /// A visit the actor dropped, or could not take: at `akoed`'s stop the
+    /// account is out, as for a restart (§AR-overview.5.1); otherwise the
+    /// actor ended, a defect.
     fn stopped(&self) -> RpcError {
-        RpcError::new(
-            ErrorCode::Unavailable,
-            format!("cannot vouch: {RESTARTING}"),
-        )
+        if *self.stop.borrow() {
+            return RpcError::new(
+                ErrorCode::Unavailable,
+                format!("cannot vouch: {RESTARTING}"),
+            );
+        }
+        RpcError::internal(format!("{}: the account's actor has stopped", self.name))
     }
 
     /// A handle that does not keep the actor running, for work that lives
@@ -118,6 +123,7 @@ impl AccountHandle {
             name: self.name.clone(),
             network: self.network,
             tx: self.tx.downgrade(),
+            stop: self.stop.clone(),
         }
     }
 }
@@ -129,6 +135,7 @@ pub struct WeakHandle {
     name: AccountName,
     network: Network,
     tx: mpsc::WeakSender<Job>,
+    stop: StopSignal,
 }
 
 impl WeakHandle {
@@ -138,6 +145,7 @@ impl WeakHandle {
             name: self.name.clone(),
             network: self.network,
             tx: self.tx.upgrade()?,
+            stop: self.stop.clone(),
         })
     }
 
@@ -199,12 +207,13 @@ impl Running {
 pub fn spawn(mut ctx: AccountCtx, mut stop: StopSignal) -> Running {
     let keeps = ctx.adapters.keeper.is_some();
     let (tx, mut rx) = mpsc::channel::<Job>(INBOX);
-    ctx.inbox = Some(tx.downgrade());
     let handle = AccountHandle {
         name: ctx.config.name.clone(),
         network: ctx.config.network,
         tx,
+        stop: stop.clone(),
     };
+    ctx.inbox = Some(handle.downgrade());
     let task = tokio::spawn(async move {
         // The quota troubles follow the record's size (§AR-store.5.1).
         ctx.note_quota();
@@ -212,7 +221,7 @@ pub fn spawn(mut ctx: AccountCtx, mut stop: StopSignal) -> Running {
         loop {
             let job = tokio::select! {
                 biased;
-                () = stopped(&mut stop), if !stopping => None,
+                () = stop_begun(&mut stop), if !stopping => None,
                 job = rx.recv() => match job {
                     Some(job) => Some(job),
                     None => break,
@@ -228,7 +237,7 @@ pub fn spawn(mut ctx: AccountCtx, mut stop: StopSignal) -> Running {
                 Some(job) => tokio::select! {
                     biased;
                     // The visit in flight, a read of the network or a settle, is dropped.
-                    () = stopped(&mut stop) => false,
+                    () = stop_begun(&mut stop) => false,
                     () = job(&mut ctx) => true,
                 },
             };
@@ -251,7 +260,7 @@ pub fn spawn(mut ctx: AccountCtx, mut stop: StopSignal) -> Running {
 }
 
 /// Resolves once `akoed`'s stop has begun, or its daemon is gone.
-async fn stopped(stop: &mut StopSignal) {
+async fn stop_begun(stop: &mut StopSignal) {
     let _ = stop.wait_for(|s| *s).await;
 }
 

@@ -17,14 +17,13 @@ use akoe_net::lease::{Lease, LeaseStatus, MonoTime};
 use akoe_net::{AdapterSet, NetworkFacts};
 use akoe_rpc::RpcError;
 use akoe_store::{Store, TroubleKind};
-use tokio::sync::mpsc;
 
 use crate::clock::DaemonClock;
 use crate::kill::Kill;
 use crate::ledger_store::{AccountSide, Cutting, LedgerDb};
 use crate::log::Line;
 
-use super::{AccountHandle, Job};
+use super::{AccountHandle, WeakHandle};
 
 /// One account's state, owned by its actor.
 pub struct AccountCtx {
@@ -59,7 +58,7 @@ pub struct AccountCtx {
     /// Where the record stood against its quota when the quota troubles were
     /// last written; none until the actor first writes them.
     pub(crate) quota_noted: Option<QuotaLevel>,
-    pub(crate) inbox: Option<mpsc::WeakSender<Job>>,
+    pub(crate) inbox: Option<WeakHandle>,
 }
 
 impl AccountCtx {
@@ -139,12 +138,7 @@ impl AccountCtx {
     /// brings back to it, such as an attempt (§AR-ledger.3); none once the
     /// daemon has let the account go.
     pub fn handle(&self) -> Option<AccountHandle> {
-        let tx = self.inbox.as_ref()?.upgrade()?;
-        Some(AccountHandle {
-            name: self.config.name.clone(),
-            network: self.config.network,
-            tx,
-        })
+        self.inbox.as_ref()?.upgrade()
     }
 
     /// The keeper's lease now; none on a reader (§AR-networks.3).
