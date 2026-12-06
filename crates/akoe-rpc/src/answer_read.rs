@@ -58,8 +58,9 @@ pub struct OperationView {
     pub kind: OperationKind,
     /// Its state.
     pub state: OperationState,
-    /// Its outcome, once it has one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Its outcome, once it has one: `null` while it is admitted or being
+    /// attempted (§FS-interfaces.4.3.1).
+    #[serde(default)]
     pub outcome: Option<Outcome>,
     /// Its caller key, for a send.
     #[serde(default, skip_serializing_if = "Option::is_none")]

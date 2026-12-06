@@ -13,6 +13,7 @@ mod body;
 mod follow_up;
 mod headers;
 mod imap;
+mod peek;
 mod reader;
 mod render;
 mod select;
@@ -27,8 +28,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use async_trait::async_trait;
 
-use akoe_model::Scope;
 use akoe_model::diagnosis::Refusal;
+use akoe_model::mail::MailHeaders;
+use akoe_model::{NativeId, Scope};
 use akoe_net::adapter::{Adapter, AdapterSet, Reader, Sender, Settler};
 use akoe_net::cache::ReadCache;
 use akoe_net::facts::NetworkFacts;
@@ -171,6 +173,18 @@ impl Sender for MailSender {
             tracing::warn!("mail follow-up did not finish");
         }
         r
+    }
+
+    fn share(&self) -> Option<Box<dyn Sender>> {
+        Some(Box::new(self.clone()))
+    }
+
+    async fn headers_of(&mut self, id: &NativeId) -> Result<MailHeaders, ReadFailure> {
+        peek::headers(&self.0.settings, id).await
+    }
+
+    async fn words_of(&mut self, id: &NativeId) -> Option<String> {
+        peek::words(&self.0.settings, id).await
     }
 }
 

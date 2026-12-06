@@ -15,8 +15,9 @@ use crate::observation::{Observation, ReadFailure};
 use crate::send::{Admitted, Attempt, FollowUp, Frozen, Transient};
 use crate::settle::{Settle, ThreadRef};
 use crate::sink::{EventSink, SessionEnd};
-use akoe_model::Scope;
 use akoe_model::diagnosis::Refusal;
+use akoe_model::mail::MailHeaders;
+use akoe_model::{NativeId, Scope};
 
 /// Every adapter states its network's facts (§AR-networks.2).
 pub trait Adapter: Send {
@@ -67,6 +68,32 @@ pub trait Sender: Adapter {
     /// filing, on a connection of its own; never submits the message again
     /// (§AR-ledger.3).
     async fn follow_up(&mut self, follow_up: &FollowUp) -> Result<(), Transient>;
+
+    /// A second handle on this sender, for an attempt, a follow-up or a read
+    /// the actor runs off its task while `render` stays reachable for the
+    /// next admission (§AR-ledger.3.1). None where it cannot be shared: the
+    /// actor then lends the sender out and waits for it to come back.
+    fn share(&self) -> Option<Box<dyn Sender>> {
+        None
+    }
+
+    /// Reads the headers of message `id` from the server on a connection of
+    /// its own, as a read's header fetch does, for a mail reply whose newest
+    /// message the mail index lacks (§AR-networks.4). A network with no mail
+    /// headers has none to read.
+    async fn headers_of(&mut self, id: &NativeId) -> Result<MailHeaders, ReadFailure> {
+        let _ = id;
+        Err(ReadFailure::incomplete("a read of mail headers"))
+    }
+
+    /// Reads the words of message `id` on a connection of its own, without
+    /// marking it read, to finish a stale refusal's diagnosis where the store
+    /// keeps no words; none where the read did not finish (§AR-ledger.2,
+    /// §AR-store.4).
+    async fn words_of(&mut self, id: &NativeId) -> Option<String> {
+        let _ = id;
+        None
+    }
 }
 
 /// A network with an archive of the owner's own: mail only (§AR-networks.4).

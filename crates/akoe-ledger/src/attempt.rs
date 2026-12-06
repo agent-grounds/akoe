@@ -134,7 +134,10 @@ pub fn record<S: LedgerStore>(
     record_with(store, account, number, attempt, now, &mut NoKill)
 }
 
-fn record_with<S: LedgerStore>(
+/// The record, as [`record`] writes it, reaching the kill point before its
+/// commit through `kill`, for an actor that ran the attempt itself
+/// (§AR-ledger.3, §AR-testing.5).
+pub fn record_with<S: LedgerStore>(
     store: &mut S,
     account: &Account,
     number: OperationNumber,

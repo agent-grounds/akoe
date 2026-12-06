@@ -107,6 +107,7 @@ pub async fn start(settings: Settings) -> Result<Started, StartError> {
     );
     // Last: nothing is answered before every account has recovered.
     let listeners = server::bind_all(&settings.sockets)?;
+    crate::send::follow_up::spawn_timer(daemon.clone());
     Line::new("ready")
         .count("accounts", daemon.accounts().len() as u64)
         .duration(began.elapsed())
@@ -149,6 +150,7 @@ pub fn open_account(
         kill,
         #[cfg(feature = "fake-network")]
         fake: built.fake,
+        send: Default::default(),
         inbox: None,
     };
     let recovered =
