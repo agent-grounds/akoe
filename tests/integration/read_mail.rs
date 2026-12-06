@@ -59,7 +59,7 @@ fn messages() -> MessagesRequest {
 }
 
 /// Bo's mail about crates and the owner's answer, one thread.
-fn crates_thread() -> serde_json::Value {
+pub(crate) fn crates_thread() -> serde_json::Value {
     let mut answer = mail(
         "<a2@example.org>",
         "owner@example.org",

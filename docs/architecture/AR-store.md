@@ -315,8 +315,12 @@ because the ids, aliases, units, memberships and generations are in the record.
 - The threads already selected that the reader is given list, for each, the
   set's aliases and its observed native ids, so a Gmail thread id may stand
   among them though it is no `Message-ID`.
+- The reader of a scope of an account split by label is also given every
+  thread in a label room, whichever scope selected it: the canonical
+  conversation of each set with a room, its label, and the set's ids, read as
+  above ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)) (reading 2026-12-06).
 
-Source: reading 2026-12-05; [§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none), [§AR-networks.4](AR-networks.md#4-mail), [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none), [§AR-networks.4](AR-networks.md#4-mail), [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation).
 
 ## 5. Quota, backup and purge
 

@@ -3,8 +3,8 @@
 //! (§AR-networks.4, §AR-store.4, §AR-store.2.1).
 
 use akoe_model::message::Attachments;
-use akoe_model::scope::{MailSelection, ScopeVersion};
-use akoe_net::cache::{ReadCache, SelectedThread};
+use akoe_model::scope::{LabelSelection, MailSelection, NetworkScope, ScopeVersion};
+use akoe_net::cache::{LabelledThread, ReadCache, SelectedThread};
 use akoe_net_fake::MemoryCache;
 use akoe_testkit::Mail;
 
@@ -141,4 +141,62 @@ async fn a_selected_thread_older_than_the_start_date_is_still_read() {
     assert!(o.conversations[0].selected);
     assert!(o.conversations[0].messages[0].words.is_some());
     assert!(changes(&w.log()).is_empty());
+}
+
+/// On an account split by label, a read selects only among the threads its
+/// scope holds as the record places them: the scope of the threads in no
+/// label room leaves out the `suppliers` thread and reads none of its words,
+/// and the `suppliers` scope leaves out every other (§AR-networks.4 step 4,
+/// §AR-networks.4.1).
+#[tokio::test]
+async fn a_scope_of_an_account_split_by_label_selects_only_the_threads_it_holds() {
+    let w = World::new().await;
+    let ana = w
+        .imap
+        .deliver("INBOX", ana_october(), "2026-11-06T09:00:00Z");
+    let quote = Mail::new()
+        .id("<q1@supplier.example.org>")
+        .from("orders@supplier.example.org")
+        .to("owner@example.org")
+        .subject("Re: Lead 12")
+        .in_reply_to("<s1@example.org>")
+        .references("<s1@example.org>")
+        .text("Four euros a crate.")
+        .build();
+    let q = w.imap.deliver("INBOX", quote, "2026-11-07T09:00:00Z");
+    let mut cache = MemoryCache::default();
+    cache.labelled.push(LabelledThread {
+        conversation: akoe_model::ConversationKey(3),
+        label: "suppliers".into(),
+        message_ids: vec!["<s1@example.org>".parse().unwrap()],
+    });
+    let split = |labels: LabelSelection| {
+        let mut s = scope(Some("2026-11-05"), MailSelection::Filtered);
+        if let NetworkScope::Mail(m) = &mut s.network {
+            m.labels = labels;
+        }
+        s
+    };
+    let selected = |o: &akoe_net::observation::Observation| -> Vec<String> {
+        o.conversations
+            .iter()
+            .filter(|c| c.selected)
+            .flat_map(|c| c.messages.iter().map(|m| m.native_id.as_str().to_owned()))
+            .collect()
+    };
+    let o = observe(&w, &split(LabelSelection::NoRoom), &mut cache)
+        .await
+        .unwrap();
+    assert_eq!(selected(&o), ["<a1@example.org>"]);
+    assert_eq!(
+        w.log().count(&format!("UID FETCH {q} (UID BODY.PEEK[])")),
+        0
+    );
+    let rooms = LabelSelection::Rooms(vec!["suppliers".into()]);
+    let o = observe(&w, &split(rooms), &mut cache).await.unwrap();
+    assert_eq!(selected(&o), ["<q1@supplier.example.org>"]);
+    assert_eq!(
+        w.log().count(&format!("UID FETCH {ana} (UID BODY.PEEK[])")),
+        1
+    );
 }

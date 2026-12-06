@@ -10,7 +10,7 @@ use akoe_model::ConversationKey;
 use akoe_model::NativeId;
 use akoe_model::mail::{MailIndexRow, MailLocation};
 use akoe_model::scope::ScopeVersion;
-use akoe_net::cache::{CacheError, ReadCache, SelectedThread};
+use akoe_net::cache::{CacheError, LabelledThread, ReadCache, SelectedThread};
 
 /// A [`ReadCache`] over plain collections.
 #[derive(Debug, Clone, Default)]
@@ -21,6 +21,8 @@ pub struct MemoryCache {
     pub conversations: Vec<(NativeId, ConversationKey)>,
     /// The threads marked selected, by the scope version they were selected under.
     pub selected: Vec<(ScopeVersion, SelectedThread)>,
+    /// The threads in a label room.
+    pub labelled: Vec<LabelledThread>,
     /// The addresses the owner has written to.
     pub written_to: BTreeSet<String>,
 }
@@ -92,6 +94,10 @@ impl ReadCache for MemoryCache {
             .filter(|(v, _)| *v == version)
             .map(|(_, t)| t.clone())
             .collect())
+    }
+
+    fn labelled_threads(&mut self) -> Result<Vec<LabelledThread>, CacheError> {
+        Ok(self.labelled.clone())
     }
 
     fn written_to(&mut self) -> Result<BTreeSet<String>, CacheError> {

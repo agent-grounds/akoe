@@ -118,3 +118,34 @@ fn every_row_of_a_merged_mail_thread_reports_its_one_label_room() {
     let seen: Vec<Room> = tx.rooms_seen().unwrap().into_iter().map(|r| r.0).collect();
     assert_eq!(seen, [room("Billing"), room("Deals"), room("Orders")]);
 }
+
+#[test]
+fn the_threads_in_a_label_room_are_listed_once_each_with_their_sets_ids() {
+    // §AR-store.4.1: a split reader is given each labelled set's label and every id it holds.
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let room = |label: &str| -> Room { p(&format!("mail:owner@example.org/label/{label}")) };
+    let (a, ua) = mail_thread(&tx, "2026-11-01T08:00:00Z");
+    let (b, _) = mail_thread(&tx, "2026-11-01T09:00:00Z");
+    let (direct, _) = mail_thread(&tx, "2026-11-01T10:00:00Z");
+    tx.add_alias(&p("<s1@example.org>"), a, at("2026-11-01T08:00:00Z"))
+        .unwrap();
+    let quote = msg("<q1@example.com>", "bo@example.com", "2026-11-01T08:30:00Z");
+    observe(&tx, a, Some(ua), &inbound(&quote)).unwrap();
+    tx.add_alias(&p("<s2@example.org>"), b, at("2026-11-01T09:00:00Z"))
+        .unwrap();
+    tx.add_alias(&p("<d1@example.com>"), direct, at("2026-11-01T10:00:00Z"))
+        .unwrap();
+    assert!(tx.set_label_room(b, &room("Leads")).unwrap());
+    assert!(tx.set_label_room(a, &room("Deals")).unwrap());
+    tx.merge(a, b, at("2026-11-02T08:00:00Z")).unwrap();
+    let listed = tx.labelled_threads().unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    assert_eq!(listed[0].conversation, a);
+    assert_eq!(listed[0].label, "Deals");
+    let ids: Vec<&str> = listed[0].message_ids.iter().map(|i| i.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["<q1@example.com>", "<s1@example.org>", "<s2@example.org>"]
+    );
+}

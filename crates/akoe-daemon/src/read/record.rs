@@ -3,10 +3,11 @@
 //!
 //! Each conversation is found by its venue, or for a mail thread by any of its
 //! `Message-ID`s, and made when new; two that one thread's ids name are merged
-//! (§FS-names.1.3, §FS-names.1.4). Its messages are recorded with the
-//! generation the ledger's rule gives each ([`observe::message`],
-//! §AR-ledger.5), a stream's cut into units as they are recorded, then its
-//! revisions, tombstones, reactions and tasks. A mail message's words are never
+//! (§FS-names.1.3, §FS-names.1.4). A selected mail thread is marked so under
+//! the read's scope version only where that scope holds it (§FS-record.7.2).
+//! Its messages are recorded with the generation the ledger's rule gives each
+//! ([`observe::message`], §AR-ledger.5), a stream's cut into units as they are
+//! recorded, then its revisions, tombstones, reactions and tasks. A mail message's words are never
 //! written (§FS-record.1.1): what the answer shows of them is handed back as
 //! [`Found`], for this answer only.
 
@@ -20,6 +21,7 @@ use akoe_rpc::RpcError;
 use akoe_store::{AliasOutcome, ConversationVenue, NewConversation, NewMessage, Tx, UnitId};
 use akoe_units::Moment;
 
+use super::holding::{Held, held};
 use super::stream::Cutter;
 use super::{failed, title};
 use crate::ledger_store::{LedgerDbTx, observe};
@@ -106,9 +108,14 @@ pub fn conversation(
 ) -> Result<Found, RpcError> {
     let key = locate(tx.store(), &c.venue, &c.messages, at)?;
     if let (Venue::MailThread, Some(scope), true) = (&c.venue.venue, how.scope, c.selected) {
-        tx.store()
-            .mark_selected(key, scope.version, at)
-            .map_err(failed)?;
+        // §FS-record.7.2: only the scope holding the thread marks it, so no other scope's read
+        // moves it out from under the version its holder selected it by.
+        let conv = tx.store().conversation_known(key).map_err(failed)?;
+        if held(how.account, scope, &conv, &[]) == Held::Yes {
+            tx.store()
+                .mark_selected(key, scope.version, at)
+                .map_err(failed)?;
+        }
     }
     let mut cutter = Cutter::load(
         tx.store(),

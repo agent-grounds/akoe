@@ -350,6 +350,15 @@ all four messages.
 - **Held threads** the scope does not select are found by the conversation
   their ids belong to, and reported as not selected, with no words and their
   attachments unknown, so the messages that join them are recorded (step 4).
+- **A split by label** (step 4). On an account split by label, the threads in
+  the source's scope are the ones the record places in its label rooms, or,
+  for the scope of the threads in no label room, every other thread, a new
+  one included. The reader is given each thread in a label room with its
+  label and ids ([§AR-store.4.1](AR-store.md#41-how-the-mail-index-and-the-people-written-to-are-read)), and selects, completes and reads the bodies
+  of no thread another scope holds. The read marks a thread selected only
+  under the version of the scope holding it, so another scope's read never
+  moves the mark that keeps it selected ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)), and a thread a
+  person retired stays retired to its own scope (reading 2026-12-06).
 - **Author's name.** `author_name` is read from the `From` display name only
   where the body was read, so a retired or held thread's message has none; the
   index keeps no display name.

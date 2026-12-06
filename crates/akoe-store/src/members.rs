@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use akoe_model::message::{Attachments, TaskState};
 use akoe_model::scope::ScopeVersion;
 use akoe_model::{
-    ConversationKey, Generation, NativeId, OperationNumber, PersonId, ProjectName, Timestamp,
+    ConversationKey, Generation, NativeId, OperationNumber, PersonId, ProjectName, Room, Timestamp,
 };
 use rusqlite::Row;
 
@@ -113,6 +113,17 @@ pub struct SelectedRecord {
     pub message_ids: Vec<NativeId>,
     /// Whether its unit is retired now.
     pub retired: bool,
+}
+
+/// A mail thread the record places in a label room (§AR-networks.4 step 4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelledRecord {
+    /// Its conversation, the canonical one of its merge set.
+    pub conversation: ConversationKey,
+    /// The label of its room.
+    pub label: String,
+    /// Every native id the record holds for its merge set.
+    pub message_ids: Vec<NativeId>,
 }
 
 const COLUMNS: &str = "o.id, o.seq, o.conversation, o.unit, o.native_id, o.author,
@@ -275,15 +286,7 @@ impl Tx<'_> {
         let mut out = Vec::new();
         for key in keys {
             let key = ConversationKey(u(key));
-            let set = self.set_list(key)?;
-            let sql = format!(
-                "SELECT native FROM alias WHERE conversation IN {set}
-                 UNION SELECT native_id FROM observed WHERE conversation IN {set} ORDER BY 1"
-            );
-            let mut st = self.conn().prepare(&sql)?;
-            let message_ids = st
-                .query_map([], |r| Ok(r.get::<_, S<NativeId>>(0)?.0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let message_ids = self.thread_ids(key)?;
             let retired = match self.newest_unit(key)? {
                 Some(unit) => self.unit_known(unit)?.retired,
                 None => false,
@@ -295,5 +298,46 @@ impl Tx<'_> {
             });
         }
         Ok(out)
+    }
+
+    /// The mail threads the record places in a label room, whichever scope
+    /// selected them (§AR-networks.4 step 4, §AR-store.2.2).
+    pub fn labelled_threads(&self) -> Result<Vec<LabelledRecord>> {
+        let rooms = {
+            let mut st = self.conn().prepare_cached(
+                "SELECT key, room FROM conversation
+                 WHERE shape = 'thread' AND native IS NULL AND key = canonical
+                   AND room IS NOT NULL ORDER BY key",
+            )?;
+            st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, S<Room>>(1)?.0)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let mut out = Vec::new();
+        for (key, room) in rooms {
+            let Room::Mail { label, .. } = room else {
+                continue;
+            };
+            let key = ConversationKey(u(key));
+            out.push(LabelledRecord {
+                conversation: key,
+                label,
+                message_ids: self.thread_ids(key)?,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Every native id the record holds for `key`'s merge set: its aliases
+    /// and its observed messages.
+    fn thread_ids(&self, key: ConversationKey) -> Result<Vec<NativeId>> {
+        let set = self.set_list(key)?;
+        let sql = format!(
+            "SELECT native FROM alias WHERE conversation IN {set}
+             UNION SELECT native_id FROM observed WHERE conversation IN {set} ORDER BY 1"
+        );
+        let mut st = self.conn().prepare(&sql)?;
+        st.query_map([], |r| Ok(r.get::<_, S<NativeId>>(0)?.0))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 }

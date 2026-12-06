@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use akoe_model::mail::{MailIndexRow, MailLocation};
 use akoe_model::scope::{MailSelection, ScopeVersion};
 use akoe_model::{ConversationKey, NativeId};
-use akoe_net::cache::{CacheError, ReadCache, SelectedThread};
+use akoe_net::cache::{CacheError, LabelledThread, ReadCache, SelectedThread};
 use akoe_net_fake::MemoryCache;
 use akoe_testkit::Mail;
 
@@ -52,6 +52,9 @@ impl ReadCache for Counting {
     }
     fn selected_threads(&mut self, v: ScopeVersion) -> Result<Vec<SelectedThread>, CacheError> {
         self.inner.selected_threads(v)
+    }
+    fn labelled_threads(&mut self) -> Result<Vec<LabelledThread>, CacheError> {
+        self.inner.labelled_threads()
     }
     fn written_to(&mut self) -> Result<BTreeSet<String>, CacheError> {
         self.inner.written_to()
