@@ -40,13 +40,56 @@ fn the_fixture_loads_from_disk_as_from_its_texts() {
 
 #[test]
 fn no_configuration_is_no_account() {
+    // §FS-privacy.2.1.1: a missing directory, or one with no files, is an empty configuration.
     let (_dir, layout) = home();
     assert_eq!(Config::load(&layout).unwrap(), Config::empty());
     std::fs::create_dir_all(layout.config_dir()).unwrap();
+    assert_eq!(Config::load(&layout).unwrap(), Config::empty());
     std::fs::write(layout.main_file(), "accounts = []\n").unwrap();
     let c = Config::load(&layout).unwrap();
     assert!(c.accounts.is_empty());
     assert!(c.proposal().sources.is_empty());
+}
+
+#[test]
+fn every_toml_file_but_a_hidden_one_is_a_listed_account() {
+    // §FS-privacy.2.1.1: hidden files and files not ending in `.toml` are ignored, every
+    // other `.toml` file is a listed account, and `akoe` is no account's name.
+    let (_dir, layout) = home();
+    let cfg = layout.config_dir();
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::write(layout.main_file(), common::main_listing(&["mail-me"])).unwrap();
+    std::fs::write(cfg.join("mail-me.toml"), fixture::MAIL_ME).unwrap();
+    let other = fixture::MAIL_ME.replace("provider = \"mail-me\"", "provider = \"mail-x\"");
+    std::fs::write(cfg.join(".mail-me.toml"), "garbage = [").unwrap();
+    std::fs::write(cfg.join(".mail-x.toml"), &other).unwrap();
+    std::fs::write(cfg.join("notes.txt"), "garbage = [").unwrap();
+    std::fs::write(cfg.join("mail-x.toml.bak"), &other).unwrap();
+    let c = Config::load(&layout).unwrap();
+    let names: Vec<&str> = c.accounts.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["mail-me"]);
+    // The same file, no longer hidden, is an account `akoe.toml` does not list.
+    std::fs::write(cfg.join("mail-x.toml"), &other).unwrap();
+    let e = Config::load(&layout).unwrap_err();
+    assert_eq!(e.problems.len(), 1, "{e}");
+    assert!(
+        e.to_string().contains("mail-x.toml: not an account listed"),
+        "{e}"
+    );
+    std::fs::remove_file(cfg.join("mail-x.toml")).unwrap();
+    // `akoe.toml` is the main file, never an account's, so `akoe` cannot be listed.
+    std::fs::write(
+        layout.main_file(),
+        common::main_listing(&["mail-me", "akoe"]),
+    )
+    .unwrap();
+    let e = Config::load(&layout).unwrap_err();
+    assert_eq!(e.problems.len(), 1, "{e}");
+    assert!(e.names("akoe.toml", "accounts[1]"), "{e}");
+    assert!(
+        e.to_string().contains("`akoe` is the main file's name"),
+        "{e}"
+    );
 }
 
 #[test]

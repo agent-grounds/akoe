@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn two_gib_is_the_quota_of_the_example() {
-        // §FS-record.4.3: wa-me declares 2 GiB, reached at 2147483648 bytes.
+        // §FS-record.4.3.1: wa-me declares 2 GiB, full at 2147483648 bytes exactly.
         assert_eq!(parse_size("2 GiB"), Some(2_147_483_648));
         assert_eq!(parse_size("2GiB"), Some(2_147_483_648));
         assert_eq!(parse_size("512 MiB"), Some(512 << 20));

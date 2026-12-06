@@ -219,6 +219,28 @@ fn ownership_decides_the_private_list() {
 }
 
 #[test]
+fn an_account_that_names_no_ownership_is_the_owners() {
+    // §FS-interfaces.2.2.1: `ownership` is `own` when the file does not say, so every
+    // source of the account is proposed private and claimed by me; an unsplit
+    // organization account selecting `both` is its direct scope, wholly private under me.
+    let own = mail_account("mail-x", "");
+    let org = "network = \"slack\"\nownership = \"organization\"\n\n[[scope]]\n\
+               provider = \"slack-x\"\nselection = \"both\"\n";
+    let rooms = "network = \"discord\"\nownership = \"organization\"\n\n[[scope]]\n\
+                 provider = \"discord-x\"\nselection = \"rooms\"\n";
+    let c = load(
+        &main_listing(&["mail-x", "slack-x", "discord-x"]),
+        &[("mail-x", &own), ("slack-x", org), ("discord-x", rooms)],
+    );
+    let mail = c.account(&"mail-x".parse().unwrap()).unwrap();
+    assert_eq!(mail.ownership, akoe_config::Ownership::Own);
+    let p = c.proposal();
+    assert_eq!(names(&p.private_sources), ["mail-x", "slack-x"]);
+    assert_eq!(names(&p.fallback_sources["me"]), ["mail-x", "slack-x"]);
+    assert_eq!(p.fallback_sources.len(), 1);
+}
+
+#[test]
 fn a_project_scope_that_names_a_direct_chat_is_proposed_private() {
     // §FS-interfaces.2.2's second example: wa-org-crop and wa-org-rhei hold groups only;
     // had wa-org-crop named the supplier's direct chat, it would be proposed private and

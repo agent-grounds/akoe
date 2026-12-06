@@ -139,7 +139,7 @@ fn a_split_account_holds_each_conversation_once() {
 #[test]
 fn ownership_rules() {
     // §FS-privacy.5.4: a personal source falls under me; §FS-interfaces.2.2: so does the
-    // organization's direct scope.
+    // organization's direct scope. §FS-interfaces.2.2.1: `project` is refused on both.
     let own = fixture::WA_ME.replace("name = \"rooms\"", "name = \"rooms\"\nproject = \"rhei\"");
     let e = one(&main1(), &own);
     assert!(e.names("acct.toml", "scope[1].project"), "{e}");
@@ -148,10 +148,44 @@ fn ownership_rules() {
     let e = one(&main1(), &direct);
     assert!(e.names("acct.toml", "scope[2].project"), "{e}");
     assert!(e.to_string().contains("falls under me"));
+    // An account that says no ownership is the owner's own, so the organization's
+    // project scopes are refused once its `ownership` line is gone.
+    let unsaid = fixture::WA_ORG.replace("ownership = \"organization\"\n", "");
+    let e = one(&main1(), &unsaid);
+    assert!(e.names("acct.toml", "scope[0].project"), "{e}");
+    assert!(e.names("acct.toml", "scope[1].project"), "{e}");
+    assert!(
+        e.to_string().contains("belongs to me, never a project"),
+        "{e}"
+    );
+    // The organization's direct scope is whichever catches the direct conversations no
+    // other scope names: an unsplit `both`, or a mail scope with no labels or "none".
+    let both = "network = \"slack\"\nownership = \"organization\"\n\n[[scope]]\nprovider = \"s\"\n\
+                project = \"rhei\"\nselection = \"both\"\n";
+    assert!(one(&main1(), both).names("acct.toml", "scope[0].project"));
+    let org_mail = |labels: &str| {
+        mail_account("acct", "ownership = \"organization\"").replace(
+            "selection = \"all-delivered\"\n",
+            &format!("selection = \"all-delivered\"\nproject = \"rhei\"\n{labels}"),
+        )
+    };
+    for labels in ["", "labels = \"none\"\n"] {
+        let e = one(&main1(), &org_mail(labels));
+        assert!(e.names("acct.toml", "scope[0].project"), "{labels}: {e}");
+        assert!(e.to_string().contains("falls under me"), "{e}");
+    }
+    let rooms = org_mail("labels = [\"suppliers\"]\n");
+    let c = common::load(&main1(), &[("acct", &rooms)]);
+    assert_eq!(
+        c.accounts[0].sources[0].project.as_ref().unwrap().as_str(),
+        "rhei"
+    );
 }
 
 #[test]
 fn settings_that_belong_to_another_network() {
+    // §FS-record.3.7.1: only a keeper, WhatsApp or Signal, holds a lease; §FS-record.7.1.1:
+    // a mail account chooses no attention per room.
     let wa =
         "network = \"whatsapp\"\nmax_lease_age_seconds = 0\n[mail]\naddress = \"o@example.org\"\n";
     let e = one(&main1(), wa);
@@ -177,6 +211,18 @@ fn settings_that_belong_to_another_network() {
             .contains("attention: a mail account chooses no attention per room"),
         "{e}"
     );
+    for chat in ["slack", "discord", "matrix"] {
+        let file = format!(
+            "network = \"{chat}\"\nmax_lease_age_seconds = 120\n\n[[scope]]\nprovider = \"p\"\n\
+             selection = \"rooms\"\n"
+        );
+        assert!(
+            one(&main1(), &file)
+                .to_string()
+                .contains("max_lease_age_seconds: only a keeper holds a lease"),
+            "{chat}"
+        );
+    }
     let edits = fixture::WA_ME.replace(
         "selection = \"rooms\"",
         "selection = \"rooms\"\nedit_window_days = 7",
