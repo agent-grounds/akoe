@@ -8,7 +8,11 @@
 //! Each message is reported the same way on every read: its time is its
 //! `Date`, or its `INTERNALDATE` where that is missing, and a thread's
 //! members are ordered by `INTERNALDATE`, ties by native id
-//! (§FS-interfaces.3.4).
+//! (§FS-interfaces.3.4). A message held more than once is reported from one
+//! copy, the owner's own first: its copy in Sent, else one whose `From` is one
+//! of the owner's identities, so a list's copy of the owner's post, sent back
+//! under the same `Message-ID` with its `From` rewritten, never speaks for it
+//! (§AR-networks.4.1, §FS-record.6.1).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -23,7 +27,7 @@ use akoe_net::observation::{
 
 use super::{Plan, Read, store_failed, unfinished};
 use crate::body::{self, Body};
-use crate::headers::native_id;
+use crate::headers::{native_id, own_rank};
 
 /// How many bodies one fetch asks for.
 const BODY_CHUNK: usize = 20;
@@ -37,26 +41,58 @@ enum Kind {
     Held,
 }
 
+/// Which of a message's copies speaks for it: its copy in Sent, then one whose
+/// `From` is one of the owner's identities, then any other, each in the
+/// folders' reading order (§AR-networks.4.1).
+struct Ranking {
+    order: Vec<String>,
+    sent: BTreeSet<String>,
+    owner: Vec<String>,
+}
+
+impl Ranking {
+    fn key(&self, row: &MailIndexRow) -> (u8, usize) {
+        let folder = &row.location.folder;
+        let own = own_rank(row, self.sent.contains(folder), &self.owner);
+        let place = self.order.iter().position(|f| f == folder);
+        (own, place.unwrap_or(usize::MAX))
+    }
+}
+
 impl Read<'_> {
     fn roots(&mut self, ids: &[NativeId]) -> BTreeSet<usize> {
         ids.iter().filter_map(|id| self.threads.root(id)).collect()
     }
 
-    /// Every present copy of each message of the live threads, in the
-    /// folders' reading order: incoming, the archive, then Sent.
+    fn ranking(&self) -> Ranking {
+        Ranking {
+            order: self.folders.iter().map(|f| f.name.clone()).collect(),
+            sent: self
+                .folders
+                .iter()
+                .filter(|f| f.sent)
+                .map(|f| f.name.clone())
+                .collect(),
+            owner: self
+                .scope
+                .owner
+                .iter()
+                .map(|p| p.as_str().to_lowercase())
+                .collect(),
+        }
+    }
+
+    /// Every present copy of each message of the live threads, the one that
+    /// speaks for it first.
     fn copies(&mut self, live: &BTreeSet<usize>) -> BTreeMap<NativeId, VecDeque<MailLocation>> {
-        let order: Vec<String> = self.folders.iter().map(|f| f.name.clone()).collect();
-        let rows: Vec<MailIndexRow> = self.present.values().cloned().collect();
+        let ranking = self.ranking();
+        let mut rows: Vec<MailIndexRow> = self.present.values().cloned().collect();
+        rows.sort_by_key(|r| ranking.key(r));
         let mut copies: BTreeMap<NativeId, VecDeque<MailLocation>> = BTreeMap::new();
-        for name in &order {
-            for row in rows.iter().filter(|r| &r.location.folder == name) {
-                let id = native_id(row);
-                if self.threads.root(&id).is_some_and(|r| live.contains(&r)) {
-                    copies
-                        .entry(id)
-                        .or_default()
-                        .push_back(row.location.clone());
-                }
+        for row in rows {
+            let id = native_id(&row);
+            if self.threads.root(&id).is_some_and(|r| live.contains(&r)) {
+                copies.entry(id).or_default().push_back(row.location);
             }
         }
         copies
@@ -149,15 +185,12 @@ impl Read<'_> {
                 groups.entry(r).or_default().push(id);
             }
         }
-        let sent: BTreeSet<String> = self
-            .folders
-            .iter()
-            .filter(|f| f.sent)
-            .map(|f| f.name.clone())
-            .collect();
+        let ranking = self.ranking();
         let mut rows_by_root: BTreeMap<usize, BTreeMap<NativeId, Vec<MailIndexRow>>> =
             BTreeMap::new();
-        let present: Vec<MailIndexRow> = self.present.values().cloned().collect();
+        let mut present: Vec<MailIndexRow> = self.present.values().cloned().collect();
+        // The copy that speaks for each message first, the one its body was read from.
+        present.sort_by_key(|r| ranking.key(r));
         for row in present {
             let id = native_id(&row);
             if let Some(r) = self.threads.root(&id) {
@@ -190,7 +223,7 @@ impl Read<'_> {
                     let folder = rows.first().map_or("", |r| r.location.folder.as_str());
                     return Err(unfinished(folder));
                 }
-                messages.push(message(id, rows, &sent, body));
+                messages.push(message(id, rows, &ranking.sent, body));
             }
             if messages.is_empty() {
                 continue;
@@ -232,17 +265,15 @@ impl Read<'_> {
     }
 }
 
-/// One message from its present copies; `Bcc` comes from a copy in Sent.
+/// One message from its present copies, the one that speaks for it first;
+/// `Bcc` comes from a copy in Sent.
 fn message(
     id: &NativeId,
     rows: &[MailIndexRow],
     sent: &BTreeSet<String>,
     body: Option<&Body>,
 ) -> ObservedMessage {
-    let row = rows
-        .iter()
-        .min_by_key(|r| sent.contains(&r.location.folder))
-        .expect("a message has a copy");
+    let row = rows.first().expect("a message has a copy");
     let bcc = rows
         .iter()
         .find(|r| sent.contains(&r.location.folder))

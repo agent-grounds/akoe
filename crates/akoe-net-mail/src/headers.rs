@@ -57,6 +57,20 @@ pub(crate) fn searchable(id: &NativeId) -> bool {
     !is_digest(id) && id.as_str().is_ascii()
 }
 
+/// How far one copy of a message speaks for it: 0 for its copy in Sent, 1 for
+/// one whose `From` is one of `owner`'s identities, written in lower case, 2
+/// for any other, such as a list's copy of the owner's post under the same
+/// `Message-ID` with its `From` rewritten (§AR-networks.4.1).
+pub(crate) fn own_rank(row: &MailIndexRow, in_sent: bool, owner: &[String]) -> u8 {
+    if in_sent {
+        0
+    } else if row.headers.from.iter().any(|f| owner.contains(f)) {
+        1
+    } else {
+        2
+    }
+}
+
 fn addresses(a: Option<&Address<'_>>) -> Vec<String> {
     a.map(|a| {
         a.iter()

@@ -10,6 +10,7 @@ mod cost;
 mod deleted;
 mod five_cases;
 mod generation;
+mod lists;
 mod logs;
 mod names;
 mod own;

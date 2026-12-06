@@ -5,6 +5,7 @@
 
 mod common;
 mod conformance;
+mod copies;
 mod cost;
 mod follow_up;
 mod kit;

@@ -35,6 +35,9 @@ pub struct Answering<'a> {
     pub owner: &'a [PersonId],
     /// The account's own address, which its accepted mail is from.
     pub from: Option<PersonId>,
+    /// The mail Sent folder, whose copy of a message speaks for it
+    /// (§AR-networks.4.1).
+    pub sent: Option<String>,
     /// Whether a live unit carries a descriptor: where the account can send,
     /// and for `messages` and `wait` where `replies` is on (§AR-rpc.2.1).
     pub descriptors: bool,
@@ -124,10 +127,15 @@ fn shown(
     let first = members.first().filter(|_| read.is_some());
     let subject = match first.map(|m| &m.subject) {
         Some(Subject::Own(s)) => s.clone(),
-        Some(Subject::Indexed(id)) => match tx.mail_rows_of(id).map_err(failed)?.first() {
-            Some(row) => row.headers.subject.clone(),
-            None => found.and_then(|f| f.name.clone()),
-        },
+        Some(Subject::Indexed(id)) => {
+            // The copy the read reported the message from, so a list's copy of the
+            // owner's post never retitles it (§AR-networks.4.1).
+            let rows = tx.mail_rows_of(id).map_err(failed)?;
+            match akoe_net_mail::speaking_copy(&rows, a.sent.as_deref(), a.owner) {
+                Some(row) => row.headers.subject.clone(),
+                None => found.and_then(|f| f.name.clone()),
+            }
+        }
         None => None,
     };
     Ok(Shown {
