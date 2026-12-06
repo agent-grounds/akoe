@@ -16,5 +16,6 @@ mod scope;
 mod settle;
 mod titles;
 mod unobserved;
+mod unpaired;
 mod unreported;
 mod world;

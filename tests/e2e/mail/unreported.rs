@@ -3,7 +3,7 @@
 //! reported, whether or not the account is paired yet, since the line is the
 //! network's (§FS-record.6.3).
 
-use super::world::World;
+use super::world::{NO_SOURCE, World};
 
 /// `akoe config show`'s `cannot_report` for `mail-me`.
 fn cannot_report(w: &World) -> Vec<String> {
@@ -37,9 +37,10 @@ fn mail_line(cannot: &[String]) {
 #[test]
 fn config_show_states_mail_s_line_before_and_after_pairing() {
     // §FS-record.6.3: "akoe config show states each account's line of this table in words".
+    // Declared with no scope, mail-me has no source yet (§FS-record.7.3);
+    // unpaired.rs holds the read of a scope with no secret.
     let w = World::declared();
-    let (code, err) = w.messages().unwrap_err();
-    assert_ne!(code, 0, "not paired, mail-me reads nothing: {err}");
+    assert_eq!(w.messages(), Err((1, NO_SOURCE.to_owned())));
     mail_line(&cannot_report(&w));
     let w = World::started();
     mail_line(&cannot_report(&w));

@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use akoe_model::Timestamp;
 use serde_json::{Value, json};
 
-use super::world::{OWNER, World, ids, to_owner};
+use super::world::{NO_SOURCE, OWNER, World, ids, to_owner};
 
 /// The date 30 days before today, as the activation fills it in.
 fn thirty_days_back() -> String {
@@ -40,8 +40,8 @@ fn typed(first: bool, choice: &str, yes: &str) -> String {
 fn the_owner_pairs_mail_me_and_confirms_all_delivered_mail() {
     // §FS-loop.1.2: the filtered scope is offered first; the owner confirms all delivered mail.
     let w = World::declared();
-    let (code, err) = w.messages().unwrap_err();
-    assert_ne!(code, 0, "a declared account reads nothing: {err}");
+    // §FS-record.7.3: declared with no scope, it has no source to read.
+    assert_eq!(w.messages(), Err((1, NO_SOURCE.to_owned())));
     let sources = w.akoe_json(&["config", "sources"]);
     assert_eq!(sources["sources"], json!([]), "no block before pairing");
     let (code, answer, asked) = pair(&w, &typed(true, "2", "y"));

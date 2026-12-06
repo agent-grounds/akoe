@@ -43,6 +43,11 @@ archive = "Archive"
 selection = "all-delivered"
 "#;
 
+/// What `akoe-forge messages` says for `mail-me` while its file declares no
+/// scope: the block names a source the account does not have yet
+/// (§FS-record.7.3, §FS-interfaces.1.1.1).
+pub const NO_SOURCE: &str = "mail-me: failed: no such source: mail-me all";
+
 /// The source block ephor holds for `mail-me`, as `akoe config sources`
 /// proposes it.
 pub fn block() -> Value {
@@ -62,12 +67,25 @@ impl World {
     /// `mail-me` reading `scope`, the `[[scope]]` table's keys after its
     /// provider, on peers set up by `imap`, paired; not yet started.
     pub fn with(imap: ImapConfig, scope: &str) -> Self {
+        let w = Self::unpaired(imap, scope);
+        w.pair("mail-me");
+        w
+    }
+
+    /// `mail-me` reading `scope` on peers set up by `imap`, with no secret
+    /// file, so not paired (§FS-privacy.1.1); not yet started.
+    pub fn unpaired(imap: ImapConfig, scope: &str) -> Self {
         let w = Self::peers(imap);
         w.configure(scope);
-        let secrets = w.d.secrets_dir("mail-me");
+        w
+    }
+
+    /// Writes `account`'s secret file, the peers' app password, as
+    /// `akoe pair` leaves it.
+    pub fn pair(&self, account: &str) {
+        let secrets = self.d.secrets_dir(account);
         std::fs::create_dir_all(&secrets).unwrap();
         std::fs::write(secrets.join("secret"), "app-password\n").unwrap();
-        w
     }
 
     /// `mail-me` declared with no scope and not paired, started: it reads
