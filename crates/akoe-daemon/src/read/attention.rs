@@ -93,7 +93,10 @@ fn items_of(ctx: &mut AccountCtx) -> Result<Items, RpcError> {
             ),
             TroubleKind::QuotaWarning | TroubleKind::QuotaFull => (
                 format!("sudo -u akoe akoe purge {name} <conversation>"),
-                AttentionWhat::Quota { bytes: quota },
+                AttentionWhat::Quota {
+                    bytes: quota,
+                    full: t.kind == TroubleKind::QuotaFull,
+                },
             ),
         };
         out.push(item(t.found_at, resolve, true, what));

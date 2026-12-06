@@ -1007,7 +1007,8 @@ Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A1
 - Pairing trouble reads `pairing: the session or grant is lost` or
   `pairing: the session or grant expires soon`.
 - A quota item names the account's quota, `bytes`, whether the record has
-  passed the warning level or reached the quota, and reads
+  passed the warning level or reached the quota, as `full`, false for the
+  first and true for the second (reading 2026-12-06), and reads
   `record quota <bytes> bytes reached` either way.
 - With no `$EPHOR_ANSWER`, as when a person runs it at a terminal,
   `akoe attention` prints the envelope on stdout. A file it cannot write exits

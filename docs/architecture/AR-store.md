@@ -370,7 +370,11 @@ including that message.
   one that leaves it at the quota exactly is made, and the quota is then full.
   The Mark, the Record and follow-ups commit without the check. When the
   warning level has been passed is the actor's to raise, as the trouble
-  `quota-warning`.
+  `quota-warning`. On start and after each visit the actor raises
+  `quota-full` once the record has reached the quota, or else `quota-warning`
+  once it has passed the warning level, and clears the other, or both where
+  it stands below them or the account declares no quota. It writes only when
+  that moves, and without the check (reading 2026-12-06).
 - **A copy's date.** `backup` writes the time it copied into the copy, and
   `restore` reads the copy's date from there, or from the file's modification
   time where a copy carries none. What a restore does to the ids and numbers

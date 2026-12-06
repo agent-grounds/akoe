@@ -10,17 +10,19 @@
 
 use std::sync::Arc;
 
+use akoe_config::QuotaLevel;
 use akoe_ledger::{Account as LedgerAccount, Filing};
 use akoe_model::{AccountName, Network, PersonId, Timestamp};
 use akoe_net::lease::{Lease, LeaseStatus, MonoTime};
 use akoe_net::{AdapterSet, NetworkFacts};
 use akoe_rpc::RpcError;
-use akoe_store::Store;
+use akoe_store::{Store, TroubleKind};
 use tokio::sync::mpsc;
 
 use crate::clock::DaemonClock;
 use crate::kill::Kill;
 use crate::ledger_store::{AccountSide, Cutting, LedgerDb};
+use crate::log::Line;
 
 use super::{AccountHandle, Job};
 
@@ -54,6 +56,9 @@ pub struct AccountCtx {
     /// The send path's state between visits: requests joined to an attempt
     /// in flight, a lent sender, the follow-up pass (§AR-ledger.3).
     pub send: crate::send::SendState,
+    /// Where the record stood against its quota when the quota troubles were
+    /// last written; none until the actor first writes them.
+    pub(crate) quota_noted: Option<QuotaLevel>,
     pub(crate) inbox: Option<mpsc::WeakSender<Job>>,
 }
 
@@ -76,6 +81,58 @@ impl AccountCtx {
     /// The monotonic clock.
     pub fn mono(&self) -> MonoTime {
         self.clock.mono()
+    }
+
+    /// Raises the quota trouble where the record now stands and clears the
+    /// other: `quota-full` once it reaches the quota, `quota-warning` once it
+    /// passes the warning level, neither below it or with no quota declared.
+    /// The actor runs it on start and after every visit, and writes only when
+    /// the level moved, in a commit the quota does not check (§AR-store.5.1,
+    /// §FS-record.4.3).
+    pub(crate) fn note_quota(&mut self) {
+        let level = match self.config.quota {
+            None => QuotaLevel::Under,
+            Some(q) => match self.store.record_bytes() {
+                Ok(bytes) => q.level(bytes),
+                Err(_) => return,
+            },
+        };
+        if self.quota_noted == Some(level) {
+            return;
+        }
+        let now = self.now();
+        let written = (|| {
+            let tx = self.store.begin()?;
+            for (kind, at) in [
+                (TroubleKind::QuotaWarning, QuotaLevel::Warning),
+                (TroubleKind::QuotaFull, QuotaLevel::Full),
+            ] {
+                if level == at {
+                    tx.raise_trouble(kind, now)?;
+                } else {
+                    tx.clear_trouble(kind, now)?;
+                }
+            }
+            tx.commit()
+        })();
+        let line = Line::new("record quota").account(&self.config.name);
+        match (written, level) {
+            (Err(_), _) => line.outcome("not-written").warn(),
+            (Ok(()), QuotaLevel::Under) => {
+                if self.quota_noted.is_some() {
+                    line.outcome("under").info();
+                }
+                self.quota_noted = Some(level);
+            }
+            (Ok(()), QuotaLevel::Warning) => {
+                line.outcome("warning").warn();
+                self.quota_noted = Some(level);
+            }
+            (Ok(()), QuotaLevel::Full) => {
+                line.outcome("full").warn();
+                self.quota_noted = Some(level);
+            }
+        }
     }
 
     /// A handle on this actor, for work a method finishes off the actor and
