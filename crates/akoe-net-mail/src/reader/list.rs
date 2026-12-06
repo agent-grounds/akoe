@@ -128,6 +128,7 @@ impl Read<'_> {
                 .fetch(chunk, &items)
                 .await
                 .map_err(|_| unfinished(name))?;
+            let mut rows = Vec::with_capacity(fetched.len());
             for x in fetched {
                 let (Some(bytes), Some(internal)) = (&x.header, x.internal_date) else {
                     return Err(unfinished(name));
@@ -139,10 +140,13 @@ impl Read<'_> {
                 };
                 let parsed = headers::parse(bytes, sent);
                 let size = x.size.unwrap_or(0);
-                let row = headers::row(location, parsed, internal, size, x.flags);
-                self.cache.put_mail_row(row.clone()).map_err(store_failed)?;
-                out.push(row);
+                rows.push(headers::row(location, parsed, internal, size, x.flags));
             }
+            // One commit per fetch, not per message (§FS-record.1.1).
+            self.cache
+                .put_mail_rows(rows.clone())
+                .map_err(store_failed)?;
+            out.extend(rows);
         }
         if let Some(f) = self.folders.iter_mut().find(|f| f.name == name) {
             for r in &out {

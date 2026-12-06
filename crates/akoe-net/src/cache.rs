@@ -49,6 +49,13 @@ pub trait ReadCache: Send {
     /// Adds or replaces the row at its location.
     fn put_mail_row(&mut self, row: MailIndexRow) -> Result<(), CacheError>;
 
+    /// Adds or replaces each of the rows one header fetch returned. A store
+    /// writes them together, so a cold read commits once per fetch rather
+    /// than once per message (§FS-record.1.1); by default one by one.
+    fn put_mail_rows(&mut self, rows: Vec<MailIndexRow>) -> Result<(), CacheError> {
+        rows.into_iter().try_for_each(|r| self.put_mail_row(r))
+    }
+
     /// Drops the row of a message gone from its folder (§AR-networks.4).
     fn drop_mail_row(&mut self, at: &MailLocation) -> Result<(), CacheError>;
 

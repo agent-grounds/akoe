@@ -52,10 +52,17 @@ pub(crate) fn client_config(trust: &Trust) -> Result<Arc<ClientConfig>, TlsError
     Ok(Arc::new(config))
 }
 
-/// Connects TCP to `host:port` within `timeout`.
+/// Connects TCP to `host:port` within `timeout`, with Nagle's algorithm
+/// off: a command goes out in several small TLS records, and holding the
+/// last for the server's delayed acknowledgement cost every IMAP round trip
+/// about 40 ms, most of a refresh's time (§FS-record.1.1).
 pub(crate) async fn tcp(host: &str, port: u16, timeout: Duration) -> Result<TcpStream, TlsError> {
     match tokio::time::timeout(timeout, TcpStream::connect((host, port))).await {
-        Ok(Ok(s)) => Ok(s),
+        Ok(Ok(s)) => {
+            // An option the kernel refuses only costs time, never a step.
+            let _ = s.set_nodelay(true);
+            Ok(s)
+        }
         _ => Err(TlsError::Connect),
     }
 }
@@ -90,4 +97,20 @@ pub(crate) fn smtp_parameters(trust: &Trust, host: &str) -> Result<TlsParameters
         }
     }
     b.build_rustls().map_err(|_| TlsError::Roots)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_mail_connection_does_not_wait_to_coalesce_small_writes() {
+        // §AR-networks.4: one round trip per IMAP command, not one per delayed acknowledgement.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let s = tcp("127.0.0.1", port, Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert!(s.nodelay().unwrap());
+    }
 }
