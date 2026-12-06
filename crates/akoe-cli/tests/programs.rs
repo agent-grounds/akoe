@@ -216,7 +216,7 @@ fn thread_prints_the_conversation_or_exits_4_or_5() {
 }
 
 fn recorded(state: OperationState, finding: Option<Finding>) -> OperationAnswer {
-    OperationAnswer::Recorded(OperationView {
+    OperationAnswer::Recorded(Box::new(OperationView {
         number: OperationNumber(41),
         kind: OperationKind::Send,
         state,
@@ -229,13 +229,14 @@ fn recorded(state: OperationState, finding: Option<Finding>) -> OperationAnswer 
             at: p("2026-10-14T08:00:00Z"),
             by_uid: 1000,
         }),
+        evidence: vec![],
         admitted_at: p("2026-10-13T14:02:10Z"),
         attempted_at: None,
         outcome_at: None,
         native_id: None,
         network_id: None,
         note: None,
-    })
+    }))
 }
 
 #[test]

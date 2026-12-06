@@ -73,6 +73,12 @@ pub enum Command {
         #[serde(default)]
         network_id: Option<NativeId>,
     },
+    /// The next follow-up, such as a Sent filing, fails and may be tried
+    /// again.
+    FollowUpFails {
+        /// What cut it off.
+        why: String,
+    },
     /// The next settle's answer.
     Settle {
         /// The answer.

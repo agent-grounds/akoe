@@ -176,3 +176,22 @@ fn a_descriptor_of_another_version_or_no_conversation_is_refused() {
     assert_eq!(code, 70, "a malformed target is a malformed request");
     assert_eq!(fake.submissions().unwrap(), 0);
 }
+
+#[test]
+fn a_fake_mail_account_with_no_smtp_server_cannot_send() {
+    // §AR-ledger.2.1 (Allowed): with no SMTP server, the fake cannot send, as mail cannot.
+    let (mut d, fake) =
+        super::daemon_with(&super::MAIL_ME.replace("smtp = { host = \"smtp.example.org\" }\n", ""));
+    let t = thread(&d, &["<o1@supplier.example.org>"], true);
+    d.start().unwrap();
+    assert_eq!(
+        forge_reply(&d, t.target(), "Ten crates."),
+        (
+            0,
+            json!({"status": "refused", "note": "mail-me: this account cannot send; nothing sent"})
+        )
+    );
+    let (code, _) = super::akoe_send(&d, "lead-1", "bo@example.com", "Two sacks.");
+    assert_eq!(code, 2);
+    assert_eq!(fake.submissions().unwrap(), 0);
+}

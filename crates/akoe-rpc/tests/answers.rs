@@ -57,7 +57,7 @@ fn every_read_answer_round_trips() {
             found_at: ts(),
         }],
     });
-    round(OperationAnswer::Recorded(OperationView {
+    round(OperationAnswer::Recorded(Box::new(OperationView {
         number: OperationNumber(41),
         kind: OperationKind::Send,
         state: OperationState::Accepted,
@@ -66,13 +66,14 @@ fn every_read_answer_round_trips() {
         as_project: Some(p("crop-warden")),
         conversation: p("k9"),
         finding: None,
+        evidence: vec![],
         admitted_at: ts(),
         attempted_at: Some(ts()),
         outcome_at: Some(ts()),
         native_id: Some(p("<akoe.41.3f9c@example.org>")),
         network_id: None,
         note: None,
-    }));
+    })));
     round(OperationAnswer::Held(RestoreHold {
         operation: None,
         outcome: Outcome::Unknown,
@@ -298,4 +299,46 @@ fn exits_follow_the_answer() {
         .exit_code(),
         0
     );
+}
+
+#[test]
+fn a_finding_sits_in_the_operation_beside_its_evidence() {
+    // §FS-sending.3's example: `"outcome": "unknown", "finding": "sent"`.
+    let ts = || p("2026-12-05T09:12:00Z");
+    let found = OperationView {
+        number: OperationNumber(10),
+        kind: OperationKind::Reply,
+        state: OperationState::Unknown,
+        outcome: Some(Outcome::Unknown),
+        key: None,
+        as_project: None,
+        conversation: p("k1"),
+        finding: Some(FindingView {
+            finding: akoe_model::Finding::Sent,
+            at: ts(),
+            by_uid: 1000,
+        }),
+        evidence: vec![p("<akoe.10.3f9c@example.org>")],
+        admitted_at: ts(),
+        attempted_at: Some(ts()),
+        outcome_at: Some(ts()),
+        native_id: Some(p("<akoe.10.3f9c@example.org>")),
+        network_id: None,
+        note: None,
+    };
+    let json = serde_json::to_value(&found).unwrap();
+    assert_eq!(json["outcome"], "unknown");
+    assert_eq!(json["finding"], "sent");
+    assert_eq!(json["found_at"], "2026-12-05T09:12:00Z");
+    assert_eq!(json["found_by_uid"], 1000);
+    assert_eq!(json["evidence"][0], "<akoe.10.3f9c@example.org>");
+    round(OperationAnswer::Recorded(Box::new(found.clone())));
+    let bare = OperationView {
+        finding: None,
+        evidence: vec![],
+        ..found
+    };
+    let json = serde_json::to_value(&bare).unwrap();
+    assert!(json.get("finding").is_none() && json.get("evidence").is_none());
+    round(OperationAnswer::Recorded(Box::new(bare)));
 }

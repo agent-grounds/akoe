@@ -6,7 +6,9 @@
 //! classifies a scripted fault by where it fell, as a real adapter must
 //! (§AR-networks.2): `rejected` before any byte of the message could reach the
 //! network or on a definite refusal, `unknown` after that without an
-//! acknowledgement.
+//! acknowledgement. On mail it reads a standing message's headers and words
+//! from the mailbox, as a fetch on a connection of its own would
+//! (§AR-networks.4).
 
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -14,8 +16,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use akoe_model::diagnosis::Refusal;
+use akoe_model::mail::MailHeaders;
+use akoe_model::message::ObservedMessage;
 use akoe_model::payload::Identity;
-use akoe_model::{Outcome, Scope};
+use akoe_model::{NativeId, Network, Outcome, Scope};
 use akoe_net::cache::ReadCache;
 use akoe_net::conformance::SendFault;
 use akoe_net::facts::NetworkFacts;
@@ -203,6 +207,43 @@ impl Sender for FakePart {
         Some(Box::new(FakePart {
             script: Arc::clone(&self.script),
         }))
+    }
+
+    async fn headers_of(&mut self, id: &NativeId) -> Result<MailHeaders, ReadFailure> {
+        let s = self.synced();
+        let found = (s.facts.network == Network::Mail)
+            .then(|| standing(&s, id))
+            .flatten();
+        found
+            .map(|m| headers(id, m))
+            .ok_or_else(|| ReadFailure::incomplete("a read of mail headers"))
+    }
+
+    async fn words_of(&mut self, id: &NativeId) -> Option<String> {
+        standing(&self.synced(), id)?.words.clone()
+    }
+}
+
+/// The mailbox's newest copy of message `id`, as the server holds it now.
+fn standing<'s>(s: &'s Script, id: &NativeId) -> Option<&'s ObservedMessage> {
+    let mut newest_first = s.mailbox.iter().rev().flat_map(|c| c.messages.iter().rev());
+    newest_first.find(|m| &m.native_id == id)
+}
+
+/// The headers a fetch of `m` would read: its author as `From`, and its
+/// recipients; the fake carries no subject.
+fn headers(id: &NativeId, m: &ObservedMessage) -> MailHeaders {
+    let lower = |v: &[String]| v.iter().map(|a| a.to_lowercase()).collect();
+    let (to, cc) = m
+        .recipients
+        .as_ref()
+        .map_or((vec![], vec![]), |r| (lower(&r.to), lower(&r.cc)));
+    MailHeaders {
+        message_id: Some(id.clone()),
+        from: vec![m.author.to_string().to_lowercase()],
+        to,
+        cc,
+        ..MailHeaders::default()
     }
 }
 

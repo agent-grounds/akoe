@@ -43,8 +43,8 @@ pub struct ThreadAnswer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum OperationAnswer {
-    /// The operation the ledger holds.
-    Recorded(OperationView),
+    /// The operation the ledger holds, boxed as the larger of the two.
+    Recorded(Box<OperationView>),
     /// A number or key a restored ledger lacks, on an account not yet released.
     Held(RestoreHold),
 }
@@ -70,9 +70,15 @@ pub struct OperationView {
     pub as_project: Option<ProjectName>,
     /// The conversation it went into.
     pub conversation: ConversationId,
-    /// A person's finding, on an `unknown`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// A person's finding, on an `unknown`, as `"finding": "sent"` beside
+    /// `found_at` and `found_by_uid` (§FS-sending.3's example).
+    #[serde(default, flatten, skip_serializing_if = "Option::is_none")]
     pub finding: Option<FindingView>,
+    /// The messages a read correlated with it by the native id Akoe set or
+    /// the network returned, shown beside it and resolving nothing
+    /// (§FS-sending.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<NativeId>,
     /// When it was admitted.
     pub admitted_at: Timestamp,
     /// When it was marked `attempting`.
@@ -92,14 +98,17 @@ pub struct OperationView {
     pub note: Option<String>,
 }
 
-/// A finding and the evidence it was made on (§AR-ledger.6).
+/// A finding, when and by whom it was recorded (§AR-ledger.6); its fields sit
+/// in the operation's own object (§FS-sending.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FindingView {
     /// `sent` or `not-sent`.
     pub finding: Finding,
     /// When it was recorded.
+    #[serde(rename = "found_at")]
     pub at: Timestamp,
     /// The uid that recorded it.
+    #[serde(rename = "found_by_uid")]
     pub by_uid: u32,
 }
 

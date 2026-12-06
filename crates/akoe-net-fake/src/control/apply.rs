@@ -14,7 +14,7 @@ use akoe_model::diagnosis::SettleRefusal;
 use akoe_model::{Outcome, Room};
 use akoe_net::conformance::SendFault;
 use akoe_net::observation::{ObservedConversation, RoomFact, Venue, VenueFact};
-use akoe_net::send::Attempt;
+use akoe_net::send::{Attempt, Transient};
 use akoe_net::settle::Settle;
 use akoe_net::sink::KeeperEvent;
 
@@ -115,6 +115,7 @@ impl Script {
                     why: "no answer came".to_owned(),
                 },
             }),
+            Command::FollowUpFails { why } => self.follow_ups.push_back(Err(Transient(why))),
             Command::Settle { answer } => self.settles.push_back(match answer {
                 SettleAnswer::Settled => Settle::Settled,
                 SettleAnswer::NoMove => Settle::Refused(SettleRefusal::NoMove),
