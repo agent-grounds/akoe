@@ -543,10 +543,10 @@ running it is root, writes one line starting `skipped` that names what did not
 run and, for a layer, the switch that runs it. The line goes straight to the
 process's stderr through the test kit, never through `eprintln!`: the test
 harness captures what `eprintln!` writes and throws it away for a test that
-passes, so a plain `cargo test` would show only the `ok`. Written past the
-capture, the line shows beside the `ok` with or without `--nocapture`. A skip
-still passes; only `AKOE_EPHOR_REQUIRED=1` turns a loop that cannot run into a
-failure ([§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send)).
+passes, so a plain `cargo test --workspace` would show only the `ok`. Written
+past the capture, the line shows beside the `ok` with or without
+`--nocapture`. A skip still passes; only `AKOE_EPHOR_REQUIRED=1` turns a loop
+that cannot run into a failure ([§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send)).
 
 Each layer holds its own skip to this: a test reruns one of the layer's tests
 alone, with the switch removed from its environment, and asserts that it

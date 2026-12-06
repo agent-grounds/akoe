@@ -5,8 +5,8 @@
 //! and shows it only for a test that fails, so a skip said with `eprintln!`
 //! is thrown away behind the test's `ok`. [`say`] writes to the process's
 //! stderr itself, which the harness does not capture. [`rerun`] runs one test
-//! of the calling test binary in a child, as a plain `cargo test` runs it, so
-//! a test can read what that run shows.
+//! of the calling test binary in a child, as a plain `cargo test --workspace`
+//! runs it, so a test can read what that run shows.
 
 use std::fmt::Display;
 use std::io::Write;
