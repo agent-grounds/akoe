@@ -469,7 +469,14 @@ CI installs pinned releases of `grund` and of `fissile`, `fissile` at 0.11.3
 with its built-in defaults, so a release of either never moves a gate under a
 pull request.
 
-Source: reading 2026-12-05; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-crates.3](AR-crates.md#3-the-toolchain).
+A file `fissile` finds over a soft budget is split along a seam it already
+has. A split that has to wait, such as one that would move citable sections,
+is recorded instead in `fissile`'s default soft registry,
+`docs/file-size-agent-exceptions.toml`, as a `deferred` exception naming the
+split and what it waits for. That registry is one of the built-in defaults, so
+no configuration of `fissile`'s own is added (reading 2026-12-06).
+
+Source: reading 2026-12-05 and 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-crates.3](AR-crates.md#3-the-toolchain).
 
 ### 9.2 The nightly run
 
