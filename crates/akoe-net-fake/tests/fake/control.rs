@@ -113,6 +113,41 @@ async fn a_hung_attempt_ends_on_a_release_appended_later() {
 }
 
 #[tokio::test]
+async fn releases_appended_before_their_calls_are_kept_for_them_in_order() {
+    // §AR-testing.4.1: each release goes to its kind's held calls as they come, kept until then.
+    let dir = tempfile::tempdir().unwrap();
+    let net = FakeNetwork::mail(now());
+    net.follow(dir.path());
+    let id: akoe_model::NativeId = "<o1@supplier.example.org>".parse().unwrap();
+    let m = fixture::message(id.as_str(), "orders@supplier.example.org", now(), "Crates?");
+    let thread = fixture::conversation(fixture::mail_thread(&[&id]), vec![m]);
+    net.script().mailbox.push(thread);
+    for command in [Command::HangHeaders, Command::HangHeaders, Command::Hang] {
+        send(dir.path(), command);
+    }
+    send(dir.path(), Command::ReleaseHeaders { finished: false });
+    send(dir.path(), Command::ReleaseHeaders { finished: true });
+    send(
+        dir.path(),
+        Command::Release {
+            outcome: Outcome::Accepted,
+            network_id: None,
+        },
+    );
+    // A release that was not kept would hold its call for good: fail rather than hang.
+    let kept = Duration::from_secs(10);
+    let mut sender = net.adapter_set().sender.unwrap();
+    let first = tokio::time::timeout(kept, sender.headers_of(&id)).await;
+    assert!(first.expect("the first released").is_err(), "unfinished");
+    let second = tokio::time::timeout(kept, sender.headers_of(&id)).await;
+    let headers = second.expect("the second released").unwrap().unwrap();
+    assert_eq!(headers.message_id, Some(id), "finished");
+    let frozen = sender.render(&reply(10)).unwrap();
+    let attempt = tokio::time::timeout(kept, sender.attempt(&frozen)).await;
+    assert_eq!(attempt.expect("released").outcome(), Outcome::Accepted);
+}
+
+#[tokio::test]
 async fn a_followed_keeper_plays_appended_steps_and_records_its_acks() {
     let dir = tempfile::tempdir().unwrap();
     let net = FakeNetwork::for_network(Network::WhatsApp, now());
