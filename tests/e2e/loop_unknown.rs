@@ -1,7 +1,9 @@
 //! §FS-loop.4 against the pinned ephor: a reply whose acknowledgement was
 //! lost after the final `.` is `unknown` in Akoe and held in ephor, and
 //! `akoe:attention` asks for the owner under `me` (§FS-interfaces.8) until
-//! the operation is resolved in Akoe, whatever ephor's saved send says.
+//! the operation is resolved in Akoe, whatever ephor's saved send says. After
+//! a resolution in ephor alone, ephor refuses a repeat itself and the next
+//! draft reaches Akoe only once the thread has moved (§FS-loop.4.1).
 
 use serde_json::{Value, json};
 
@@ -99,10 +101,13 @@ fn an_unknown_resolved_in_ephor_alone_still_blocks_the_thread_and_asks() {
     w.ok(&["reply", ROW, "--resolve", "sent"]);
     w.refreshed();
     assert_eq!(attention(&w)["needs_response"], true);
-    // ephor itself refuses a repeat on the descriptor it confirmed.
+    // §FS-loop.4.1: ephor itself refuses a repeat on the descriptor it confirmed.
     let calls = reply_calls(&w).len();
     let out = w.reply(ROW, Some("Also Tuesday?"));
     assert_eq!(out.status.code(), Some(1), "{}", said(&out));
+    let repeat =
+        "The confirmed reply descriptor is unchanged; refresh before an intentional repeat";
+    assert!(said(&out).contains(repeat), "{}", said(&out));
     assert_eq!(reply_calls(&w).len(), calls, "Akoe was not asked");
 
     // The supplier writes again; the next draft reaches Akoe, which refuses it.
