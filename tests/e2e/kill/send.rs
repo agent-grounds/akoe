@@ -13,7 +13,8 @@ use akoe_testkit::{Akoed, FakeAccount};
 use serde_json::json;
 
 use super::{
-    KILL_AT, Run, akoe, command, died, eventually, main_config, operation, records, scene,
+    KILL_AT, Run, akoe, attention, command, died, eventually, main_config, operation, records,
+    scene,
 };
 
 /// `mail-me` on the fake network, which crop-warden may send on.
@@ -215,4 +216,12 @@ fn a_send_cut_off_by_a_power_loss_mid_submission_is_unknown_on_boot() {
     );
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(submissions(&fake), 1, "§FS-sending.9: never resubmitted");
+    // §FS-interfaces.8: a program's unknown asks for the person as ephor's does.
+    let asks = attention(&d);
+    assert_eq!(asks["needs_response"], true, "{asks}");
+    let item = &asks["matters"][0]["data"]["items"][0];
+    assert_eq!(
+        (&item["operation"], &item["kind"]),
+        (&json!(1), &json!("send"))
+    );
 }

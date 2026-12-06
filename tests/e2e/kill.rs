@@ -19,9 +19,11 @@ mod reply;
 mod send;
 
 use std::io::Write;
-use std::process::Output;
+use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
+use akoe_rpc::AKOE_SOCKET_DIR;
+use akoe_testkit::akoed::HOME_ENV;
 use akoe_testkit::ephor::{self, source_block};
 use akoe_testkit::ephor_schema::EphorSchemas;
 use akoe_testkit::{Akoed, FakeAccount, ImapConfig, Served, SmtpConfig};
@@ -94,6 +96,23 @@ pub fn forge_reply(d: &Akoed, account: &str, target: &Value, text: &str) -> Run 
 /// `akoe` with `args`.
 pub fn akoe(d: &Akoed, args: &[&str]) -> Run {
     Run::of(d.akoe(args, None).unwrap())
+}
+
+/// `akoe attention`, as ephor's `custom-status` source runs it: the envelope
+/// it wrote to `$EPHOR_ANSWER`, held to ephor's answer schema.
+pub fn attention(d: &Akoed) -> Value {
+    let file = d.home().join("attention.json");
+    let out = Command::new(&d.binaries().akoe)
+        .arg("attention")
+        .env(AKOE_SOCKET_DIR, d.socket_dir().dir())
+        .env(HOME_ENV, d.home())
+        .env("EPHOR_ANSWER", &file)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let envelope: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    EphorSchemas::load().check_answer(&envelope).unwrap();
+    envelope
 }
 
 /// `akoe operation --account <account>` by `which`, a number or `--key k`.

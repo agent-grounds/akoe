@@ -8,7 +8,9 @@
 
 use serde_json::{Value, json};
 
-use super::{KILL_AT, MailWorld, died, eventually, forge_messages, forge_reply, operation};
+use super::{
+    KILL_AT, MailWorld, attention, died, eventually, forge_messages, forge_reply, operation,
+};
 
 /// The words of ephor's saved send.
 const TEXT: &str = "Ten crates, please.";
@@ -57,6 +59,31 @@ fn a_reply_killed_after_its_submission_is_unknown_and_its_replay_submits_nothing
         (&op.out["outcome"], &op.out["kind"]),
         (&json!("unknown"), &json!("reply"))
     );
+    // §FS-sending.3: the Message-ID Akoe set is the evidence a person checks.
+    let data = String::from_utf8_lossy(&w.peers.smtp.submissions()[0].data).into_owned();
+    let id = op.out["native_id"]
+        .as_str()
+        .expect("set before the submission");
+    assert!(
+        data.contains(&format!("Message-ID: {id}")),
+        "{id} in {data}"
+    );
+    // §FS-interfaces.8: the unknown recovery recorded asks for the person.
+    let asks = attention(&w.d);
+    assert_eq!(asks["needs_response"], true, "{asks}");
+    let items = &asks["matters"][0]["data"]["items"];
+    assert_eq!(
+        (&items[0]["item"], &items[0]["operation"]),
+        (&json!("operation"), &json!(1))
+    );
+    assert_eq!(
+        items[0]["resolve"],
+        "sudo -u akoe akoe resolve mail-me 1 sent|not-sent"
+    );
+    assert_eq!(
+        items[0]["row"], "mail-me:k1",
+        "the ephor row whose send it is: {asks}"
+    );
     // §FS-sending.5.1: ephor's saved send, replayed, is answered from the ledger.
     let replay = forge_reply(&w.d, "mail-me", &target, TEXT);
     assert_eq!((replay.code, &replay.out), (0, &unknown()), "{replay:?}");
@@ -76,6 +103,7 @@ fn a_reply_killed_after_its_submission_is_unknown_and_its_replay_submits_nothing
         (0, &json!({"status": "accepted"}))
     );
     assert_eq!(w.submissions(), 1, "found sent, so never sent again");
+    assert_eq!(attention(&w.d), json!({"v": 1, "matters": []}));
 }
 
 #[test]
