@@ -310,7 +310,9 @@ Source: V-A05, matters V-A17, matters V-C10, matters ruling V-D03; settled 2026-
 
 An interval is written `between <from> and <to>`, each time to the minute,
 `2026-03-01T08:00Z`, when its seconds are zero, and otherwise in full RFC 3339,
-`2026-03-01T08:00:07Z`.
+`2026-03-01T08:00:07Z`. A fraction of a second is not zero seconds: it is
+written in full too, `2026-03-01T08:00:00.5Z`, never rounded to the minute
+(reading 2026-12-06).
 
 Source: reading 2026-12-05; [§FS-record.3.4](FS-record.md#34-gaps).
 
