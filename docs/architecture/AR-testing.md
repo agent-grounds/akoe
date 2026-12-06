@@ -508,6 +508,20 @@ them runs what CI runs, with the grund that reads the managed block.
 
 Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-testing.9.1](AR-testing.md#91-the-gates-are-pinned).
 
+### 9.4 The README's Run block runs as written
+
+`README.md`'s Run block, which starts `akoed` in the background as the
+person's own user and asks it for `status`, is run by an integration test as
+the person pastes it, in a temporary directory in place of `/tmp/akoe` and
+with the built binaries in place of `target/debug/`, and `akoe status` must
+answer. `akoed &` returns before the sockets open, and they open last
+([§AR-overview.5](AR-overview.md#5-startup-and-recovery)), so the test holds `akoed` back a moment before it starts, as
+a daemon with stores to recover is held, and a block that asks before
+`read.sock` appears fails every time rather than on a slow start
+([§AR-overview.2.1](AR-overview.md#21-how-the-sockets-and-the-service-are-installed)).
+
+Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-overview.2.1](AR-overview.md#21-how-the-sockets-and-the-service-are-installed), [§AR-overview.5](AR-overview.md#5-startup-and-recovery).
+
 ## 10. The addressed-room proof
 
 A WhatsApp room read with `addressed` ([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)) is proved live in a

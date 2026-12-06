@@ -5,8 +5,9 @@
 //! [`read_views`] drive the read path on the fake network, scripted through
 //! [`script`]; [`send`] drives its send path, on the fake network and the
 //! test mail servers; [`admin`] runs the person's commands on the admin
-//! socket; [`ci`] holds the workflows to what they must run; the rest lands
-//! with the parts they join.
+//! socket; [`ci`] holds the workflows to what they must run; [`readme`] runs
+//! README's Run block as a person pastes it; the rest lands with the parts
+//! they join.
 
 mod admin;
 mod ci;
@@ -16,6 +17,7 @@ mod read_keeper;
 mod read_mail;
 mod read_split;
 mod read_views;
+mod readme;
 mod script;
 mod send;
 mod socket;
