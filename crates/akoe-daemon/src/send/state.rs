@@ -1,13 +1,20 @@
 //! What the send path keeps on an account's actor between its visits: the
-//! requests waiting on an attempt in flight, the sender while it is lent out,
-//! and whether a follow-up pass is running (§AR-ledger.2 step 1,
-//! §AR-ledger.3, §AR-ledger.3.1).
+//! attempts it has running, the outcomes whose record did not commit, the
+//! requests waiting on either, the sender while it is lent out, and whether a
+//! follow-up pass is running (§AR-ledger.2 step 1, §AR-ledger.3,
+//! §AR-ledger.3.1).
 //!
 //! Only the actor touches it, so none of it needs a lock: a request joins an
 //! attempt by adding its waiter here, and the visit that records the outcome
-//! takes every waiter and answers each one (§FS-sending.5.1).
+//! takes every waiter and answers each one (§FS-sending.5.1). A request joins
+//! only an attempt this daemon runs, or an outcome it holds to record again:
+//! the store's `admitted` or `attempting` alone is no attempt to wait on.
 
-use akoe_ledger::{Answer, Joiners};
+use std::collections::{BTreeMap, BTreeSet};
+
+use akoe_ledger::{Account, Answer, Joiners};
+use akoe_model::OperationNumber;
+use akoe_net::send::Attempt;
 use akoe_rpc::RpcError;
 use tokio::sync::oneshot;
 
@@ -24,11 +31,27 @@ pub(crate) struct Waiter {
     pub(crate) joined: bool,
 }
 
+/// An attempt's outcome whose record did not commit, held to be recorded
+/// again: the record is not a submission (§AR-ledger.3).
+#[derive(Debug, Clone)]
+pub(crate) struct Unrecorded {
+    /// The account as the attempt was admitted on.
+    pub(crate) account: Account,
+    /// How the attempt ended.
+    pub(crate) attempt: Attempt,
+}
+
 /// The send path's state on one account's actor.
 #[derive(Debug, Default)]
 pub struct SendState {
     /// Requests waiting on an attempt in flight, by operation.
     pub(crate) joiners: Joiners<Waiter>,
+    /// The operations whose attempt this daemon has running, from the mark's
+    /// commit until its outcome comes back to the actor.
+    pub(crate) running: BTreeSet<OperationNumber>,
+    /// The outcomes whose record did not commit, by operation; each stays
+    /// `attempting` in the store until a later record commits.
+    pub(crate) unrecorded: BTreeMap<OperationNumber, Unrecorded>,
     /// While a sender that cannot be shared is out on an attempt, the
     /// admissions waiting for it to come back (§AR-ledger.3.1).
     pub(crate) lent: Option<Vec<oneshot::Sender<()>>>,
@@ -42,7 +65,7 @@ pub struct SendState {
 impl SendState {
     /// Answers every request waiting on `number` with `reply`; a joiner is
     /// told the attempt was not its own.
-    pub(crate) fn answer(&mut self, number: akoe_model::OperationNumber, reply: &Reply) {
+    pub(crate) fn answer(&mut self, number: OperationNumber, reply: &Reply) {
         for w in self.joiners.take(number) {
             let mut r = reply.clone();
             if let (Ok(a), true) = (&mut r, w.joined) {

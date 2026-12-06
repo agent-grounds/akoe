@@ -61,8 +61,10 @@ pub async fn dispatch(ctx: &Ctx, request: Request, conn: &mut Conn) -> String {
         Request::Send(r) => on!(d.account(&r.account), |a| send::send(ctx, a, r)),
         Request::Settle(r) => on!(d.account(&r.account), |a| send::settle(ctx, a, r)),
         Request::Pair(r) => {
-            let answer = match d.account(&r.account) {
-                Ok(a) => admin::pair(ctx, &a, r, &mut conn.pair()).await,
+            // The handle is let go at once: a pairing holds no account while
+            // it waits on its person (§AR-overview.5.1).
+            let answer = match d.account(&r.account).map(drop) {
+                Ok(()) => admin::pair(ctx, r, &mut conn.pair()).await,
                 Err(e) => Err(e),
             };
             log(method, &answer);

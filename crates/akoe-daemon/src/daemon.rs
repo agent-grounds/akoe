@@ -5,13 +5,16 @@
 //! A request names an account and is routed to that account's actor; a
 //! provider name in a row key is resolved through the sources of Akoe's own
 //! configuration (§AR-rpc.2.2). An unknown account is `not-found` of
-//! `account`, an unknown provider `not-found` of `source` (§AR-rpc.1).
+//! `account`, an unknown provider `not-found` of `source` (§AR-rpc.1). An
+//! account taken out for `reload` or `restore` to restart is `cannot-vouch`,
+//! restarting, until the configuration is put back in place
+//! (§AR-overview.5.1).
 
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use akoe_config::{Config, Layout, Source};
 use akoe_model::{AccountName, ProviderName};
-use akoe_rpc::{NotFoundOf, RpcError, SocketDir};
+use akoe_rpc::{ErrorCode, NotFoundOf, RpcError, SocketDir};
 
 use crate::actor::{AccountHandle, Running};
 use crate::clock::DaemonClock;
@@ -32,6 +35,8 @@ struct Inner {
 struct State {
     config: Arc<Config>,
     accounts: Vec<Running>,
+    /// The accounts taken out and not yet put back.
+    out: Vec<AccountName>,
 }
 
 impl Daemon {
@@ -52,6 +57,7 @@ impl Daemon {
             state: RwLock::new(State {
                 config: Arc::new(config),
                 accounts,
+                out: Vec::new(),
             }),
         }))
     }
@@ -94,14 +100,20 @@ impl Daemon {
             .collect()
     }
 
-    /// The actor of the account `name`.
+    /// The actor of the account `name`; one out for a restart cannot vouch
+    /// now, and is asked again.
     pub fn account(&self, name: &AccountName) -> Result<AccountHandle, RpcError> {
-        self.state()
-            .accounts
-            .iter()
-            .find(|r| r.handle.name() == name)
-            .map(|r| r.handle.clone())
-            .ok_or_else(|| RpcError::not_found(NotFoundOf::Account, name))
+        let state = self.state();
+        if let Some(r) = state.accounts.iter().find(|r| r.handle.name() == name) {
+            return Ok(r.handle.clone());
+        }
+        if state.out.contains(name) {
+            return Err(RpcError::new(
+                ErrorCode::CannotVouch,
+                "cannot vouch: the account is restarting; ask again",
+            ));
+        }
+        Err(RpcError::not_found(NotFoundOf::Account, name))
     }
 
     /// The account and source a provider name is, from Akoe's own
@@ -115,14 +127,17 @@ impl Daemon {
     }
 
     /// Takes out the actors of `names`, leaving every other account
-    /// answering, for `reload` and `restore` to stop them; a name with no
-    /// actor is passed over.
+    /// answering, for `reload` and `restore` to stop them; each is restarting
+    /// until [`Self::install`]. A name with no actor is passed over.
     pub fn take(&self, names: &[AccountName]) -> Vec<Running> {
         let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
-        let (taken, kept) = std::mem::take(&mut state.accounts)
+        let (taken, kept): (Vec<Running>, Vec<Running>) = std::mem::take(&mut state.accounts)
             .into_iter()
             .partition(|r| names.contains(r.handle.name()));
         state.accounts = kept;
+        state
+            .out
+            .extend(taken.iter().map(|r| r.handle.name().clone()));
         taken
     }
 
@@ -141,6 +156,7 @@ impl Daemon {
         }
         state.accounts = ordered;
         state.config = Arc::new(config);
+        state.out.clear();
         pool
     }
 

@@ -27,7 +27,10 @@ mod state;
 pub use state::SendState;
 
 use akoe_ledger::{Asked, Request};
-use akoe_model::{Network, ReplyDescriptor, StreamId};
+use akoe_model::payload::SendPayload;
+use akoe_model::{
+    AccountUuid, ConversationKey, DescriptorError, Generation, Network, ReplyDescriptor, StreamId,
+};
 use akoe_rpc::RpcError;
 use akoe_rpc::answer_read::OperationAnswer;
 use akoe_rpc::answer_send::{ReplyAnswer, SendAnswer};
@@ -63,7 +66,7 @@ pub async fn send(
     account: &AccountHandle,
     req: SendRequest,
 ) -> Result<SendAnswer, RpcError> {
-    let payload = req.payload().map_err(|e| answer::descriptor(&e))?;
+    let payload = payload_of(&req)?;
     let stream = match account.network() {
         Network::Mail => None,
         _ => req.to.first().and_then(|to| to.parse::<StreamId>().ok()),
@@ -80,6 +83,34 @@ pub async fn send(
     };
     let answered = admit::press(account, request).await?;
     Ok(answer::send(req.key, answered))
+}
+
+/// The payload `send` admits. A `--reply-to` descriptor of a version this
+/// Akoe does not know is checked only after the key's own lookup and the
+/// restored hold (§AR-ledger.2.1), so it goes to admission keeping its version
+/// and naming nothing in this ledger, its identity its own, and the ledger
+/// refuses it in turn; only a target that is no descriptor is refused here.
+fn payload_of(req: &SendRequest) -> Result<SendPayload, RpcError> {
+    match req.payload() {
+        Ok(payload) => Ok(payload),
+        Err(DescriptorError::UnknownVersion(version)) => {
+            let mut payload = SendRequest {
+                reply_to: None,
+                ..req.clone()
+            }
+            .payload()
+            .map_err(|e| answer::descriptor(&e))?;
+            payload.reply_to = Some(ReplyDescriptor {
+                akoe: version,
+                account: AccountUuid(uuid::Uuid::nil()),
+                // No conversation has key 0, so the hold names none.
+                conversation: ConversationKey(0),
+                generation: Generation(0),
+            });
+            Ok(payload)
+        }
+        Err(e) => Err(answer::descriptor(&e)),
+    }
 }
 
 /// `settle`: put one unit away at its network; no operation

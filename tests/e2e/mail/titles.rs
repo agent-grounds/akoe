@@ -4,12 +4,13 @@
 //! is missing or unreadable; members are ordered, and the row moved, by the
 //! server's receipt; the words are the first plain part or else the HTML as
 //! text, and the files are the named parts, never an inline logo
-//! (§FS-interfaces.3.4).
+//! (§FS-interfaces.3.4); a thread with no subject says so, and a message's
+//! words are whole, line ends included (§FS-interfaces.3.4.1).
 
 use akoe_testkit::Mail;
 use serde_json::{Value, json};
 
-use super::world::{OWNER, SUPPLIER, World, find, ids, messages_of, words};
+use super::world::{OWNER, SUPPLIER, World, descriptor, find, ids, messages_of, words};
 
 fn mail(id: &str, subject: &str, text: &str) -> Mail {
     Mail::new()
@@ -47,8 +48,13 @@ fn the_title_is_the_subject_of_the_current_first_message() {
     assert_eq!(ids(&answer), ["k1"]);
     assert_eq!(find(&answer, "k1")["title"], "Crates");
     assert_eq!(words(find(&answer, "k1")), ["How many?", "Twelve."]);
+    // §FS-record.6.3: the deleted first message leaves the row k1 with a new first
+    // message and title, which ephor, recognising a thread by it, reads as a new thread.
     w.peers.imap.expunge("INBOX", uid);
-    assert_eq!(find(&w.refresh(), "k1")["title"], "Re: Crates");
+    let answer = w.refresh();
+    assert_eq!(ids(&answer), ["k1"]);
+    assert_eq!(find(&answer, "k1")["title"], "Re: Crates");
+    assert_eq!(words(find(&answer, "k1")), ["Twelve."]);
 }
 
 #[test]
@@ -122,5 +128,52 @@ fn words_are_the_first_plain_part_or_the_html_and_files_are_the_named_parts() {
     assert_eq!(
         k3["attachments"],
         json!([{"name": "invoice.pdf", "media_type": "application/pdf", "size": 4}])
+    );
+}
+
+#[test]
+fn a_thread_with_no_subject_or_only_space_is_titled_no_subject() {
+    // §FS-interfaces.3.4.1: "`(no subject)` where that message has none, or one of only space".
+    let w = World::started();
+    let none = Mail::new()
+        .id("<n1@supplier.example.org>")
+        .from(SUPPLIER)
+        .to(OWNER)
+        .text("Ten crates.");
+    let blank = mail("<n2@supplier.example.org>", "   ", "Twelve crates.");
+    w.deliver("INBOX", &none, "2026-12-01T09:00:00Z");
+    w.deliver("INBOX", &blank, "2026-12-01T09:01:00Z");
+    let answer = w.refresh();
+    assert_eq!(ids(&answer), ["k1", "k2"]);
+    assert_eq!(find(&answer, "k1")["title"], "(no subject)");
+    assert_eq!(find(&answer, "k2")["title"], "(no subject)");
+}
+
+#[test]
+fn a_mail_message_s_words_are_whole_and_a_stale_refusal_trims_them() {
+    // §FS-interfaces.3.4.1: such as "Ten crates.\r\n"; a stale refusal's quote is trimmed.
+    let w = World::started();
+    w.deliver(
+        "INBOX",
+        &mail("<w1@supplier.example.org>", "Crates", "How many?"),
+        "2026-12-01T09:00:00Z",
+    );
+    let drafted_on = descriptor(find(&w.refresh(), "k1"));
+    let newer = mail("<w2@supplier.example.org>", "Re: Crates", "Ten crates.")
+        .in_reply_to("<w1@supplier.example.org>");
+    w.deliver("INBOX", &newer, "2026-12-01T10:00:00Z");
+    let answer = w.refresh();
+    let texts: Vec<&str> = messages_of(find(&answer, "k1"))
+        .iter()
+        .map(|m| m["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts, ["How many?\r\n", "Ten crates.\r\n"]);
+    assert_eq!(
+        w.reply(&drafted_on, "Twelve."),
+        (
+            0,
+            json!({"status": "refused", "note": "mail-me: stale: newer message from \
+                orders@supplier.example.org: \"Ten crates.\"; nothing sent"})
+        )
     );
 }

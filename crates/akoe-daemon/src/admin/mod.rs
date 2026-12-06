@@ -13,7 +13,11 @@
 //! password alone ([`pair`]).
 //!
 //! What changes the set of actors (`reload`, `restore`, a pairing's new
-//! configuration) holds one lock, so two of them never interleave. Each
+//! configuration) holds one lock, so two of them never interleave, and
+//! `backup` waits for it, so it never misses an account out for a restart. A
+//! restart waits a bounded time for an actor ([`RESTART_WAIT`]), and `pair`
+//! holds no account while it waits on its person, so nothing waits on a
+//! person or an attempt that does not end (§AR-overview.5.1). Each
 //! answer names what it did; a refusal changes nothing (§AR-rpc.3). No log
 //! line carries a secret, a path's content or a message (§FS-privacy.2.3).
 
@@ -29,9 +33,41 @@ pub use record::{ack_gap, release_restore, reset_identity, resolve};
 pub use reload::reload;
 pub use units::{purge, retire};
 
+use std::time::Duration;
+
 use akoe_rpc::{ErrorCode, RpcError};
 use akoe_store::StoreError;
 use tokio::sync::Mutex;
+
+/// How long `reload` and `restore` wait for an account's actor to finish what
+/// it holds before they leave it running as it was (§AR-overview.5.1).
+pub const RESTART_WAIT: Duration = Duration::from_secs(60);
+
+/// The variable a fault-injection build reads that wait from, in
+/// milliseconds, so a test need not wait a minute (§AR-testing.5).
+pub const RESTART_WAIT_ENV: &str = "AKOE_RESTART_WAIT_MS";
+
+/// The wait: [`RESTART_WAIT`], or what a fault-injection build is told.
+fn restart_wait() -> Duration {
+    #[cfg(feature = "fault-injection")]
+    if let Some(ms) = std::env::var(RESTART_WAIT_ENV)
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+    {
+        return Duration::from_millis(ms);
+    }
+    RESTART_WAIT
+}
+
+/// The defect a restart that waited out [`restart_wait`] answers for
+/// `account`, which runs on as it was; `what` is `restarted` or `restored`.
+fn still_busy(account: &akoe_model::AccountName, what: &str) -> String {
+    format!(
+        "{account}: its actor was still busy after {} seconds; it runs on as it was, not {what}",
+        restart_wait().as_secs()
+    )
+}
 
 /// Held by whatever changes the set of actors or the configuration in place:
 /// `reload`, `restore`, and a pairing's new account.

@@ -42,6 +42,29 @@ use akoe_net::settle::{Settle, ThreadRef};
 
 pub use settings::{Endpoint, Login, MailFolders, MailSettings, Secret, Security, Server, Trust};
 
+/// Akoe's own accepted mail as a read will report its Sent copy, which holds
+/// its frozen bytes: its `when`, the `Date` it was rendered with, and its
+/// words, decoded as every read decodes them (§AR-networks.4,
+/// §FS-interfaces.3.4.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadBack {
+    /// The `Date` header.
+    pub when: akoe_model::Timestamp,
+    /// The words.
+    pub words: String,
+}
+
+/// What a read will report of the frozen bytes `frozen` once their Sent copy
+/// is read, so the message is reported the same before and after; none where
+/// they are no mail with a readable `Date`.
+pub fn read_back(frozen: &[u8]) -> Option<ReadBack> {
+    let when = headers::parse(frozen, true).date?;
+    Some(ReadBack {
+        when,
+        words: body::parse(frozen).words,
+    })
+}
+
 /// What the adapter last learned of the server's `MOVE`: 0 while unknown.
 #[derive(Debug, Default)]
 struct MoveKnown(AtomicU8);
@@ -201,5 +224,22 @@ impl Settler for MailSettler {
         };
         tracing::info!(outcome, "mail settle finished");
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_back;
+
+    #[test]
+    fn read_back_gives_the_date_and_the_words_a_read_of_the_sent_copy_gives() {
+        // §FS-interfaces.3.4.1: the words whole, line endings as sent; `when` its Date.
+        let frozen = b"From: owner@example.org\r\nTo: orders@supplier.example.org\r\n\
+            Date: Tue, 01 Dec 2026 10:00:07 +0000\r\nSubject: Re: Crates\r\n\
+            Content-Type: text/plain; charset=utf-8\r\n\r\nTen crates.\r\nThe usual place.\r\n";
+        let back = read_back(frozen).expect("a mail with a Date");
+        assert_eq!(back.when.to_string(), "2026-12-01T10:00:07Z");
+        assert_eq!(back.words, "Ten crates.\r\nThe usual place.\r\n");
+        assert_eq!(read_back(b"not a mail"), None);
     }
 }

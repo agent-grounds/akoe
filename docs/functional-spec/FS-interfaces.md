@@ -479,7 +479,11 @@ The rest of a unit's shape says what the network says, and invents nothing.
   revision or tombstone, a late one included ([§FS-record.6.4](FS-record.md#64-a-late-edit-or-deletion-stays-in-its-unit-and-brings-it-back)), and a refresh
   never moves it. For mail, a message's place in its thread and its part in
   `updated_at` are the time its server received it, so a mail that arrives late,
-  whatever its `Date` says, comes last and moves the row.
+  whatever its `Date` says, comes last and moves the row. Akoe's own mail is
+  the exception (reading 2026-12-06): it is placed by the time it was written,
+  its `Date`, whether or not its copy in Sent has been read yet, and reads the
+  same before and after, its time and its words, so filing that copy moves
+  nothing.
 - **Attachments.** Each is reported by name always: the name the network gives
   the file, or, where it gives none, as WhatsApp gives a photo, a video, a
   voice note or a sticker none, a fixed name for its kind, such as `photo`,
@@ -491,10 +495,9 @@ The rest of a unit's shape says what the network says, and invents nothing.
 - **Mail.** A mail message's time, its `when`, is its `Date` header, or the
   time its server received it where that header is missing or cannot be read.
   A thread's members are ordered by the time their server received them, ties
-  in the order of their native ids, and Akoe's own accepted message that no read
-  has shown yet by the time it was accepted. Its words are its
-  first plain-text part, or, where it has none, its first HTML part as text,
-  whole. Its files are its parts sent as attachments or with a file name, never
+  in the order of their native ids, and Akoe's own message by its `Date`,
+  whether or not a read has shown it yet. Its words are its first plain-text
+  part, or, where it has none, its first HTML part as text, whole. Its files are its parts sent as attachments or with a file name, never
   an image its own HTML draws inline, such as a logo in a signature.
 
 **Example.** An episode that opens with Ana's uncaptioned WhatsApp photo is
@@ -885,6 +888,17 @@ Source: V-A07, V-A16, V-A21, matters V-A03, matters V-A05, matters V-A14, matter
   finish; every other account runs on, told the owner's identities anew. An
   account that does not open is answered last, as a defect naming it, once the
   rest is applied.
+- The wait for what an account's actor holds is bounded (reading 2026-12-06):
+  an account still busy after 60 seconds, such as one whose attempt has not
+  ended, runs on as it was, and `akoe reload` or `akoe restore` answers it last
+  as a defect, `<account>: its actor was still busy after 60 seconds; it runs
+  on as it was, not restarted` (or `not restored`), so the command can be run
+  again; a restore leaves that account's store untouched. While an account is
+  out for its restart, a request for it is answered `cannot-vouch`, `cannot
+  vouch: the account is restarting; ask again`, never `no such account`, and
+  `akoe backup` waits for the restart to end rather than leave the account
+  out of the copy. A person answering `akoe pair`'s questions holds up no
+  `reload`, `restore` or `backup`.
 - `akoe status` says a keeper vouches while it holds its lease and no gap is
   unacknowledged. A reader vouches only by a read that completes during a
   request ([§FS-record.1.2](FS-record.md#12-the-read-is-the-observation)), which `akoe status` does not make, so it says a

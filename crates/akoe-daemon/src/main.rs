@@ -52,6 +52,8 @@ fn main() -> ExitCode {
     runtime.block_on(async {
         match startup::start(settings).await {
             Ok(s) => {
+                // The home's lock is held until serving ends (§AR-overview.5.1).
+                let _lock = s.lock;
                 server::serve(s.daemon, s.listeners, stopped()).await;
                 ExitCode::SUCCESS
             }
@@ -65,7 +67,10 @@ fn fail(e: &StartError) -> ExitCode {
     ExitCode::from(match e {
         StartError::Kill(_) => USAGE,
         StartError::Config(_) => CONFIG,
-        StartError::Store { .. } | StartError::Socket(_) => OS,
+        StartError::Store { .. }
+        | StartError::Socket(_)
+        | StartError::Running(_)
+        | StartError::Lock { .. } => OS,
     })
 }
 

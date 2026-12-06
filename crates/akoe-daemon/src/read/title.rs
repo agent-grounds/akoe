@@ -110,8 +110,10 @@ mod tests {
 
     #[test]
     fn a_mail_thread_without_a_subject_says_so() {
+        // §FS-interfaces.3.4.1: trimmed, and `(no subject)` for none or only space.
         assert_eq!(mail(Some(" Order 12 ")), "Order 12");
         assert_eq!(mail(Some("")), NO_SUBJECT);
+        assert_eq!(mail(Some(" \t ")), NO_SUBJECT);
         assert_eq!(mail(None), NO_SUBJECT);
     }
 }

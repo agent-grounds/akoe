@@ -2,11 +2,12 @@
 //! from the bodies just read (§AR-overview.4.1, §AR-rpc.2.1, §AR-forge.2).
 //!
 //! A mail unit shows only the members this read found on the server, with the
-//! words just read, and Akoe's own accepted message no read has shown yet, by
-//! its acceptance time (§AR-networks.4, §FS-interfaces.3.4); a chat unit shows
-//! every member the store holds. A unit carries a reply descriptor only where
-//! it is live, a thread or its stream's newest unit, and only where the method
-//! puts one at all (§AR-forge.4). Its reasons are §FS-names.3.2's facts, none
+//! words just read, and Akoe's own accepted message no read has shown yet, as
+//! its Sent copy will read; Akoe's own mail, shown or not, is placed by the
+//! `Date` it was rendered with (§AR-networks.4, §AR-forge.2.1,
+//! §FS-interfaces.3.4); a chat unit shows every member the store holds. A unit
+//! carries a reply descriptor only where it is live, a thread or its stream's
+//! newest unit, and only where the method puts one at all (§AR-forge.4). Its reasons are §FS-names.3.2's facts, none
 //! for a conversation with no room.
 
 use std::collections::BTreeMap;
@@ -76,7 +77,11 @@ fn shown(
             None => None,
         };
         let addresses = m.addresses_owner || body.is_some_and(|b| names_owner(b, a.owner));
-        let order = m.received_at;
+        // Akoe's own mail keeps the place it had before its Sent copy was read (§AR-forge.2.1).
+        let order = match (&read, m.operation) {
+            (Some(_), Some(_)) => Some(m.sent_at),
+            _ => m.received_at,
+        };
         members.push(Member {
             view: view(a, &m, body),
             addresses_owner: addresses,
@@ -106,8 +111,11 @@ fn names_owner(m: &ObservedMessage, owner: &[PersonId]) -> bool {
     })
 }
 
-/// Akoe's own accepted mail no read has shown yet, placed by its acceptance
-/// time among the members (§AR-forge.2, §FS-interfaces.3.4).
+/// Akoe's own accepted mail no read has shown yet, as a read of its Sent copy
+/// will show it: its `Date` as `when` and its place, and its words decoded as
+/// a read decodes them, from its frozen bytes; where they are no mail with a
+/// `Date`, its acceptance time and the words it was asked to send
+/// (§AR-forge.2.1, §FS-interfaces.3.4, §FS-interfaces.3.4.1).
 fn own_unshown(
     tx: &Tx<'_>,
     a: &Answering<'_>,
@@ -121,9 +129,13 @@ fn own_unshown(
         let (Some(at), Some(payload)) = (op.outcome_at, &op.payload) else {
             continue;
         };
-        let text = match payload {
-            Payload::Reply { text } => text.clone(),
-            Payload::Send(s) => s.body.clone(),
+        let back = op.frozen.as_deref().and_then(akoe_net_mail::read_back);
+        let (at, text) = match back {
+            Some(back) => (back.when, back.words),
+            None => match payload {
+                Payload::Reply { text } => (at, text.clone()),
+                Payload::Send(s) => (at, s.body.clone()),
+            },
         };
         let view = MessageView {
             author: from.clone(),

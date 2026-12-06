@@ -17,6 +17,7 @@ pub use context::AccountCtx;
 
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 
 use akoe_model::{AccountName, Network};
 use akoe_rpc::RpcError;
@@ -150,6 +151,26 @@ impl Running {
         drop(self.handle);
         let _ = self.task.await;
         Line::new("actor stopped").account(&name).info();
+    }
+
+    /// As [`Self::stop`], waiting at most `limit`: an actor something still
+    /// holds after it, such as an attempt that has not ended, is handed back
+    /// running, its store still open, for the caller to put back in place
+    /// (§AR-overview.5.1).
+    pub async fn stop_within(self, limit: Duration) -> Result<(), Running> {
+        let Running { handle, mut task } = self;
+        let name = handle.name.clone();
+        let weak = handle.downgrade();
+        drop(handle);
+        if tokio::time::timeout(limit, &mut task).await.is_err() {
+            if let Some(handle) = weak.upgrade() {
+                Line::new("actor still busy").account(&name).warn();
+                return Err(Running { handle, task });
+            }
+            let _ = task.await;
+        }
+        Line::new("actor stopped").account(&name).info();
+        Ok(())
     }
 }
 

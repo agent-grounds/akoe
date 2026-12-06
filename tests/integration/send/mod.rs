@@ -15,10 +15,14 @@ mod kills;
 mod mail;
 mod operation;
 mod reply;
+mod reply_to;
+mod restart;
 mod restore;
+mod second;
 mod send_key;
 mod settle;
 mod stream;
+mod unpaired;
 
 use std::io::Write;
 use std::process::Output;

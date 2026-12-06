@@ -37,6 +37,8 @@ enum Visit {
     Wait(oneshot::Receiver<Reply>),
     /// The sender is lent out; admission runs again once it is back.
     Lent(oneshot::Receiver<()>),
+    /// What the request joined was settled; admission runs again.
+    Again,
     /// The mail index lacks the newest message's headers.
     Headers {
         newest: Option<NativeId>,
@@ -67,6 +69,7 @@ pub(crate) async fn press(account: &AccountHandle, mut request: Request) -> Repl
             Visit::Lent(rx) => {
                 let _ = rx.await;
             }
+            Visit::Again => {}
             Visit::Headers { newest, sender } => {
                 let read = match (newest, sender, &request.headers) {
                     (Some(id), Some(mut s), None) => s.headers_of(&id).await.ok(),
@@ -121,8 +124,11 @@ fn visit(ctx: &mut AccountCtx, request: &Request) -> Visit {
         Admission::Answered(answer) => Visit::Done(Ok(answer)),
         Admission::Join(number) => {
             let (tx, rx) = oneshot::channel();
-            ctx.send.joiners.join(number, Waiter { tx, joined: true });
-            Visit::Wait(rx)
+            match attempt::join(ctx, number, Waiter { tx, joined: true }) {
+                attempt::Joined::Waiting => Visit::Wait(rx),
+                attempt::Joined::Settled => Visit::Again,
+                attempt::Joined::Failed(e) => Visit::Done(Err(e)),
+            }
         }
         Admission::Refused(r) if r.refusal == Refusal::CannotSend && ctx.send.lent.is_some() => {
             let (tx, rx) = oneshot::channel();

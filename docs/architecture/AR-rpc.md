@@ -300,6 +300,12 @@ answered `refused` too, and `akoe-forge` prints `{"status": "refused", "note":
   ([§FS-record.1.2.1](../functional-spec/FS-record.md#121-what-a-source-that-cannot-vouch-says)). A `settle` there is `internal`, naming what is missing: no
   refusal says why such an account cannot settle, and the answer is about its
   setup, not the server.
+- A `reply` or `send` on an account with no adapter runs admission all the
+  same, as on an account that cannot send (reading 2026-12-06): the lookup
+  reads only the ledger, so what Akoe already admitted is answered as
+  recorded, a restored account holds anything new, and anything else new is
+  refused at the Allowed step, "this account cannot send" ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)). It is
+  never `internal`, because the ledger holds the answer whatever the setup.
 
 Source: reading 2026-12-05 and 2026-12-06; [§AR-rpc.3](AR-rpc.md#3-error-codes), [§AR-rpc.4](AR-rpc.md#4-versions), [§AR-ledger.6](AR-ledger.md#6-resolving-an-unknown), [§FS-record.3.4](../functional-spec/FS-record.md#34-gaps).
 

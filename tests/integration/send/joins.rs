@@ -1,13 +1,16 @@
 //! The attempt belongs to `akoed`, not to the client: a request identical to
 //! one in flight joins it, the account answers reads meanwhile, and a client
-//! killed at its timeout leaves the attempt to finish and be recorded
-//! (§AR-overview.4.2, §AR-ledger.2 step 1, §AR-ledger.3).
+//! killed at its timeout leaves the attempt to finish and be recorded; an
+//! outcome whose record did not commit is recorded again, never left for a
+//! request to join an attempt nothing runs (§AR-overview.4.2, §AR-ledger.2
+//! step 1, §AR-ledger.3).
 
 use std::time::Duration;
 
 use akoe_model::OperationNumber;
-use akoe_rpc::ClientError;
 use akoe_rpc::request::SendRequest;
+use akoe_rpc::{ClientError, ErrorCode};
+use akoe_store::Store;
 use serde_json::json;
 
 use super::{akoe_operation, command, daemon, eventually};
@@ -83,5 +86,78 @@ fn a_client_gone_at_its_timeout_leaves_the_attempt_to_be_recorded() {
         (replay.operation, replay.attempted_now),
         (Some(OperationNumber(1)), false)
     );
+    assert_eq!(fake.submissions().unwrap(), 1);
+}
+
+#[test]
+fn an_outcome_whose_record_did_not_commit_is_recorded_again_for_its_replay() {
+    // §AR-ledger.3: the record is not a submission, so it is tried again; a replay
+    // that finds the operation still attempting never joins an attempt nothing runs.
+    let (mut d, fake) = daemon();
+    d.start().unwrap();
+    command(&fake, json!({"do": "hang"}));
+    let first = {
+        let c = d.client();
+        std::thread::spawn(move || c.call(request("lead-9")))
+    };
+    eventually("the submission", || fake.submissions().unwrap() == 1);
+    // Another writer holds the store, so the record's transaction cannot begin.
+    let mut store = Store::open(&d.store_path("mail-me")).unwrap();
+    let held = store.begin().unwrap();
+    command(&fake, json!({"do": "release", "outcome": "accepted"}));
+    match first.join().unwrap() {
+        Err(ClientError::Rpc(e)) => {
+            assert_eq!(e.code, ErrorCode::Internal);
+            assert!(e.message.contains("was not recorded"), "{}", e.message);
+        }
+        other => panic!("the record should have failed: {other:?}"),
+    }
+    drop(held);
+    drop(store);
+    let (code, view) = akoe_operation(&d, &["--key", "lead-9"]);
+    assert_eq!((code, &view["state"]), (6, &json!("attempting")), "{view}");
+    let patient = d.client().with_timeout(Duration::from_secs(15));
+    let replay = patient.call(request("lead-9")).unwrap();
+    assert_eq!(
+        (replay.operation, replay.outcome, replay.attempted_now),
+        (
+            Some(OperationNumber(1)),
+            akoe_model::Outcome::Accepted,
+            false
+        )
+    );
+    let (code, view) = akoe_operation(&d, &["--key", "lead-9"]);
+    assert_eq!((code, &view["state"]), (0, &json!("accepted")), "{view}");
+    assert_eq!(
+        fake.submissions().unwrap(),
+        1,
+        "the record is not a submission"
+    );
+}
+
+#[test]
+fn an_outcome_whose_record_did_not_commit_is_recorded_by_the_next_pass() {
+    // §AR-ledger.3: with no replay, the follow-up pass records the held outcome, so an
+    // acceptance is not left attempting, to become unknown at the next start.
+    let (mut d, fake) = daemon();
+    d.start_with(&[("AKOE_FOLLOW_UP_EVERY_MS", "100")]).unwrap();
+    command(&fake, json!({"do": "hang"}));
+    let first = {
+        let c = d.client();
+        std::thread::spawn(move || c.call(request("lead-10")))
+    };
+    eventually("the submission", || fake.submissions().unwrap() == 1);
+    let mut store = Store::open(&d.store_path("mail-me")).unwrap();
+    let held = store.begin().unwrap();
+    command(&fake, json!({"do": "release", "outcome": "accepted"}));
+    assert!(first.join().unwrap().is_err(), "the record failed");
+    drop(held);
+    drop(store);
+    eventually("the outcome recorded", || {
+        akoe_operation(&d, &["--key", "lead-10"]).1["state"] == "accepted"
+    });
+    d.restart().unwrap();
+    let (code, view) = akoe_operation(&d, &["--key", "lead-10"]);
+    assert_eq!((code, &view["state"]), (0, &json!("accepted")), "{view}");
     assert_eq!(fake.submissions().unwrap(), 1);
 }

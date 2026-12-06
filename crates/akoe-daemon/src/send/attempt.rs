@@ -9,9 +9,17 @@
 //! stream, the accepted message is cut as the read path cuts the stream
 //! ([`crate::read::cutting`]). Each kill point is reached on the way
 //! (§AR-testing.5).
+//!
+//! An operation the store holds in flight is always one this daemon is
+//! finishing: an outcome whose record did not commit is held and recorded
+//! again, when an identical request joins it and on each follow-up pass,
+//! since the record is no submission; and one no attempt will finish, as
+//! after a mark that did not commit, is settled as recovery settles it
+//! (§AR-ledger.4), so no request waits on an attempt nothing runs and no
+//! conversation stays blocked by one.
 
-use akoe_ledger::{Account, KillPoint, KillSwitch};
-use akoe_model::{OperationNumber, Outcome};
+use akoe_ledger::{Account, KillPoint, KillSwitch, LedgerError, LedgerStore, LedgerTx};
+use akoe_model::{OperationNumber, OperationState, Outcome};
 use akoe_net::Sender;
 use akoe_net::send::Attempt;
 use akoe_rpc::RpcError;
@@ -22,7 +30,25 @@ use crate::ledger_store::Cutting;
 use crate::log::Line;
 
 use super::follow_up;
-use super::state::{Reply, Waiter};
+use super::state::{Reply, Unrecorded, Waiter};
+
+/// The diagnosis of an `admitted` operation settled because its mark did not
+/// commit, so nothing attempted it.
+pub(crate) const MARK_NOT_RECORDED: &str = "not attempted: its mark was not recorded";
+
+/// The diagnosis of an `attempting` operation settled with no outcome to
+/// record: its bytes may have reached the network.
+pub(crate) const OUTCOME_NOT_RECORDED: &str = "its outcome was not recorded";
+
+/// What a request identical to an operation in flight comes to.
+pub(crate) enum Joined {
+    /// It waits on the receiver it brought.
+    Waiting,
+    /// The operation was settled; admission runs again.
+    Settled,
+    /// Nothing finishes the operation, and it could not be settled.
+    Failed(RpcError),
+}
 
 /// The sender an attempt runs on: a shared handle, or the sender itself, lent
 /// out until the outcome comes back (§AR-ledger.3.1).
@@ -44,6 +70,8 @@ pub(crate) fn start(
     let frozen = match akoe_ledger::mark(&mut ctx.ledger(None), number, now) {
         Ok(f) => f,
         Err(e) => {
+            // Nothing will attempt it: settled now rather than left in flight.
+            let _ = settle(ctx, number);
             let _ = tx.send(Err(RpcError::internal(format!(
                 "operation {number} could not be marked attempting: {e}"
             ))));
@@ -53,10 +81,12 @@ pub(crate) fn start(
     reach(ctx, KillPoint::AfterMark);
     ctx.send.joiners.join(number, Waiter { tx, joined: false });
     let (Some(handle), Some(loan)) = (ctx.handle(), lend(ctx)) else {
-        let why = RpcError::internal(format!("operation {number} has no sender to attempt it"));
-        ctx.send.answer(number, &Err(why));
+        // Nothing was submitted, so it is recorded rejected, not attempted.
+        let why = "not attempted: no sender to attempt it".to_owned();
+        record(ctx, &account, number, &Attempt::Rejected { why }, None);
         return rx;
     };
+    ctx.send.running.insert(number);
     let mut kill = ctx.kill;
     tokio::spawn(async move {
         let OnLoan { mut sender, lent } = loan;
@@ -85,7 +115,9 @@ fn lend(ctx: &mut AccountCtx) -> Option<OnLoan> {
 }
 
 /// Records the attempt's outcome on the actor, answers every waiter, and runs
-/// the follow-ups an acceptance owes (§AR-ledger.3).
+/// the follow-ups an acceptance owes (§AR-ledger.3). An outcome whose record
+/// the store failed is held to be recorded again; one the ledger refuses
+/// leaves the operation settled as recovery would settle it.
 fn record(
     ctx: &mut AccountCtx,
     account: &Account,
@@ -97,31 +129,134 @@ fn record(
         ctx.adapters.sender = Some(sender);
         ctx.send.returned();
     }
+    ctx.send.running.remove(&number);
     let now = ctx.now();
     let mut kill = ctx.kill;
     let cutting = (attempt.outcome() == Outcome::Accepted && account.on_stream())
         .then(|| cutting(ctx, number))
         .flatten();
-    let reply: Reply = akoe_ledger::record_with(
+    let written = akoe_ledger::record_with(
         &mut ctx.ledger(cutting),
         account,
         number,
         attempt,
         now,
         &mut kill,
-    )
-    .map_err(|e| {
-        Line::new("outcome not recorded")
-            .account(ctx.name())
-            .op(number)
-            .error();
-        RpcError::internal(format!(
-            "operation {number}'s outcome was not recorded: {e}"
-        ))
-    });
+    );
+    let reply: Reply = match written {
+        Ok(answer) => {
+            ctx.send.unrecorded.remove(&number);
+            Ok(answer)
+        }
+        Err(e) => {
+            Line::new("outcome not recorded")
+                .account(ctx.name())
+                .op(number)
+                .error();
+            if matches!(e, LedgerError::Store(_)) {
+                let held = Unrecorded {
+                    account: account.clone(),
+                    attempt: attempt.clone(),
+                };
+                ctx.send.unrecorded.insert(number, held);
+            } else {
+                ctx.send.unrecorded.remove(&number);
+                let _ = settle(ctx, number);
+            }
+            Err(RpcError::internal(format!(
+                "operation {number}'s outcome was not recorded: {e}"
+            )))
+        }
+    };
     ctx.send.answer(number, &reply);
-    if attempt.outcome() == Outcome::Accepted {
+    if reply.is_ok() && attempt.outcome() == Outcome::Accepted {
         follow_up::soon(ctx);
+    }
+}
+
+/// A request identical to operation `number`, which the store holds in
+/// flight, waits for its outcome as `waiter` (§AR-ledger.2 step 1): on the
+/// attempt this daemon runs, or on the held outcome, recorded again now. With
+/// neither, nothing will finish the operation, so it is settled as recovery
+/// settles it and admission runs again (§AR-ledger.4).
+pub(crate) fn join(ctx: &mut AccountCtx, number: OperationNumber, waiter: Waiter) -> Joined {
+    if ctx.send.running.contains(&number) {
+        ctx.send.joiners.join(number, waiter);
+        return Joined::Waiting;
+    }
+    if let Some(held) = ctx.send.unrecorded.get(&number).cloned() {
+        ctx.send.joiners.join(number, waiter);
+        record(ctx, &held.account, number, &held.attempt, None);
+        return Joined::Waiting;
+    }
+    match settle(ctx, number) {
+        Ok(()) => Joined::Settled,
+        Err(e) => Joined::Failed(e),
+    }
+}
+
+/// Records again every outcome whose record did not commit; each follow-up
+/// pass begins with it (§AR-ledger.3).
+pub(crate) fn record_unrecorded(ctx: &mut AccountCtx) {
+    let held: Vec<_> = std::mem::take(&mut ctx.send.unrecorded)
+        .into_iter()
+        .collect();
+    for (number, u) in held {
+        record(ctx, &u.account, number, &u.attempt, None);
+    }
+}
+
+/// Settles operation `number`, which no attempt of this daemon will finish,
+/// as recovery after a crash settles one (§AR-ledger.4), and resubmits
+/// nothing: `admitted` becomes `rejected`, not attempted; `attempting`
+/// becomes `unknown`, since its bytes may have reached the network. Any other
+/// state is left as it is.
+fn settle(ctx: &mut AccountCtx, number: OperationNumber) -> Result<(), RpcError> {
+    let now = ctx.now();
+    let settled = (|| -> Result<Option<OperationState>, LedgerError> {
+        let mut db = ctx.ledger(None);
+        let mut tx = db.begin()?;
+        let Some(mut op) = tx.operation(number)? else {
+            return Ok(None);
+        };
+        let Some((state, _)) = op.state.recovered() else {
+            return Ok(None);
+        };
+        op.diagnosis = Some(
+            match op.state {
+                OperationState::Admitted => MARK_NOT_RECORDED,
+                _ => OUTCOME_NOT_RECORDED,
+            }
+            .to_owned(),
+        );
+        op.state = state;
+        op.outcome_at = Some(now);
+        tx.update_operation(&op)?;
+        tx.commit()?;
+        Ok(Some(state))
+    })();
+    match settled {
+        Ok(None) => Ok(()),
+        Ok(Some(state)) => {
+            Line::new("settled")
+                .account(ctx.name())
+                .op(number)
+                .outcome(match state {
+                    OperationState::Unknown => "unknown",
+                    _ => "rejected",
+                })
+                .warn();
+            Ok(())
+        }
+        Err(e) => {
+            Line::new("not settled")
+                .account(ctx.name())
+                .op(number)
+                .error();
+            Err(RpcError::internal(format!(
+                "operation {number} is in flight with no attempt, and could not be settled: {e}"
+            )))
+        }
     }
 }
 

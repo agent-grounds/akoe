@@ -65,6 +65,8 @@ fn ana_s_next_message_joins_3_at_0859_and_opens_4_from_0900() {
             "Any news?"
         ]
     );
+    // §FS-interfaces.3.4.1: answered from the record alone, a keeper's unit has no url.
+    assert!(joined.iter().all(|u| u.get("url").is_none()), "{joined:#?}");
     // §FS-names.1.5.1: the quiet has passed at its end exactly.
     for at in ["2026-12-04T09:00:00Z", "2026-12-04T09:01:00Z"] {
         let opened = ana_writes_at(at);

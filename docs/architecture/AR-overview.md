@@ -226,10 +226,30 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
 
 ### 5.1 What a start does where this is silent
 
+- Before it reads the configuration or opens any store, a start takes an
+  exclusive lock on `akoed.lock` in the home, held until `akoed` exits
+  (reading 2026-12-06). One that finds it held exits 71 with `akoed: <path>:
+  another akoed is running on this home`, having opened, migrated and
+  recovered nothing: one account's store has exactly one writer
+  ([§AR-overview.3](AR-overview.md#3-account-actors)), and recovery settles a daemon that stopped, never the
+  in-flight operations of one that runs. The lock is the kernel's, so a daemon
+  that died, even by `SIGKILL`, leaves it free.
 - A store that cannot be opened or recovered stops the whole start: `akoed`
   exits 71 with `akoed: <account>: the store at <path> cannot be used: <why>`,
   and no account starts. `reload` and `restore` open an account the same way,
   and answer one that does not open as a defect naming it.
+- A restart by `reload` or `restore` waits for the account's actor at most 60
+  seconds (reading 2026-12-06). An actor still held after that, as by an
+  attempt that has not ended, is put back running with the configuration
+  entry it was started with, so the next `reload` finds its file changed
+  again, and a restore puts no copy under its open store. Until the
+  configuration is put back in place, an account taken out is answered
+  `cannot-vouch`, restarting, and `backup` takes the same lock as `reload`
+  and `restore`, so it never copies while an account is out. Nothing
+  holds an account's actor while it waits on a person or on another account:
+  `pair` reaches the account by name for each visit, and takes it again under
+  that lock once the person confirms, and the follow-up timer holds only the
+  account it is passing over.
 - An account with no adapter, such as a mail account whose secret is missing,
   starts all the same, and its sources fail naming why ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 - A keeper's session that ends reconnects after 100 ms, doubled after each

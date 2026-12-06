@@ -71,6 +71,21 @@ impl Built {
     }
 }
 
+/// What `network` is known to be with no adapter to state it: mail's facts,
+/// as an account with nothing to send on, so admission still runs its lookup
+/// and refuses anything new at the Allowed step (§AR-ledger.2 step 1, step 7),
+/// and `akoe config show` still states mail's line of §FS-record.6.3. None for
+/// a network this build has no adapter for.
+pub fn facts_without_adapter(network: Network) -> Option<NetworkFacts> {
+    match network {
+        Network::Mail => Some(NetworkFacts {
+            can_send: false,
+            ..NetworkFacts::mail(false)
+        }),
+        _ => None,
+    }
+}
+
 /// The fake directory of `account` under `layout`'s home.
 pub fn fake_dir(layout: &Layout, account: &AccountName) -> PathBuf {
     layout.home().join(FAKE_DIR).join(account.as_str())

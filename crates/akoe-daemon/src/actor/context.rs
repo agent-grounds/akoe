@@ -111,8 +111,20 @@ impl AccountCtx {
         LedgerDb::new(&mut self.store, &*self.clock, side)
     }
 
+    /// Its network's facts: its adapter's, or with no adapter what the
+    /// network is known to be without one (§AR-overview.5.1).
+    pub fn network_facts(&self) -> Option<NetworkFacts> {
+        self.facts
+            .clone()
+            .or_else(|| crate::adapters::facts_without_adapter(self.network()))
+    }
+
     /// The account as admission reads it (§AR-ledger.2). An account with no
-    /// adapter, or with no identity of its own yet, cannot be admitted to.
+    /// adapter is read as one that cannot send, so its lookup and a restore's
+    /// hold answer as on any account, and anything new is refused at the
+    /// Allowed step (§AR-ledger.2 step 7, §AR-rpc.3.1). One with no identity
+    /// of its own yet, or of a network this build knows nothing of, cannot be
+    /// admitted to.
     pub fn ledger_account(&mut self) -> Result<LedgerAccount, RpcError> {
         let why = || {
             self.missing
@@ -120,8 +132,7 @@ impl AccountCtx {
                 .unwrap_or_else(|| "no adapter".to_owned())
         };
         let facts = self
-            .facts
-            .clone()
+            .network_facts()
             .ok_or_else(|| RpcError::internal(why()))?;
         let record = self
             .store
