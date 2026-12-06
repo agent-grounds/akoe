@@ -46,6 +46,21 @@ fn an_acknowledged_gap_stays_and_its_receipt_ends() {
 }
 
 #[test]
+fn a_receipt_that_ends_past_any_time_is_refused_and_nothing_is_acknowledged() {
+    // §AR-store.2: the receipt's end is a time the record can hold; one past it is refused.
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let lost = Interval {
+        from: at("2026-11-01T08:00:00Z"),
+        to: at("2026-11-02T08:00:00Z"),
+    };
+    let g = tx.add_gap(lost, at("2026-11-03T08:00:00Z")).unwrap();
+    let e = tx.ack_gap(g, 1000, at("2026-11-04T08:00:00Z"), Some(u32::MAX));
+    assert!(matches!(e, Err(StoreError::Conflict(_))), "{e:?}");
+    assert_eq!(tx.gap(g).unwrap().unwrap().acknowledged, None);
+}
+
+#[test]
 fn a_trouble_opens_once_and_clears() {
     // §AR-store.2: a trouble's kind, when it was found and when it cleared.
     let (_dir, mut s) = store();

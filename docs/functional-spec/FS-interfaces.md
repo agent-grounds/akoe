@@ -871,7 +871,9 @@ Source: V-A07, V-A16, V-A21, matters V-A03, matters V-A05, matters V-A14, matter
   nothing more; on an account never restored it is refused.
 - `akoe ack-gap` on a gap the account does not have is refused,
   `no gap <n> on this account; nothing acknowledged`, since exit 5 names no
-  gap, and on a gap already acknowledged is refused, naming when it was.
+  gap, and on a gap already acknowledged is refused, naming when it was. A
+  `--receipt` longer than 3650 days is refused, `a receipt is listed for at
+  most 3650 days; nothing acknowledged` (reading 2026-12-06).
 - `akoe retire` and `akoe purge` name a unit: a stream's own id is refused, and
   the person is asked to name one of its units, such as `<id>~1`. A row key
   whose source does not hold the unit is not found. Retiring a retired unit is

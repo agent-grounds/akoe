@@ -69,7 +69,15 @@ pub async fn ack_gap(
     account.run(move |a| ack_gap_on(a, &req, uid)).await?
 }
 
+/// The longest period a receipt is listed for, ten years (§AR-rpc.2.5).
+const MAX_RECEIPT_DAYS: u32 = 3650;
+
 fn ack_gap_on(a: &mut AccountCtx, req: &AckGapRequest, uid: u32) -> Result<Done, RpcError> {
+    if req.receipt_days.is_some_and(|d| d > MAX_RECEIPT_DAYS) {
+        return Err(refused(format!(
+            "a receipt is listed for at most {MAX_RECEIPT_DAYS} days; nothing acknowledged"
+        )));
+    }
     let (name, now) = (a.name().clone(), a.now());
     let tx = a.store.begin().map_err(store_failed)?;
     let gap = tx.gap(req.gap).map_err(store_failed)?.ok_or_else(|| {

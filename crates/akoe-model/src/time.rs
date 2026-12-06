@@ -49,6 +49,11 @@ impl Timestamp {
         Self(self.0 + d)
     }
 
+    /// The instant `d` later, or none past the last instant a time holds.
+    pub fn checked_plus(self, d: Duration) -> Option<Self> {
+        self.0.checked_add(d.try_into().ok()?).map(Self)
+    }
+
     /// The calendar date of the instant, in UTC.
     pub fn date(self) -> CalendarDate {
         CalendarDate(self.0.date())
@@ -209,6 +214,18 @@ mod tests {
         let later = t.plus(TimePrecision::Micros.step());
         assert_eq!(later.to_string(), "2026-10-07T09:14:00.123457Z");
         assert!(later > t);
+    }
+
+    #[test]
+    fn a_time_past_the_last_one_held_is_none() {
+        let t: Timestamp = "2026-10-07T09:14:00Z".parse().unwrap();
+        let week = Duration::from_secs(7 * 86_400);
+        assert_eq!(t.checked_plus(week), Some(t.plus(week)));
+        assert_eq!(
+            t.checked_plus(Duration::from_secs(3_000_000 * 86_400)),
+            None
+        );
+        assert_eq!(t.checked_plus(Duration::MAX), None);
     }
 
     #[test]
