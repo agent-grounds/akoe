@@ -8,7 +8,9 @@
 //! the printed blocks name: it keeps each request and answer, then becomes
 //! the built `akoe-forge`, so ephor's timeout still ends the real process,
 //! and every answer ephor read is held to ephor's vendored forge schema
-//! (§FS-interfaces.3). `bin/akoe` runs the built `akoe` and keeps each envelope
+//! (§FS-interfaces.3). Told to lose the next reply's acknowledgement, it lets
+//! the built `akoe-forge` finish, keeps its answer, and gives ephor nothing
+//! but a failed call, as a connection lost after Akoe answered would. `bin/akoe` runs the built `akoe` and keeps each envelope
 //! `akoe attention` wrote, held to the answer schema (§FS-interfaces.8).
 //! `bin/rhei` is a runner that runs nothing and reports no live run, so
 //! ephor's work commands are bound. The registry has `me`, with no checkout,
@@ -38,6 +40,8 @@ pub struct Options {
     pub imap: ImapConfig,
     /// The chat account's own `timeout_seconds`, where not its network's.
     pub chat_timeout: Option<u32>,
+    /// The mail account's own `timeout_seconds`, where not its network's.
+    pub mail_timeout: Option<u32>,
     /// The keeper's maximum lease age.
     pub lease_seconds: u32,
 }
@@ -47,6 +51,7 @@ impl Default for Options {
         Self {
             imap: ImapConfig::default(),
             chat_timeout: None,
+            mail_timeout: None,
             lease_seconds: 600,
         }
     }
@@ -111,6 +116,9 @@ impl World {
             checked: false,
         };
         world.lease();
+        // The keeper catches up on its own time; a refresh before it would
+        // find `wa-me` unable to vouch (§FS-record.3.2).
+        world.eventually("wa-me's lease", || world.vouches("wa-me"));
         world.proposal = world.akoe_json(&["config", "sources"]);
         world.paste();
         world
@@ -182,6 +190,18 @@ impl World {
         crate::loop_script::lease(&self.wa);
     }
 
+    /// Whether `akoe status` says `account` vouches for what it has seen.
+    pub fn vouches(&self, account: &str) -> bool {
+        let status = self.akoe_json(&["status"]);
+        let accounts = status["accounts"]
+            .as_array()
+            .expect("status lists accounts");
+        accounts
+            .iter()
+            .find(|a| a["account"] == account)
+            .is_some_and(|a| a["vouches"] == true)
+    }
+
     /// `akoe <args>`: exit code and stdout as JSON, or stdout and stderr.
     pub fn akoe(&self, args: &[&str]) -> (i32, Value) {
         let out = self.d.akoe(args, None).unwrap();
@@ -216,6 +236,28 @@ impl World {
         self.words.extend([subject.to_owned(), text.to_owned()]);
     }
 
+    /// Files the owner's mail `id`, sent to the supplier from another client
+    /// such as the phone, in Sent at `at`, answering `parent` (§FS-record.6.1).
+    pub fn file_sent(&mut self, id: &str, subject: &str, text: &str, parent: &str, at: &str) {
+        let mail = Mail::new()
+            .id(id)
+            .from(OWNER)
+            .to(SUPPLIER)
+            .subject(subject)
+            .date(&rfc2822(at))
+            .in_reply_to(parent)
+            .references(parent)
+            .text(text);
+        self.peers.imap.deliver("Sent", mail.build(), at);
+        self.words.extend([subject.to_owned(), text.to_owned()]);
+    }
+
+    /// The next `akoe-forge reply` runs to its end and its answer is kept, but
+    /// ephor reads no answer and a failed call (see the module's doc).
+    pub fn lose_next_acknowledgement(&self) {
+        fs::write(self.dir().join(LOSE), "").unwrap();
+    }
+
     /// Where the world's wrappers keep each call (see [`crate::loop_contract`]).
     pub fn forge_log(&self) -> PathBuf {
         self.dir().join("forge-log")
@@ -229,6 +271,18 @@ impl World {
     /// Every message the SMTP server took whole.
     pub fn submissions(&self) -> usize {
         self.peers.smtp.submissions().len()
+    }
+
+    /// How many submissions the SMTP server's command log shows: each `DATA`
+    /// it was sent, held to the messages it took whole.
+    pub fn smtp_attempts(&self) -> usize {
+        let data = self.peers.smtp.log().count("DATA");
+        assert_eq!(
+            data,
+            self.submissions(),
+            "every DATA carried a whole message"
+        );
+        data
     }
 
     /// Waits up to ten seconds for `done`.
@@ -284,9 +338,14 @@ whatsapp = ["+15550100"]
 "#,
         forge.display()
     );
+    let timeout = |t: Option<u32>| {
+        t.map(|t| format!("timeout_seconds = {t}\n"))
+            .unwrap_or_default()
+    };
+    let mail_timeout = timeout(options.mail_timeout);
     let mail = format!(
         r#"network = "mail"
-
+{mail_timeout}
 [mail]
 address = "{OWNER}"
 imap = {{ host = "127.0.0.1", port = {}, tls = "implicit" }}
@@ -304,10 +363,7 @@ selection = "all-delivered"
         peers.smtp.port(),
         ca.display()
     );
-    let timeout = options
-        .chat_timeout
-        .map(|t| format!("timeout_seconds = {t}\n"))
-        .unwrap_or_default();
+    let timeout = timeout(options.chat_timeout);
     let chat = format!(
         r#"network = "whatsapp"
 identity = "+15550100"
@@ -323,6 +379,9 @@ selection = "direct"
     (main, mail, chat)
 }
 
+/// The file whose presence loses the next reply's acknowledgement.
+const LOSE: &str = "lose-acknowledgement";
+
 /// The three commands on ephor's `PATH` (see the module's doc).
 fn install(dir: &Path, d: &Akoed) {
     let log = dir.join("forge-log");
@@ -331,10 +390,16 @@ fn install(dir: &Path, d: &Akoed) {
          n=\"$(date +%s%N)-$$\"\n\
          printf '%s' \"${{1:-}}\" > '{log}'/\"$n.cmd\"\n\
          cat > '{log}'/\"$n.in\"\n\
+         if [ \"${{1:-}}\" = reply ] && rm '{lose}' 2>/dev/null; then\n\
+         \x20 '{real}' \"$@\" < '{log}'/\"$n.in\" > '{log}'/\"$n.out\" 2> '{log}'/\"$n.err\"\n\
+         \x20 : > '{log}'/\"$n.lost\"\n\
+         \x20 exit 1\n\
+         fi\n\
          exec > >(tee '{log}'/\"$n.out\") 2> >(tee '{log}'/\"$n.err\" >&2) \
          < '{log}'/\"$n.in\"\n\
          exec '{real}' \"$@\"\n",
         log = log.display(),
+        lose = dir.join(LOSE).display(),
         real = d.binaries().forge.display()
     );
     let akoe = format!(
@@ -386,6 +451,18 @@ fn rfc2822(at: &str) -> String {
     );
     let month = MONTHS[m.parse::<usize>().unwrap() - 1];
     format!("{d} {month} {y} {clock} +0000")
+}
+
+/// The time `secs` whole seconds from now, in RFC 3339, for a mail that
+/// arrives after something Akoe did at the real clock.
+pub fn from_now(secs: u64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    akoe_model::Timestamp::from_unix_nanos(i128::from(now + secs) * 1_000_000_000)
+        .unwrap()
+        .to_string()
 }
 
 /// What a command said, both streams.

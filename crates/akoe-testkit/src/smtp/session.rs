@@ -21,6 +21,7 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
     let id = shared.open_connection();
     match shared.fault_at(Step::Connect) {
         Some(Reaction::Drop) => return,
+        Some(Reaction::Delay(late)) => tokio::time::sleep(late).await,
         Some(Reaction::Hang) => {
             let mut sink = [0u8; 1024];
             while matches!(tcp.read(&mut sink).await, Ok(n) if n > 0) {}
@@ -73,6 +74,7 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
         };
         match step.and_then(|s| shared.fault_at(s)) {
             Some(Reaction::Drop) => return,
+            Some(Reaction::Delay(late)) => tokio::time::sleep(late).await,
             Some(Reaction::Hang) => {
                 conn.hang().await;
                 return;
@@ -239,14 +241,21 @@ async fn data(shared: &Shared, conn: &mut Conn, id: u64, env: &mut Envelope) -> 
         });
         s.submissions.len() - 1
     };
-    match shared.fault_at(Step::Message) {
+    let reaction = match shared.fault_at(Step::Message) {
+        Some(Reaction::Delay(late)) => {
+            tokio::time::sleep(late).await;
+            None
+        }
+        other => other,
+    };
+    match reaction {
         Some(Reaction::Drop) => None,
         Some(Reaction::Hang) => {
             conn.hang().await;
             None
         }
         Some(Reaction::Reply(code, t)) => Some(format!("{code} {t}\r\n")),
-        None => {
+        Some(Reaction::Delay(_)) | None => {
             shared.state().submissions[index].accepted = true;
             Some(format!("250 2.0.0 OK queued as {id}.{index}\r\n"))
         }

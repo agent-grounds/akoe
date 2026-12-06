@@ -164,3 +164,55 @@ async fn the_smtp_peer_records_a_message_reset_after_its_final_dot() {
     assert!(subs[0].data.ends_with(b"\r\n.dot\r\n"));
     assert_eq!(peer.log().count("AUTH PLAIN ***"), 1);
 }
+
+#[tokio::test]
+async fn the_smtp_peer_answers_a_delayed_final_dot_late_and_accepts_it() {
+    let ca = TestCa::new();
+    let peer = SmtpPeer::start(&ca, SmtpConfig::default()).await;
+    let late = Duration::from_millis(400);
+    peer.fault(SmtpFault::new(Step::Message, Reaction::Delay(late)));
+    let mut c = connect(&ca, peer.port()).await;
+    assert!(line(&mut c).await.starts_with("220"));
+    let mut send = async |cmd: &str| {
+        c.get_mut()
+            .write_all(format!("{cmd}\r\n").as_bytes())
+            .await
+            .unwrap();
+        let mut last;
+        loop {
+            last = line(&mut c).await;
+            if last.len() < 4 || last.as_bytes()[3] != b'-' {
+                return last;
+            }
+        }
+    };
+    assert!(send("EHLO client.example.org").await.starts_with("250"));
+    let plain = "AG93bmVyQGV4YW1wbGUub3JnAGFwcC1wYXNzd29yZA==";
+    assert!(
+        send(&format!("AUTH PLAIN {plain}"))
+            .await
+            .starts_with("235")
+    );
+    assert!(
+        send("MAIL FROM:<owner@example.org>")
+            .await
+            .starts_with("250")
+    );
+    assert!(send("RCPT TO:<ana@example.org>").await.starts_with("250"));
+    assert!(send("DATA").await.starts_with("354"));
+    let began = std::time::Instant::now();
+    assert!(
+        send("Subject: Hi\r\n\r\nslow\r\n.")
+            .await
+            .starts_with("250")
+    );
+    assert!(
+        began.elapsed() >= late,
+        "answered after {:?}",
+        began.elapsed()
+    );
+    let subs = peer.submissions();
+    assert_eq!(subs.len(), 1);
+    assert!(subs[0].accepted, "a late 250 still accepts the message");
+    assert_eq!(peer.log().count("DATA"), 1);
+}

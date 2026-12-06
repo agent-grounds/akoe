@@ -6,7 +6,8 @@
 //! reads back the command log and every message whose final `.` arrived, so
 //! "one attempt is one submission" and the classification of
 //! §AR-networks.2 are checked by counting: a 550 at `RCPT` is `rejected`, a
-//! reset after the final `.` is `unknown`.
+//! reset after the final `.` is `unknown`. A delay answers as ordinarily, only
+//! late, so a slow server's 250 still accepts the message.
 
 mod session;
 
@@ -51,6 +52,9 @@ pub enum Reaction {
     Drop,
     /// Never answer, and hold the connection open.
     Hang,
+    /// Answer as ordinarily, but only after this long: a server slower than
+    /// its client's patience (§FS-loop.5).
+    Delay(std::time::Duration),
 }
 
 /// A fault at a chosen step, fired once.

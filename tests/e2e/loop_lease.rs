@@ -14,12 +14,7 @@ use crate::loop_world::{Options, World, said};
 
 /// Whether `akoe status` says `wa-me` vouches.
 fn vouches(w: &World) -> bool {
-    let status = w.akoe_json(&["status"]);
-    let accounts = status["accounts"]
-        .as_array()
-        .expect("status lists accounts");
-    let wa = accounts.iter().find(|a| a["account"] == "wa-me").unwrap();
-    wa["vouches"] == true
+    w.vouches("wa-me")
 }
 
 #[test]
