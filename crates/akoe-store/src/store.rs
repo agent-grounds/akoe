@@ -156,8 +156,14 @@ pub fn quota_reached(bytes: u64, quota: u64) -> bool {
     bytes >= quota
 }
 
+/// The pages that hold the record times the page size: the file's pages less
+/// those on SQLite's freelist, which a purge frees and the file reuses before
+/// it grows (§AR-store.5.1).
 fn bytes_of(conn: &Connection) -> Result<u64> {
     let pages: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+    let free: i64 = conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))?;
     let size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0))?;
-    Ok(crate::codec::u(pages.saturating_mul(size)))
+    Ok(crate::codec::u(
+        pages.saturating_sub(free).saturating_mul(size),
+    ))
 }

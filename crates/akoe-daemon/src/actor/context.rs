@@ -86,9 +86,9 @@ impl AccountCtx {
     /// Raises the quota trouble where the record now stands and clears the
     /// other: `quota-full` once it reaches the quota, `quota-warning` once it
     /// passes the warning level, neither below it or with no quota declared.
-    /// The actor runs it on start and after every visit, and writes only when
-    /// the level moved, in a commit the quota does not check (§AR-store.5.1,
-    /// §FS-record.4.3).
+    /// The actor runs it on start and after every job, such as a visit or a
+    /// purge, and writes only when the level moved, in a commit the quota does
+    /// not check (§AR-store.5.1, §FS-record.4.3).
     pub(crate) fn note_quota(&mut self) {
         let level = match self.config.quota {
             None => QuotaLevel::Under,
