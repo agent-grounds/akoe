@@ -84,10 +84,9 @@ fn an_edit_is_shown_in_place_and_a_deletion_shows_no_words_or_files() {
     assert!(!c.to_string().contains("lot.jpg") && !c.to_string().contains("best offer"));
     let (code, refused) = k.reply(&draft, "Deal.");
     assert_eq!(code, 0, "a definite refusal is an answer");
-    assert_eq!(refused["status"], "refused");
-    let note = refused["note"].as_str().unwrap();
-    assert!(note.starts_with("wa-me: stale: "), "{note}");
-    assert!(note.ends_with("; nothing sent"), "{note}");
+    let named = "+15550142 edited a message in ~1: \"€1,000 for the lot?\"";
+    let note = format!("wa-me: stale: {named}; nothing sent");
+    assert_eq!(refused, json!({"status": "refused", "note": note}));
     assert_eq!(
         k.fake.submissions().unwrap(),
         0,
@@ -139,8 +138,10 @@ fn a_late_edit_brings_back_its_retired_unit_and_refuses_a_draft_in_the_next() {
     k.sync();
     let answer = k.until(|a| ids(a) == [unit(ANA_CHAT, 2)]);
     let draft = draft_on(&answer, &unit(ANA_CHAT, 2));
-    // Weeks later Ana edits her offer in ~1.
+    // Weeks later Ana edits her offer in ~1, then writes in ~2.
     edit(&k, "a1", "€1,000 for the lot?", "2026-12-20T09:00:00Z");
+    let lunch = chat("a3", ANA, "Ana", "2026-12-20T09:05:00Z", "Lunch at 1?");
+    k.live(&ana_chat(), lunch);
     k.sync();
     let answer = k.until(|a| a.len() == 2);
     let back = find(&answer, &unit(ANA_CHAT, 1)).unwrap();
@@ -151,16 +152,29 @@ fn a_late_edit_brings_back_its_retired_unit_and_refuses_a_draft_in_the_next() {
     assert_eq!(back["updated_at"], "2026-12-20T09:00:00Z");
     assert_eq!(
         words(find(&answer, &unit(ANA_CHAT, 2)).unwrap()),
-        ["Still interested?"]
+        ["Still interested?", "Lunch at 1?"]
     );
+    // §FS-sending.5.3's example: the refusal names the edit in ~1, not the lunch message.
     let (code, refused) = k.reply(&draft, "Yes, still.");
     assert_eq!((code, refused["status"].as_str()), (0, Some("refused")));
-    let note = refused["note"].as_str().unwrap();
-    assert!(
-        note.contains("edited a message in ~1"),
-        "names the edit and its unit: {note}"
+    assert_eq!(
+        refused["note"],
+        "wa-me: stale: +15550142 edited a message in ~1: \"€1,000 for the lot?\"; nothing sent"
     );
     assert_eq!(k.fake.submissions().unwrap(), 0);
+    // §FS-privacy.2.3: the log names the refusal and carries no words.
+    let log = k.d.log();
+    assert!(log.contains("refused=stale"), "{log}");
+    for words in [
+        "€100",
+        "€1,000",
+        "for the lot",
+        "Lunch at 1",
+        "Yes, still",
+        "Still interested",
+    ] {
+        assert!(!log.contains(words), "the log carries {words:?}");
+    }
 }
 
 #[test]
