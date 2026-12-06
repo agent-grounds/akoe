@@ -146,7 +146,7 @@ refusal. Every result Akoe can give is an answer on stdout with exit 0:
 |---|---|---|
 | accepted now, or found accepted, or found sent by a person | `{"status": "accepted"}` | confirms the saved send and retires the draft |
 | `unknown` now, or found `unknown`; or a new request on an account restored and not yet released ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act)) | `{"status": "unknown", "note": "<account>: operation <n> may have reached the network; resolve it with akoe resolve"}`, or for a restored account a note naming the copy | holds the saved send for the person |
-| `rejected` by the network; refused as blocked, stale or a used generation; replies off, or an account that cannot send; a full record quota; a keeper that cannot vouch, or a mail reply whose newest message's headers could not be read, with no admitted operation found; a descriptor of another account, or of an `akoe` version `akoed` does not know ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)); a descriptor naming no conversation of a known account that no restore holds ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)) | `{"status": "refused", "note": "<account>: <diagnosis>; nothing sent"}` ([§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply)) | ends the saved send as not sent, and the draft stays ([§FS-privacy.5.5](../functional-spec/FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)) |
+| `rejected` by the network; refused as blocked, stale or a used generation; replies off, or an account that cannot send; a full record quota; a keeper that cannot vouch, or a mail reply whose newest message's headers could not be read, with no admitted operation found and no identical request waiting to read them; a descriptor of another account, or of an `akoe` version `akoed` does not know ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)); a descriptor naming no conversation of a known account that no restore holds ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)) | `{"status": "refused", "note": "<account>: <diagnosis>; nothing sent"}` ([§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply)) | ends the saved send as not sent, and the draft stays ([§FS-privacy.5.5](../functional-spec/FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)) |
 
 `akoe-forge` turns `akoed`'s errors `refused`, `rejected`, `cannot-vouch` and a
 `not-found` whose `of` is `conversation` ([§AR-rpc.1](AR-rpc.md#1-framing), [§AR-rpc.3](AR-rpc.md#3-error-codes)) on a reply into
@@ -157,7 +157,7 @@ request, a `not-found` whose `of` is `account` or `source`, or an account
 `unavailable`, out for a restart or with no open store (reading 2026-12-07),
 each of which leaves no ledger to look in, or a reply `unavailable` because
 an identical one still fetches the newest message's headers, which may yet be
-sent ([§AR-networks.4](AR-networks.md#4-mail), reading 2026-12-07), `wrong-socket` and `internal` (exit
+sent ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), [§AR-networks.4](AR-networks.md#4-mail), reading 2026-12-07), `wrong-socket` and `internal` (exit
 70) stay non-zero; ephor
 reads such an exit as uncertainty and keeps the send pending. Every note names
 the operation, what moved, or the account's reason, so the person knows where

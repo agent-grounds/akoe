@@ -342,13 +342,15 @@ field. Akoe admits the request as [§FS-sending.5](FS-sending.md#5-admission) sa
 | `accepted`, now or earlier | `{"status": "accepted"}` |
 | `unknown`, now or earlier | `{"status": "unknown", "note": "<account>: operation <n> may have reached the network; resolve it with akoe resolve"}` |
 | `unknown`: a new request on a restored account no person has released ([§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act)) | `{"status": "unknown", "note": "<account>: restored from a copy of <date>; this reply may have gone out after the copy; check what was sent since and run akoe release-restore <account>"}` |
-| `rejected` by the network, or refused before any attempt: blocked by another operation, stale, a used generation, a keeper without its lease, a mail thread whose newest message's headers could not be read from the server, a full record quota, replies off, an account that cannot send, a descriptor of another account or of an `akoe` version Akoe does not know, or one naming no conversation of the account once no restore holds it | `{"status": "refused", "note": "<account>: <diagnosis naming the operation or what moved>; nothing sent"}` |
+| `rejected` by the network, or refused before any attempt: blocked by another operation, stale, a used generation, a keeper without its lease, a mail thread whose newest message's headers could not be read from the server while no identical request waits to read them, a full record quota, replies off, an account that cannot send, a descriptor of another account or of an `akoe` version Akoe does not know, or one naming no conversation of the account once no restore holds it | `{"status": "refused", "note": "<account>: <diagnosis naming the operation or what moved>; nothing sent"}` |
 
 Every outcome exits 0. A non-zero exit means only that Akoe could not answer at
 all: `akoed` unreachable, an unreadable store, an account whose store did not
 open or that is out for its restart (reading 2026-12-07), an account Akoe does
-not know, which leaves it no ledger to look in, a malformed request. ephor
-holds that as uncertain, never as a refusal. An exact replay of an `unknown` operation answers
+not know, which leaves it no ledger to look in, a malformed request; or that it
+cannot answer yet: a mail reply whose header read did not finish while an
+identical request waits to read them, which may yet be sent ([§FS-sending.11.1](FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message),
+reading 2026-12-07). ephor holds that as uncertain, never as a refusal. An exact replay of an `unknown` operation answers
 `unknown`, never `refused`; only a different request that it blocks is refused. Before any
 refusal, a keeper's lost lease included ([§FS-sending.5.6](FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new)), Akoe looks up
 whether the request is an operation it already admitted ([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)).
@@ -374,7 +376,7 @@ exact replay of 10 answers `unknown`, and a new reply that matches neither
 answers `{"status": "refused", "note": "wa-me: cannot vouch it has seen the
 newest messages; nothing sent"}`. All three exit 0.
 
-Source: V-A08, V-A15, ruling V-D02, matters V-A12, matters V-A17; ephor's FS-001-forge-interface (typed reply outcomes, 2026-10-08) and FS-005-dispatch.13.3 (refused, 2026-10-17); settled 2026-10-13, amended 2026-12-05 because ephor's reply contract has since gained a typed refused, so a definite non-delivery answers it with exit 0; reading where matters is silent: a reply whose newest message's headers cannot be read, and one on a full record quota, are refused only after the lookup; reading 2026-12-07: an account whose store did not open, or one out for its restart, leaves no ledger to look in, so a reply to it exits non-zero rather than refused.
+Source: V-A08, V-A15, ruling V-D02, matters V-A12, matters V-A17; ephor's FS-001-forge-interface (typed reply outcomes, 2026-10-08) and FS-005-dispatch.13.3 (refused, 2026-10-17); settled 2026-10-13, amended 2026-12-05 because ephor's reply contract has since gained a typed refused, so a definite non-delivery answers it with exit 0; reading where matters is silent: a reply whose newest message's headers cannot be read, and one on a full record quota, are refused only after the lookup; reading 2026-12-07: an account whose store did not open, or one out for its restart, leaves no ledger to look in, so a reply to it exits non-zero rather than refused; and a reply whose header read did not finish while an identical one waits to read them cannot say nothing was sent, so it exits non-zero too.
 
 ### 3.3 `settle`
 
