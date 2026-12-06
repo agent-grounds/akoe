@@ -34,6 +34,10 @@ pub struct State {
     pub follow_ups: Vec<(FollowUpRow, bool)>,
     pub restored: Option<CalendarDate>,
     pub record_bytes: u64,
+    /// What an inserted operation adds to `record_bytes`, as its payload,
+    /// identity and frozen bytes add pages on disk; nothing unless a test
+    /// sets it (§AR-store.5.1).
+    pub row_bytes: u64,
     /// The least number the next operation takes, so examples keep theirs.
     pub first_number: u64,
     /// The unit the fake cutter gives Akoe's own chat message.

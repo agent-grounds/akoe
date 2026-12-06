@@ -214,6 +214,47 @@ async fn a_full_quota_refuses_what_is_new_only() {
     assert_accepted(h.admit(&reply(k, 1, "Thanks")), 1, false);
 }
 
+/// §AR-store.5.1: the Admit commit grows the record and is not exempt, so it
+/// is checked against the quota once the operation is inserted. A record one
+/// byte under its quota is not full and a 10 KB reply passes the Allowed step,
+/// but its row would take the record past the quota: nothing is committed,
+/// nothing sent, and the refusal names the quota; a new mail creates no
+/// conversation. A row that leaves the record at the quota exactly is
+/// admitted, and the quota is then full.
+#[tokio::test]
+async fn an_admission_that_would_pass_the_quota_is_not_committed() {
+    let mut h = Harness::mail(1);
+    let k = h.store.thread_at(1);
+    h.store.state.record_bytes = 65_535;
+    h.store.state.row_bytes = 12_288;
+    h.account.quota = Some(65_536);
+    let commits = h.store.commits;
+    let conversations = h.store.state.conversations.len();
+    let long = "Ten crates of seed potatoes, please. ".repeat(280);
+    assert_eq!(
+        refused(h.press(&reply(k, 1, &long)).await),
+        "record quota 65536 bytes reached"
+    );
+    assert_eq!(
+        refused(h.press(&send("lead-1", &long)).await),
+        "record quota 65536 bytes reached"
+    );
+    assert!(h.store.state.operations.is_empty());
+    assert_eq!(h.store.state.conversations.len(), conversations);
+    assert_eq!(h.store.state.record_bytes, 65_535);
+    assert_eq!(h.store.commits, commits);
+    assert_eq!(h.attempts(), 0);
+    let exact = 65_535 + 12_288;
+    h.account.quota = Some(exact);
+    assert_accepted(h.press(&reply(k, 1, &long)).await, 1, true);
+    assert_eq!(h.store.state.record_bytes, exact);
+    assert_eq!(
+        refused(h.press(&send("lead-1", "Hi")).await),
+        format!("record quota {exact} bytes reached")
+    );
+    assert_eq!(h.attempts(), 1);
+}
+
 /// §AR-networks.4: a mail reply whose newest headers the index lacks runs
 /// steps 1 to 7 as a read and asks for them, writing nothing; with the
 /// fetched headers the same request is admitted.

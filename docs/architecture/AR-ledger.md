@@ -186,13 +186,20 @@ units are one stream with one ledger.
   request to an account that cannot send, or has replies off, may be refused as
   blocked or stale first. A full quota is a record that has reached it
   ([§AR-store.5.1](AR-store.md#51-how-the-quota-a-copys-date-and-purge-are-read)).
+- **Admit** is held to the quota too (reading 2026-12-06). Allowed sees the
+  record as it stands, and the operation step 8 inserts, with its payload,
+  identity and frozen bytes, grows it; the Admit commit is none of the commits
+  [§AR-store.5.1](AR-store.md#51-how-the-quota-a-copys-date-and-purge-are-read) exempts. So once the operation is inserted, a record past the quota
+  is refused naming the quota, as Allowed names it, the transaction dropped
+  and nothing sent, and one left at the quota exactly is admitted, the quota
+  then full ([§FS-record.4.3.1](../functional-spec/FS-record.md#431-how-a-quota-is-written-and-when-it-is-full)).
 - **Found sent.** An operation a person found sent is answered as accepted,
   marked found sent, with no acceptance time, since the network never
   acknowledged it ([§FS-interfaces.4.1.1](../functional-spec/FS-interfaces.md#411-recipients-the-body-and-answers-the-example-leaves-out)).
 - **Held.** A new request under a restore's hold is answered with no operation,
   and a new mail with no conversation either ([§AR-rpc.2.5](AR-rpc.md#25-what-the-wire-carries-where-the-table-is-silent)).
 
-Source: reading 2026-12-05; [§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor), [§AR-store.2](AR-store.md#2-the-record-tables), [§AR-forge.4](AR-forge.md#4-the-reply-descriptor), [§FS-sending.5](../functional-spec/FS-sending.md#5-admission), [§FS-sending.5.6](../functional-spec/FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor), [§AR-store.2](AR-store.md#2-the-record-tables), [§AR-forge.4](AR-forge.md#4-the-reply-descriptor), [§FS-sending.5](../functional-spec/FS-sending.md#5-admission), [§FS-sending.5.6](../functional-spec/FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new).
 
 ## 3. The attempt protocol
 
