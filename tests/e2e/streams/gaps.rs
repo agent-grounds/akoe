@@ -14,10 +14,14 @@ use super::keeper::{Keeper, account};
 const INTERVAL: &str = "between 2026-12-01T08:00Z and 2026-12-01T11:00Z";
 
 fn gap(k: &Keeper) {
+    gap_over(k, "2026-12-01T08:00:00Z", "2026-12-01T11:00:00Z");
+}
+
+fn gap_over(k: &Keeper, from: &str, to: &str) {
     k.lease();
     k.sync();
     k.until(|a| a.is_empty());
-    k.step(json!({"kind": "gap", "from": "2026-12-01T08:00:00Z", "to": "2026-12-01T11:00:00Z"}));
+    k.step(json!({"kind": "gap", "from": from, "to": to}));
     k.sync();
 }
 
@@ -105,4 +109,22 @@ fn an_acknowledged_gap_vouches_for_nothing_while_the_keeper_is_cut_off() {
     assert!(f.line.starts_with("wa-me: cannot vouch: "), "{f:?}");
     // Acknowledged with no receipt, nothing is listed: no row.
     assert_eq!(k.attention(), json!({"v": 1, "matters": []}));
+}
+
+#[test]
+fn an_interval_end_with_seconds_is_written_in_full() {
+    // §FS-record.3.4.1: to the minute when the seconds are zero, otherwise in full RFC 3339.
+    let k = Keeper::start(&account("all", ""));
+    gap_over(&k, "2026-12-01T08:00:07Z", "2026-12-01T11:00:00Z");
+    let interval = "between 2026-12-01T08:00:07Z and 2026-12-01T11:00Z";
+    let f = k.until_fails(|f| f.line.contains("cannot be recovered"));
+    assert_eq!(
+        f.line,
+        format!("wa-me: messages {interval} cannot be recovered")
+    );
+    let m = matter(&k.attention()).clone();
+    assert_eq!(
+        m["title"],
+        format!("Akoe: 1 needs you: wa-me messages {interval} cannot be recovered")
+    );
 }

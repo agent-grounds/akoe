@@ -60,8 +60,8 @@ impl Timestamp {
     }
 
     /// The form a diagnosis prints an interval's ends in: to the minute where
-    /// seconds and fractions are zero, as in `2026-12-01T08:00Z`
-    /// (§FS-record.3.4), and in full otherwise.
+    /// seconds and fractions are zero, as in `2026-12-01T08:00Z`, and in full
+    /// otherwise, as in `2026-12-01T08:00:07Z` (§FS-record.3.4.1).
     pub fn compact(self) -> String {
         let t = self.0;
         if t.second() == 0 && t.nanosecond() == 0 {
@@ -238,6 +238,23 @@ mod tests {
         assert_eq!(
             gap.to_string(),
             "between 2026-03-01T08:00Z and 2026-03-03T09:00Z"
+        );
+    }
+
+    #[test]
+    fn an_end_with_seconds_prints_in_full_rfc_3339() {
+        // §FS-record.3.4.1: to the minute only when the seconds are zero, a fraction included.
+        let t: Timestamp = "2026-12-01T08:00:07Z".parse().unwrap();
+        assert_eq!(t.compact(), "2026-12-01T08:00:07Z");
+        let t: Timestamp = "2026-12-01T08:00:00.5Z".parse().unwrap();
+        assert_eq!(t.compact(), "2026-12-01T08:00:00.5Z");
+        let gap = Interval {
+            from: "2026-12-01T08:00:07Z".parse().unwrap(),
+            to: "2026-12-01T11:00:00Z".parse().unwrap(),
+        };
+        assert_eq!(
+            gap.to_string(),
+            "between 2026-12-01T08:00:07Z and 2026-12-01T11:00Z"
         );
     }
 
