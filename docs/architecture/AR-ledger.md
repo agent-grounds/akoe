@@ -278,7 +278,11 @@ again on its next pass. No second SMTP session opens.
   attempt. The account's actor also records each one again as it stops, at a
   `reload`, a `restore` or `akoed`'s stop, before its store closes (reading
   2026-12-07), so a stop leaves recovery no known outcome to settle `unknown`;
-  only one whose record fails then too is left to recovery. An operation no attempt of this `akoed` will finish, as after a
+  only one whose record fails then too is left to recovery. `akoed`'s stop
+  waits a bounded grace for each actor, which an attempt in flight off the
+  actor can outlast, so it first asks the actor for that record on a visit of
+  its own, also bounded, rather than leave it to the actor's end (reading
+  2026-12-07). An operation no attempt of this `akoed` will finish, as after a
   mark that did not commit, is settled as recovery settles it ([§AR-ledger.4](AR-ledger.md#4-recovery-after-a-crash)),
   `admitted` becoming `rejected` with "not attempted: its mark was not
   recorded" and `attempting` becoming `unknown` with "its outcome was not
