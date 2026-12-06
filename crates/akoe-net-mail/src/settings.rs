@@ -100,7 +100,8 @@ pub struct MailFolders {
     /// The Sent folder.
     pub sent: Option<String>,
     /// Every scope's archive folder, in order; settle moves a thread into the
-    /// one of the request's own scope (§FS-interfaces.3.3.1).
+    /// one of the request's own scope (§FS-interfaces.3.3.1), and every
+    /// scope's read lists them all (§AR-networks.4.1).
     pub archives: Vec<String>,
 }
 

@@ -31,8 +31,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use async_trait::async_trait;
 
 use akoe_model::diagnosis::Refusal;
-use akoe_model::mail::MailHeaders;
-use akoe_model::{NativeId, Scope};
+use akoe_model::mail::{MailHeaders, MailIndexRow};
+use akoe_model::{NativeId, PersonId, Scope};
 use akoe_net::adapter::{Adapter, AdapterSet, Reader, Sender, Settler};
 use akoe_net::cache::ReadCache;
 use akoe_net::facts::NetworkFacts;
@@ -65,6 +65,21 @@ pub fn read_back(frozen: &[u8]) -> Option<ReadBack> {
         when: parsed.date?,
         words: body::parse(frozen).words,
         subject: parsed.headers.subject,
+    })
+}
+
+/// The copy of a message that speaks for it, as a read reports it: its copy in
+/// the Sent folder `sent`, then one whose `From` is one of `owner`'s
+/// identities, then the first of `rows` (§AR-networks.4.1).
+pub fn speaking_copy<'a>(
+    rows: &'a [MailIndexRow],
+    sent: Option<&str>,
+    owner: &[PersonId],
+) -> Option<&'a MailIndexRow> {
+    let owner: Vec<String> = owner.iter().map(|o| o.as_str().to_lowercase()).collect();
+    rows.iter().min_by_key(|r| {
+        let in_sent = sent == Some(r.location.folder.as_str());
+        headers::own_rank(r, in_sent, &owner)
     })
 }
 

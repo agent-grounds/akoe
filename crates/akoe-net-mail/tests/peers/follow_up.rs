@@ -139,3 +139,63 @@ async fn a_label_with_a_line_break_never_reaches_the_imap_line() {
     assert!(log.lines().is_empty(), "{:?}", log.lines());
     assert_eq!(w.imap.folder("Sent").unwrap().messages.len(), 1);
 }
+
+/// §AR-networks.7's example: on Gmail the label follow-up writes
+/// `Suppliers/Café` as `Suppliers/Caf&AOk-`, IMAP's modified UTF-7, so a
+/// server holding a quoted string to 7-bit takes it (§AR-networks.4.1).
+#[tokio::test]
+async fn a_label_past_ascii_is_written_in_modified_utf7() {
+    let w = World::with(
+        akoe_testkit::ImapConfig {
+            gmail: true,
+            ..Default::default()
+        },
+        Default::default(),
+    )
+    .await;
+    let f = frozen(&w, 7);
+    w.imap
+        .deliver("Sent", f.bytes.clone(), "2026-11-12T10:00:00Z");
+    let mut settings = w.settings();
+    settings.server = Server::Gmail;
+    let mut sender = akoe_net_mail::MailAdapter::new(settings).sender;
+    let label = FollowUp {
+        kind: FollowUpKind::Label {
+            label: "Suppliers/Café".into(),
+        },
+        ..filing(&f)
+    };
+    sender.follow_up(&label).await.unwrap();
+    let log = w.log();
+    assert_eq!(
+        log.count("UID STORE 1 +X-GM-LABELS (\"Suppliers/Caf&AOk-\")"),
+        1,
+        "{:?}",
+        log.lines()
+    );
+    assert!(log.lines().iter().all(|l| l.is_ascii()));
+    let stored = w.imap.folder("Sent").unwrap();
+    assert!(stored.messages[0].labels.contains("Suppliers/Caf&AOk-"));
+}
+
+/// An account address whose domain is past ASCII, as `owner@müller.example.org`
+/// is, still gets a 7-bit `Message-ID`: its domain is written in IDNA's ASCII
+/// form, so the Sent filing can search for the copy and finishes
+/// (§AR-networks.4.1, §AR-ledger.3).
+#[tokio::test]
+async fn an_idn_address_gets_a_message_id_its_follow_ups_can_search_for() {
+    let w = World::new().await;
+    let mut op = crate::sender::reply(7);
+    op.from = "owner@müller.example.org".parse().unwrap();
+    op.owner = vec![op.from.clone()];
+    let mut sender = w.adapter().sender;
+    let f = sender.render(&op).unwrap();
+    let id = f.native_id.clone().unwrap();
+    assert!(id.as_str().is_ascii(), "{id}");
+    assert!(id.as_str().starts_with("<akoe.7."), "{id}");
+    assert!(id.as_str().ends_with("@xn--mller-kva.example.org>"), "{id}");
+    sender.follow_up(&filing(&f)).await.unwrap();
+    sender.follow_up(&filing(&f)).await.unwrap();
+    assert_eq!(w.imap.folder("Sent").unwrap().messages.len(), 1);
+    assert_eq!(w.log().count("APPEND"), 1);
+}

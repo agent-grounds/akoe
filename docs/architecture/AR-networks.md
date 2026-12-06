@@ -180,7 +180,8 @@ The mail reader keeps no connection between requests. Each `observe`:
 1. connects with TLS and authenticates with the account's OAuth grant or app
    password, as every mail connection does (below);
 2. for each folder of the declared scope ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)), the archive folder
-   included, opens it with `EXAMINE`, never `SELECT`, and lists every UID since
+   included, and each archive folder another mail scope of the account
+   declares, opens it with `EXAMINE`, never `SELECT`, and lists every UID since
    the scope's start date, by `UID SEARCH SINCE`, which reads `INTERNALDATE`,
    except that for the scope offered first Sent is
    listed from its first UID, headers only, to learn whom the owner has written
@@ -373,6 +374,13 @@ all four messages.
   answers `BAD`, which would leave every read of the folder unfinished until
   the message left it. Such a message is found as a digest is, through the
   listing and the index (reading 2026-12-07).
+- **Akoe's own ids.** The `Message-ID` Akoe assigns is
+  `<akoe.<operation>.<16 hex digits>@<domain>>`, the domain the from
+  address's, written in ASCII: a domain past it, as `müller.example.org` is,
+  in its IDNA form, `xn--mller-kva.example.org`. So every id Akoe issues can
+  be searched for, and its Sent filing, a Gmail label and a later reply's
+  header fetch find the message, where an 8-bit id would leave each follow-up
+  owed for good and `akoe purge` refused (reading 2026-12-07).
 - **Retired threads** (step 4). An inbound message new to the store is one
   present on the server whose id is not among the thread's ids in the record
   and whose `From` is not one of the owner's identities. A retired thread with
@@ -388,7 +396,12 @@ all four messages.
   of no thread another scope holds. The read marks a thread selected only
   under the version of the scope holding it, so another scope's read never
   moves the mark that keeps it selected ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)), and a thread a
-  person retired stays retired to its own scope (reading 2026-12-06).
+  person retired stays retired to its own scope (reading 2026-12-06). Each
+  scope's read lists every archive folder of the account's mail scopes, not
+  its own alone (step 2): settle moves a thread into the archive of the scope
+  holding it, and a first label may later move it to a scope with another
+  archive, which must still find the settled messages to report the thread
+  whole ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key), reading 2026-12-07).
 - **Author's name.** `author_name` is read from the `From` display name only
   where the body was read, so a retired or held thread's message has none; the
   index keeps no display name.
@@ -439,13 +452,25 @@ all four messages.
   present copy in reading order. Where that copy's `BODY.PEEK` returns
   nothing, the copy is gone from its folder and the next present copy is read,
   so a live thread leaves a message out only when none of its copies is left
-  (reading 2026-12-06).
+  (reading 2026-12-06). The owner's own copy comes first, though: a copy in
+  Sent, then one whose `From` is one of the owner's identities, and only then
+  the rest in reading order. Its author, headers, time and words are all that
+  copy's, and the actor titles the thread from it, because the owner's mail
+  is captured from Sent ([§FS-record.6.1](../functional-spec/FS-record.md#61-the-owners-own-messages-from-other-clients)) and a list that rewrites `From` for
+  DMARC sends the owner's post back under the same `Message-ID`, with the list
+  as its author, a subject tag and a footer. So the owner's post stays
+  `mine`, and Akoe's own reads its frozen bytes before the list's copy is read
+  and after ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07).
 - **Labels.** A Gmail label is written into the `UID STORE` command line as a
   quoted string, which carries no CR or LF, so rendering refuses a label
   holding any control character, and a label follow-up never writes one
   (reading 2026-12-06). Rendering also refuses an empty label, which names no
   room ([§FS-interfaces.4.5](../functional-spec/FS-interfaces.md#45-what-akoe-prints-when-it-fails)), so no operation is admitted whose accepted
-  Record could not note its label (reading 2026-12-06).
+  Record could not note its label (reading 2026-12-06). A quoted string is
+  7-bit too, so the follow-up writes the name in IMAP's modified UTF-7 (RFC
+  3501 section 5.1.3), `Suppliers/Café` as `Suppliers/Caf&AOk-` ([§AR-networks.7](AR-networks.md#7-how-an-adapter-spells-a-room)),
+  and a server holding to that grammar takes it; the room keeps the label as
+  the operation gave it (reading 2026-12-07).
 - **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
   SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 

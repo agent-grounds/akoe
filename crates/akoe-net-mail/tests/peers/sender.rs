@@ -36,7 +36,7 @@ fn supplier_headers() -> MailHeaders {
     }
 }
 
-fn reply(number: u64) -> Admitted {
+pub(crate) fn reply(number: u64) -> Admitted {
     Admitted {
         number: OperationNumber(number),
         kind: OperationKind::Reply,
