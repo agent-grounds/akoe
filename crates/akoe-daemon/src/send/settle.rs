@@ -6,7 +6,8 @@
 //! reason where it cannot: a stream, a native thread on a network with no
 //! archive of the owner's own, a Gmail account until the move is proven, a
 //! scope that reads no archive folder. It then resolves the reported id to
-//! the thread, names its messages by every `Message-ID` the record holds and
+//! the thread, which the request's own source must hold now, or it is not
+//! found under that source (§FS-names.6.1), names its messages by every `Message-ID` the record holds and
 //! by where the mail index holds them, and lends them to the settler with the
 //! archive folder of the request's own scope (§FS-interfaces.3.3.1), whose
 //! `UID MOVE` runs on a connection of its own (§AR-networks.4). It runs as one
@@ -15,17 +16,19 @@
 
 use std::collections::BTreeSet;
 
+use akoe_config::{Account, Source};
 use akoe_model::diagnosis::SettleRefusal;
 use akoe_model::scope::NetworkScope;
-use akoe_model::{NativeId, Network, OperationState};
+use akoe_model::{ConversationId, NativeId, Network, OperationState};
 use akoe_net::settle::{Settle, ThreadRef};
 use akoe_rpc::request::SettleRequest;
 use akoe_rpc::views::Done;
 use akoe_rpc::{NotFoundOf, RpcError};
-use akoe_store::ConversationVenue;
+use akoe_store::{ConversationRecord, ConversationVenue};
 
 use crate::actor::{AccountCtx, BoxFuture};
 use crate::log::Line;
+use crate::read::holding::{Held, held};
 
 /// Settles what `req` names, on the actor.
 pub(crate) fn run<'a>(
@@ -98,12 +101,19 @@ fn prepare(ctx: &mut AccountCtx, req: &SettleRequest) -> Result<ThreadRef, RpcEr
         .map_err(store)?
         .ok_or_else(|| RpcError::not_found(NotFoundOf::Conversation, &req.conversation))?;
     let key = resolved.conversation;
-    match tx.conversation(key).map_err(store)?.map(|c| c.venue) {
+    let conv = tx.conversation(key).map_err(store)?;
+    match conv.as_ref().map(|c| &c.venue) {
         Some(ConversationVenue::Stream(_)) => return refused(SettleRefusal::Stream),
         Some(ConversationVenue::Thread(_)) => {
             return refused(SettleRefusal::NoArchiveOfOwnersOwn(network.as_str()));
         }
         Some(ConversationVenue::MailThread) | None => {}
+    }
+    // Only the source holding the thread reads the archive it would move into (§FS-names.6.1).
+    if let Some(conv) = &conv
+        && held(&ctx.config, &scope.scope, conv, &[]) != Held::Yes
+    {
+        return Err(not_held(&ctx.config, scope, conv, &req.conversation));
     }
     let mut ids: BTreeSet<NativeId> = BTreeSet::new();
     ids.extend(
@@ -133,4 +143,25 @@ fn prepare(ctx: &mut AccountCtx, req: &SettleRequest) -> Result<ThreadRef, RpcEr
         indexed,
         archive: scope.scope.archive_folder().map(str::to_owned),
     })
+}
+
+/// A thread the request's source does not hold now, named by the row it was
+/// shown under and the row it is reported under now, where a source holds it
+/// (§FS-interfaces.3.3.1, §FS-names.6).
+fn not_held(
+    account: &Account,
+    source: &Source,
+    conv: &ConversationRecord,
+    id: &ConversationId,
+) -> RpcError {
+    let row = format!("{}:{id}", source.provider);
+    let holder = account
+        .sources
+        .iter()
+        .find(|s| held(account, &s.scope, conv, &[]) == Held::Yes);
+    let what = match holder {
+        Some(h) => format!("{row} (it is {}:{id} now)", h.provider),
+        None => row,
+    };
+    RpcError::not_found(NotFoundOf::Conversation, what)
 }

@@ -444,7 +444,13 @@ After `<account>: refused: settle: `, a refused settle says why:
 The scope whose archive folder settle moves a thread into is the request's own
 source: it must be one of the account's sources, or the request is not found,
 and its scope must itself declare an archive folder, or settle is refused with
-`no archive folder in this account's scope`. On mail the Gmail and archive
+`no archive folder in this account's scope`. That source must also hold the
+thread now (reading 2026-12-06): on an account split by label, a thread that a
+first label moved to another source after its row was shown ([§FS-names.6](FS-names.md#6-a-thread-that-changes-scope-changes-its-key)) is
+not found under the old row, and the line names the row it is reported under
+now, such as `mail-biz: failed: no such conversation: mail-biz-direct:k7 (it is
+mail-biz-rooms:k7 now)`. Nothing moves, so no thread leaves the folders of the
+source that reads it. On mail the Gmail and archive
 refusals come before the conversation is looked up. An account with no
 adapter, such as one not yet paired, cannot settle at all, and is answered as a
 defect of its setup, naming what is missing, so `akoe-forge settle` exits 70

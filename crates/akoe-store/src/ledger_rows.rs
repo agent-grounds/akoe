@@ -237,18 +237,21 @@ impl Tx<'_> {
     }
 
     /// The headers a reply in `key`'s merge set is rendered against: the
-    /// newest message's, from the mail index, or from the frozen bytes of an
+    /// newest message's by its place (§AR-forge.2.1), from the mail index, or from the frozen bytes of an
     /// accepted operation no read has shown yet when that is newer. None when
     /// the index lacks the newest message's row, which the actor then fetches
     /// (§AR-networks.4).
     pub fn newest_headers(&self, key: ConversationKey) -> Result<Option<MailHeaders>> {
-        let newest = self.messages_of(key)?.pop();
+        let newest = self
+            .messages_of(key)?
+            .into_iter()
+            .max_by(|m, n| m.mail_place().cmp(&n.mail_place()));
         let own = self
             .accepted_unshown(key)?
             .into_iter()
             .filter(|op| op.frozen.is_some())
             .max_by_key(|op| (op.outcome_at, op.number));
-        let message_at = newest.as_ref().map(|m| m.received_at.unwrap_or(m.sent_at));
+        let message_at = newest.as_ref().map(|m| m.mail_place().0);
         if let Some(op) = own
             && op
                 .outcome_at

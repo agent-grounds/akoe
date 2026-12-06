@@ -14,6 +14,7 @@ mod retire;
 mod rooms;
 mod scope;
 mod settle;
+mod split;
 mod titles;
 mod unobserved;
 mod unreported;
