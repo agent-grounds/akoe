@@ -14,7 +14,8 @@ use akoe_testkit::imap::{Action, Fault};
 use akoe_testkit::{ImapConfig, Mail};
 
 use crate::common::{World, observe_fresh, scope};
-use crate::sender::{filing, frozen};
+use crate::follow_up::filing;
+use crate::sender::frozen;
 use crate::settle::{k12, thread};
 
 /// Both refusals, with the text a busy server or Office 365 sends.

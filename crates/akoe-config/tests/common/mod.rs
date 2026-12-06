@@ -41,3 +41,8 @@ pub fn mail_account(provider: &str, extra: &str) -> String {
          selection = \"all-delivered\"\n"
     )
 }
+
+/// The account `name` of `c`; panics where `c` has none.
+pub fn account<'c>(c: &'c akoe_config::Config, name: &str) -> &'c akoe_config::Account {
+    c.account(&name.parse().unwrap()).unwrap()
+}
