@@ -453,6 +453,18 @@ fn rfc2822(at: &str) -> String {
     format!("{d} {month} {y} {clock} +0000")
 }
 
+/// The time `secs` whole seconds from now, in RFC 3339, for a mail that
+/// arrives after something Akoe did at the real clock.
+pub fn from_now(secs: u64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    akoe_model::Timestamp::from_unix_nanos(i128::from(now + secs) * 1_000_000_000)
+        .unwrap()
+        .to_string()
+}
+
 /// What a command said, both streams.
 pub fn said(out: &Output) -> String {
     format!(

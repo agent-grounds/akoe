@@ -15,7 +15,7 @@ use akoe_testkit::smtp::{Reaction, SmtpFault, Step};
 
 use crate::loop_contract::{Call, reply_calls};
 use crate::loop_pin;
-use crate::loop_world::{World, said};
+use crate::loop_world::{World, from_now, said};
 
 const ROW: &str = "mail-me:k1";
 const O1: &str = "<o1@supplier.example.org>";
@@ -63,9 +63,27 @@ fn descriptor(w: &World) -> Value {
     w.listed(ROW)["raw"]["threads"][0]["reply"].clone()
 }
 
-/// The supplier writes again on the thread, which moves it on.
+/// The supplier writes again on the thread, after the owner's reply was
+/// accepted, which moves it on.
 fn supplier_writes(w: &mut World, words: &str) {
-    w.deliver(O4, "Re: Order 12", words, Some(O3), "2026-12-01T15:00:00Z");
+    w.deliver(O4, "Re: Order 12", words, Some(O3), &from_now(5));
+}
+
+/// The thread ends with the owner's accepted `reply`, placed by its `Date`,
+/// then the supplier's `later` mail, so the row still waits on the reader.
+fn answered_then_written(w: &World, reply: &str, later: &str) {
+    let row = w.listed(ROW);
+    let messages = row["raw"]["threads"][0]["messages"].as_array().unwrap();
+    let tail: Vec<(bool, &str)> = messages[messages.len() - 2..]
+        .iter()
+        .map(|m| (m["mine"] == true, m["text"].as_str().unwrap()))
+        .collect();
+    let later = format!("{later}\r\n");
+    assert_eq!(tail, [(true, reply), (false, later.as_str())], "{row}");
+    assert_eq!(
+        row["needs_response"], true,
+        "the supplier wrote last: {row}"
+    );
 }
 
 /// The last `akoe-forge reply` ephor ran.
@@ -141,8 +159,12 @@ fn case_a_a_lost_acknowledgement_is_answered_from_the_ledger_and_the_draft_retir
     let lost = posted_and_lost(&mut w, None, &saved);
     assert_eq!(lost.request["text"], "Thanks, confirmed.");
 
-    // The owner refreshes: Akoe's acceptance moved the thread to generation 4.
+    // The owner refreshes: Akoe's acceptance moved the thread to generation 4,
+    // and its copy in Sent, read back as operation 1's, moves it no further.
+    filed(&w, 1);
     w.refreshed();
+    let op = w.akoe(&["operation", "--account", "mail-me", "1"]).1;
+    assert_eq!(op["evidence"], json!([op["native_id"]]), "read back: {op}");
     assert_eq!(descriptor(&w)["generation"], 4);
 
     // `p` again: ephor sends the saved target, and retires the draft.
@@ -194,7 +216,9 @@ fn case_b_a_repeat_typed_on_purpose_after_a_refresh_is_sent() {
         "Akoe is not asked"
     );
 
-    // After it, the typed repeat takes the current target and is sent.
+    // After it, the typed repeat takes the current target and is sent. The
+    // Sent copy of the first, read back as operation 1's, does not move it on.
+    filed(&w, 1);
     w.refreshed();
     let current = descriptor(&w);
     assert_eq!(current["generation"], 4);
@@ -272,6 +296,7 @@ fn case_d_the_saved_target_is_found_before_the_stale_test() {
     assert!(out.status.success(), "{}", said(&out));
     let replay = replayed(&w, &lost);
     assert_ne!(replay.request["target"], fresh);
+    answered_then_written(&w, "Thanks, confirmed.", "See you Monday");
     assert_eq!(w.smtp_attempts(), 1);
 }
 
@@ -295,5 +320,6 @@ fn case_e_a_typed_reply_typed_again_sends_its_pending_intent() {
     let out = w.reply(ROW, Some(text));
     assert!(out.status.success(), "{}", said(&out));
     replayed(&w, &lost);
+    answered_then_written(&w, text, "Monday it is.");
     assert_eq!(w.smtp_attempts(), 1);
 }
