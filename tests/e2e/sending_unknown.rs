@@ -1,11 +1,12 @@
 //! §FS-sending.3 end to end: an `unknown` blocks its thread until a person
-//! resolves it with `akoe resolve`, its exact replay answers `unknown`, a
-//! read-back with its Message-ID is shown as evidence and resolves nothing,
+//! resolves it with `akoe resolve`, its exact replay answers `unknown`, even
+//! after a merge with a row whose same words were accepted (§FS-sending.5.1),
+//! a read-back with its Message-ID is shown as evidence and resolves nothing,
 //! and `akoe:attention` asks for the person meanwhile.
 
 use serde_json::{Value, json};
 
-use crate::sending::{THREAD, World, owners, supplier_thread};
+use crate::sending::{THREAD, World, owners, supplier, supplier_thread};
 
 /// The operations `akoe:attention` lists, by number.
 fn listed(w: &World) -> Vec<u64> {
@@ -141,4 +142,43 @@ fn a_sent_finding_on_a_message_already_read_back_advances_nothing_more() {
     let accepted = json!({"status": "accepted"});
     assert_eq!(w.reply(&current, "Sorry, wrong date"), accepted);
     assert_eq!(w.submissions(), 2);
+}
+
+#[test]
+fn a_replay_after_a_merge_answers_its_own_unknown_never_the_other_rows_acceptance() {
+    // §FS-sending.5.1, §FS-sending.9: k1 and k2 counted apart, so k1's draft is k1's operation.
+    let w = World::new();
+    let (a, b) = ("<a@supplier.example.org>", "<b@supplier.example.org>");
+    w.deliver(
+        &[a],
+        vec![supplier(a, "2026-10-13T09:00:00Z", "Ten crates ready.")],
+    );
+    w.deliver(
+        &[b],
+        vec![supplier(b, "2026-10-13T09:05:00Z", "Invoice attached.")],
+    );
+    let (on_k1, on_k2) = (w.target("k1"), w.target("k2"));
+    assert_eq!(
+        (&on_k1["generation"], &on_k2["generation"]),
+        (&json!(1), &json!(1))
+    );
+    w.script(json!({"do": "unknown", "why": "no reply after the final dot"}));
+    let unknown = json!({"status": "unknown", "note":
+        "mail-me: operation 1 may have reached the network; resolve it with akoe resolve"});
+    assert_eq!(w.reply(&on_k1, "Thanks!"), unknown);
+    assert_eq!(w.reply(&on_k2, "Thanks!"), json!({"status": "accepted"}));
+    // Late evidence shows the two to be one thread; ephor replays k1's saved target.
+    w.deliver(&[a, b], vec![]);
+    assert_eq!(
+        w.target("k2"),
+        w.target("k1"),
+        "one descriptor for both rows"
+    );
+    assert_eq!(
+        w.reply(&on_k1, "Thanks!"),
+        unknown,
+        "never operation 2's acceptance"
+    );
+    assert_eq!(w.submissions(), 2);
+    assert_eq!(listed(&w), [1], "attention still asks about operation 1");
 }

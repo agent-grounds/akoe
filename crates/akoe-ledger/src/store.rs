@@ -36,11 +36,13 @@ pub trait LedgerStore {
 /// The reads and writes the ledger makes inside one transaction
 /// (§AR-store.2, §AR-store.3).
 ///
-/// A conversation's merge set is resolved by [`LedgerTx::conversation`]; the
-/// operation reads take that set, so an operation recorded under either key of
-/// a merge is found (§AR-store.2). The ledger's own commits, the Mark and the
-/// Record of an admitted operation and its follow-ups, are never refused for
-/// the record quota (§AR-store.5).
+/// A conversation's merge set is resolved by [`LedgerTx::conversation`], and
+/// [`LedgerTx::operations_on`] takes that set, so an operation recorded under
+/// either key of a merge blocks both; [`LedgerTx::operations_at`] reads one
+/// descriptor's counter, which another key of the set joins only from the
+/// merge's generation on (§AR-store.2). The ledger's own commits, the Mark
+/// and the Record of an admitted operation and its follow-ups, are never
+/// refused for the record quota (§AR-store.5).
 pub trait LedgerTx {
     /// Commits every write of the transaction.
     fn commit(self) -> Result<(), StoreError>
@@ -133,10 +135,14 @@ pub trait LedgerTx {
         set: &[ConversationKey],
     ) -> Result<Vec<OperationRecord>, StoreError>;
 
-    /// The operations on the set's conversations at one generation.
+    /// The operations at `generation` on the counter a descriptor of `key` was
+    /// issued on: those of `key` itself, and another conversation of its merge
+    /// set's only where `generation` is the merge's or later, since before it
+    /// the two counted apart and the same number was two destinations
+    /// (§AR-store.2, reading 2026-12-06).
     fn operations_at(
         &mut self,
-        set: &[ConversationKey],
+        key: ConversationKey,
         generation: Generation,
     ) -> Result<Vec<OperationRecord>, StoreError>;
 

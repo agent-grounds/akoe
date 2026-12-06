@@ -209,13 +209,15 @@ impl LedgerTx for MemoryTx<'_> {
 
     fn operations_at(
         &mut self,
-        set: &[ConversationKey],
+        key: ConversationKey,
         generation: Generation,
     ) -> Result<Vec<OperationRecord>, StoreError> {
+        let set = self.work.set_of(key);
         Ok(self
-            .operations_on(set)?
+            .operations_on(&set)?
             .into_iter()
             .filter(|op| op.generation == Some(generation))
+            .filter(|op| self.work.on_counter(key, op.conversation, generation))
             .collect())
     }
 

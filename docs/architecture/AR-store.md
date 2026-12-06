@@ -67,9 +67,13 @@ thread with one descriptor and one generation ([§FS-names.1.4](../functional-sp
   canonical conversation's generation is the set's, and every fact on either
   conversation advances it.
 - Both rows' descriptors name the canonical key. The lookup matches an operation
-  recorded under either key, so a send saved through a row's earlier
-  descriptor is still found, and the Blocked, Stale and Used-generation steps
-  read every operation of the set ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)).
+  recorded under the descriptor's own key at any generation, so a send saved
+  through a row's earlier descriptor is still found, and one recorded under
+  the other key from the merge's generation on, where the two count as one
+  (reading 2026-12-06): before it each counted on its own, so the same
+  generation of the two rows was two destinations. The Blocked step reads
+  every operation of the set; the Stale and Used-generation steps read the
+  descriptor's counter as the lookup does ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)).
 - A message observed after the merge joins the canonical conversation's unit,
   and each row's unit reports the members of both, so a new message appears in
   both rows, and an inbound one brings back either if a person had retired it

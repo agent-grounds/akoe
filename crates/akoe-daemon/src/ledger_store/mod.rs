@@ -241,10 +241,17 @@ impl LedgerTx for LedgerDbTx<'_> {
 
     fn operations_at(
         &mut self,
-        set: &[ConversationKey],
+        key: ConversationKey,
         generation: Generation,
     ) -> Result<Vec<OperationRecord>, StoreError> {
-        let mut ops = rows::operations_on(&self.tx, set)?;
+        // Another key of the set counts from the merge that joined it on
+        // (§AR-store.2, reading 2026-12-06).
+        let merges = self.tx.merges_of(key).map_err(rows::fail)?;
+        let joined = merges.iter().filter(|m| m.generation <= generation);
+        let counter: Vec<_> = std::iter::once(key)
+            .chain(joined.map(|m| m.other))
+            .collect();
+        let mut ops = rows::operations_on(&self.tx, &counter)?;
         ops.retain(|op| op.generation == Some(generation));
         Ok(ops)
     }

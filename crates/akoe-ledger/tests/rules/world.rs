@@ -179,7 +179,7 @@ impl MemoryStore {
         let mut tx = self.begin().unwrap();
         let g = merge_found(&mut tx, a, b).unwrap();
         let other = tx.work.conversations[&a.max(b)].reported.clone();
-        tx.work.merges.push((a, b));
+        tx.work.merges.push((a, b, g));
         let fact = GenerationFact::Merge {
             other,
             found_at: at,
