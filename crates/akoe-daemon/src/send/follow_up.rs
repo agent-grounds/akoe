@@ -48,9 +48,11 @@ pub fn spawn_timer(daemon: Daemon) -> JoinHandle<()> {
     })
 }
 
-/// One pass over the account's pending follow-ups; one already running is
-/// told to go round again instead.
+/// One pass over the account's pending follow-ups, after recording again
+/// any outcome whose record did not commit; one already running is told to
+/// go round again instead.
 pub async fn pass(account: &AccountHandle) {
+    let _ = account.run(super::attempt::record_unrecorded).await;
     loop {
         let Ok(Some((pending, mut sender))) = account.run(begin).await else {
             return;

@@ -255,6 +255,17 @@ again on its next pass. No second SMTP session opens.
   `akoed`'s start for what an earlier run left pending, and every 60 seconds
   over every account. One pass runs per account at a time, with a shared
   sender, off the actor.
+- A mark or a record whose transaction fails while `akoed` runs leaves no
+  operation in flight that nothing finishes (reading 2026-12-06). An outcome
+  whose record the store failed is kept and recorded again, when an identical
+  request finds the operation and at the start of each follow-up pass, since
+  the record is no submission; the request waits on that record, not on an
+  attempt. An operation no attempt of this `akoed` will finish, as after a
+  mark that did not commit, is settled as recovery settles it ([§AR-ledger.4](AR-ledger.md#4-recovery-after-a-crash)),
+  `admitted` becoming `rejected` with "not attempted: its mark was not
+  recorded" and `attempting` becoming `unknown` with "its outcome was not
+  recorded", and admission runs again: an identical request joins only an
+  attempt that runs, and never blocks on one that does not.
 
 Source: reading 2026-12-05 and 2026-12-06; [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-store.3](AR-store.md#3-the-ledger-tables), [§AR-networks.2](AR-networks.md#2-the-adapter-traits), [§FS-sending.7](../functional-spec/FS-sending.md#7-new-outbound-mail-takes-a-caller-key), whose "next pass" names no period.
 
