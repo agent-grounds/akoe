@@ -139,6 +139,32 @@ async fn a_dropped_body_fetch_fails_the_whole_read() {
     assert_eq!(e.to_string(), "read of INBOX did not finish");
 }
 
+/// Another session's flag change, which the server reports as an untagged
+/// `FETCH` inside the reader's own `UID FETCH`, is no unfinished read, and a
+/// message whose body arrives after it is no message gone: the step finished
+/// and returned it (§AR-networks.4).
+#[tokio::test]
+async fn another_sessions_flag_change_during_a_fetch_is_no_failed_read() {
+    for on in [
+        "UID FETCH 1 (UID FLAGS INTERNALDATE",
+        "UID FETCH 1 (UID BODY.PEEK[])",
+    ] {
+        let w = World::new().await;
+        w.imap.deliver("INBOX", bo_reply(), "2026-11-10T09:14:03Z");
+        let seen = "* 1 FETCH (UID 1 FLAGS (\\Seen))".to_owned();
+        w.imap.fault(Fault::new(on, Action::Unsolicited(seen)));
+        let o = observe_fresh(&w, &scope(Some("2026-11-05"), MailSelection::Filtered))
+            .await
+            .unwrap_or_else(|e| panic!("{on}: {e}"));
+        assert_eq!(o.conversations.len(), 1, "{on}");
+        let words = o.conversations[0].messages[0].words.as_deref();
+        assert!(
+            words.unwrap_or_default().contains("40 kg on Friday"),
+            "{on}"
+        );
+    }
+}
+
 /// A server that stops answering fails the read within the timeout.
 #[tokio::test]
 async fn a_hung_search_fails_the_read_within_its_timeout() {

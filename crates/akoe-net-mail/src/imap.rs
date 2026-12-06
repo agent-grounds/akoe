@@ -123,6 +123,31 @@ pub(crate) fn quote(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// The answers of one `UID FETCH` with one entry per UID, in the order the
+/// UIDs first came. A server may send another session's change to a message
+/// as an untagged `FETCH` of its own during the command (RFC 3501 7.4.2),
+/// carrying only `FLAGS`, so each item is taken from whichever answer carries
+/// it, and the flags from the last answer that carries any or nothing else.
+fn merge(fetched: Vec<Fetched>) -> Vec<Fetched> {
+    let mut out: Vec<Fetched> = Vec::with_capacity(fetched.len());
+    for f in fetched {
+        let Some(m) = out.iter_mut().find(|m| m.uid == f.uid) else {
+            out.push(f);
+            continue;
+        };
+        let bare =
+            f.header.is_none() && f.body.is_none() && f.internal_date.is_none() && f.size.is_none();
+        if !f.flags.is_empty() || bare {
+            m.flags = f.flags;
+        }
+        m.internal_date = m.internal_date.or(f.internal_date);
+        m.size = m.size.or(f.size);
+        m.header = m.header.take().or(f.header);
+        m.body = m.body.take().or(f.body);
+    }
+    out
+}
+
 fn flag_text(f: Flag<'_>) -> String {
     match f {
         Flag::Seen => "\\Seen".to_owned(),
@@ -289,7 +314,7 @@ impl Imap {
     }
 
     /// `UID FETCH <uids> <items>` in the open folder; answers for UIDs not
-    /// asked for are dropped.
+    /// asked for are dropped, and those for one UID are merged into one.
     pub(crate) async fn fetch(
         &mut self,
         uids: &[u32],
@@ -324,7 +349,7 @@ impl Imap {
                 body: f.body().map(<[u8]>::to_vec),
             });
         }
-        Ok(out)
+        Ok(merge(out))
     }
 
     /// `UID MOVE <uids> <dest>` from the open folder.
@@ -383,6 +408,47 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answers_for_one_uid_are_merged_whichever_comes_first() {
+        // §AR-networks.4: a flags-only answer neither hides a header nor a body.
+        let full = Fetched {
+            uid: 4012,
+            flags: vec![],
+            internal_date: Some("2026-11-10T09:14:03Z".parse().unwrap()),
+            size: Some(900),
+            header: Some(b"Subject: Crates\r\n".to_vec()),
+            body: Some(b"Ten crates.".to_vec()),
+        };
+        let seen = Fetched {
+            uid: 4012,
+            flags: vec!["\\Seen".into()],
+            ..Fetched::default()
+        };
+        let other = Fetched {
+            uid: 4013,
+            ..full.clone()
+        };
+        for answers in [
+            vec![seen.clone(), full.clone(), other.clone()],
+            vec![full.clone(), seen.clone(), other.clone()],
+        ] {
+            let m = merge(answers);
+            assert_eq!(m.iter().map(|f| f.uid).collect::<Vec<_>>(), [4012, 4013]);
+            assert_eq!(m[0].header, full.header);
+            assert_eq!(m[0].body, full.body);
+            assert_eq!(m[0].internal_date, full.internal_date);
+            assert_eq!(m[0].size, Some(900));
+            assert_eq!(m[0].flags, ["\\Seen"]);
+        }
+        // A later answer that clears every flag is the newest word on them.
+        let unseen = Fetched {
+            uid: 4012,
+            ..Fetched::default()
+        };
+        let m = merge(vec![full.clone(), seen, unseen]);
+        assert!(m[0].flags.is_empty());
+    }
 
     #[test]
     fn uid_sets_are_compact() {

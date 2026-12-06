@@ -130,6 +130,10 @@ impl Read<'_> {
                 .map_err(|_| unfinished(name))?;
             let mut rows = Vec::with_capacity(fetched.len());
             for x in fetched {
+                if x.header.is_none() && x.internal_date.is_none() {
+                    // Flags alone, another session's change: no answer for it.
+                    continue;
+                }
                 let (Some(bytes), Some(internal)) = (&x.header, x.internal_date) else {
                     return Err(unfinished(name));
                 };

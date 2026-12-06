@@ -374,6 +374,12 @@ all four messages.
 - **Steps.** Each network step, a connection, a handshake, a command, may take
   20 seconds before it counts as not finished. The adapter names itself
   `localhost` in `EHLO`, a name that is no host of the owner's.
+- **Untagged answers.** A server may tell of another session's change, such
+  as a flag the owner set on the phone, by an untagged `FETCH` inside the
+  reader's own `UID FETCH`. Every answer for one UID is taken together, each
+  item from whichever answer carries it, so an answer of flags alone is no
+  unfinished step, and a UID counts as returning nothing only where no answer
+  for it carries the item asked for (reading 2026-12-06).
 - **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
   SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 

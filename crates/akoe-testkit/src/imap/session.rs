@@ -79,6 +79,11 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
                 conn.hang().await;
                 return;
             }
+            Some(Action::Unsolicited(line)) => {
+                if conn.write(format!("{line}\r\n").as_bytes()).await.is_err() {
+                    return;
+                }
+            }
             _ => {}
         }
         if conn.write(&reply.bytes).await.is_err() {
