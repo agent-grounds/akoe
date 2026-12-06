@@ -22,12 +22,11 @@ use crate::headers::{self, searchable};
 use crate::imap::{Imap, quote_id};
 use crate::settings::MailSettings;
 
-/// The folders searched, in order, each with whether it is Sent: Sent, whose
-/// copy speaks for a message, then the rest in reading order, the incoming
-/// ones before the archives (§AR-networks.4.1).
+/// The folders searched, in order, each with whether it is Sent: every Sent
+/// folder a scope reads, whose copy speaks for a message, then the rest in
+/// reading order, the incoming ones before the archives (§AR-networks.4.1).
 fn folders(s: &MailSettings) -> Vec<(String, bool)> {
-    let sent = s.folders.sent.as_deref();
-    let mut out: Vec<(String, bool)> = sent.map(|f| (f.to_owned(), true)).into_iter().collect();
+    let mut out: Vec<(String, bool)> = s.folders.sents().map(|f| (f.clone(), true)).collect();
     for f in s.folders.reading_order() {
         if !out.iter().any(|(o, _)| o == f) {
             out.push((f.to_owned(), false));
@@ -201,6 +200,7 @@ mod tests {
             folders: MailFolders {
                 incoming: vec!["INBOX".into(), "Archive".into()],
                 sent: Some("Sent".into()),
+                other_sent: vec![],
                 archives: vec!["Archive".into()],
             },
             owner: vec!["owner@example.org".parse().unwrap()],

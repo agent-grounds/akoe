@@ -195,7 +195,7 @@ fn a_mail_moved_into_a_folder_only_the_other_source_reads_is_still_the_one_a_rep
 }
 
 /// [`SPLIT`], with the label's source declaring `sent` as given, or none.
-fn split_sent(sent: Option<&str>) -> String {
+pub(super) fn split_sent(sent: Option<&str>) -> String {
     let sent = sent
         .map(|s| format!("sent = \"{s}\"\n"))
         .unwrap_or_default();

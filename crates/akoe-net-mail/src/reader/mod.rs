@@ -152,8 +152,7 @@ impl Read<'_> {
     /// another reads, so it marks none, and a reply's header search over
     /// every folder proves it gone or finds it (§AR-networks.4.1).
     fn listed_every_folder(&self) -> bool {
-        let a = self.account;
-        let all = a.incoming.iter().chain(&a.sent).chain(&a.archives);
+        let all = self.account.reading_order();
         all.into_iter().all(|f| self.folder(f).is_some())
     }
 

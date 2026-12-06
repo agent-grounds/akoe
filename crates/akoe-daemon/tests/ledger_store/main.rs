@@ -122,6 +122,7 @@ impl Harness {
                 folders: MailFolders {
                     incoming: vec!["INBOX".into()],
                     sent: Some("Sent".into()),
+                    other_sent: vec![],
                     archives: vec!["Archive".into()],
                 },
                 owner: vec!["owner@example.org".parse().unwrap()],

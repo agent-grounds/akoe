@@ -71,10 +71,11 @@ pub fn read_back(frozen: &[u8]) -> Option<ReadBack> {
 }
 
 /// The copy of a message that speaks for it, as a read reports it, of its
-/// `rows` in the folders the reads list, `folders`: its copy in Sent, then one
-/// whose `From` is one of `owner`'s identities, then the first in reading
-/// order, the incoming folders as declared, the archives, then Sent; none
-/// where no row is in a folder read (§AR-networks.4.1).
+/// `rows` in the folders the reads list, `folders`: its copy in a Sent folder
+/// a scope reads, then one whose `From` is one of `owner`'s identities, then
+/// the first in reading order, the incoming folders as declared, the
+/// archives, then Sent; none where no row is in a folder read
+/// (§AR-networks.4.1).
 pub fn speaking_copy<'a>(
     rows: &'a [MailIndexRow],
     folders: &MailFolders,
@@ -86,7 +87,7 @@ pub fn speaking_copy<'a>(
         .filter_map(|r| {
             let folder = r.location.folder.as_str();
             let place = order.iter().position(|f| *f == folder)?;
-            let in_sent = folders.sent.as_deref() == Some(folder);
+            let in_sent = folders.is_sent(folder);
             Some((headers::own_rank(r, in_sent, &owner), place, r))
         })
         .min_by_key(|(rank, place, _)| (*rank, *place))
@@ -308,6 +309,7 @@ mod tests {
         let folders = MailFolders {
             incoming: vec!["INBOX".into(), "Lists".into()],
             sent: Some("Sent".into()),
+            other_sent: vec!["Sent/Sourcing".into()],
             archives: vec!["Archive".into()],
         };
         let owner = ["Owner@example.org".parse().unwrap()];
@@ -317,6 +319,9 @@ mod tests {
         };
         let sent = [row("Archive", list), row("INBOX", list), row("Sent", list)];
         assert_eq!(speaks(&sent).as_deref(), Some("Sent"));
+        // A scope's own `sent` is a Sent folder too, though Akoe files into another.
+        let own_sent = [row("INBOX", list), row("Sent/Sourcing", list)];
+        assert_eq!(speaks(&own_sent).as_deref(), Some("Sent/Sourcing"));
         let own = [row("Archive", "owner@example.org"), row("INBOX", list)];
         assert_eq!(speaks(&own).as_deref(), Some("Archive"));
         // The index lists Archive first; a read lists INBOX, then Lists, first.

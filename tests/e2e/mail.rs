@@ -15,6 +15,7 @@ mod logs;
 mod moved;
 mod names;
 mod own;
+mod own_sent;
 mod read;
 mod retire;
 mod rooms;
