@@ -19,6 +19,7 @@ mod restore;
 mod send_key;
 mod settle;
 mod stream;
+mod unpaired;
 
 use std::io::Write;
 use std::process::Output;
