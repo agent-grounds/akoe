@@ -34,15 +34,17 @@ impl Conn {
         }
     }
 
-    /// The request line, or none when the client wrote nothing.
-    pub async fn request_line(&mut self) -> io::Result<Option<String>> {
+    /// The request line as bytes, or none when the client wrote nothing. It
+    /// is read only then as UTF-8, so a line the frame's limit cuts, or one
+    /// that is not UTF-8, is answered rather than dropped (§AR-rpc.3.3).
+    pub async fn request_line(&mut self) -> io::Result<Option<Vec<u8>>> {
         self.line(REQUEST_TIMEOUT).await
     }
 
-    async fn line(&mut self, timeout: Duration) -> io::Result<Option<String>> {
-        let mut line = String::new();
+    async fn line(&mut self, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
+        let mut line = Vec::new();
         let mut limited = (&mut self.reader).take(MAX_LINE_BYTES);
-        match tokio::time::timeout(timeout, limited.read_line(&mut line)).await {
+        match tokio::time::timeout(timeout, limited.read_until(b'\n', &mut line)).await {
             Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, "no line came")),
             Ok(Ok(0)) => Ok(None),
             Ok(Ok(_)) => Ok(Some(line)),
@@ -88,7 +90,7 @@ impl PairIo<'_> {
             Ok(Some(line)) => line,
             _ => return Err(RpcError::internal("no answer came during pairing")),
         };
-        let ClientLine::Answer(reply) = serde_json::from_str(line.trim_end())
+        let ClientLine::Answer(reply) = serde_json::from_slice(&line)
             .map_err(|e| RpcError::internal(format!("the answer cannot be read: {e}")))?;
         Ok(reply)
     }

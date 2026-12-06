@@ -106,7 +106,9 @@ async fn connection(daemon: Daemon, socket: Socket, stream: UnixStream) {
     let mut conn = Conn::new(stream);
     let line = match conn.request_line().await {
         Ok(Some(line)) => line,
-        // A client that left before writing a request asked nothing.
+        // A client that left before writing a request asked nothing, and a
+        // read that failed or timed out leaves no one to answer; a line that
+        // is too long or not UTF-8 is answered below (§AR-rpc.3.3).
         Ok(None) | Err(_) => return,
     };
     let ctx = Ctx {
@@ -114,7 +116,7 @@ async fn connection(daemon: Daemon, socket: Socket, stream: UnixStream) {
         peer,
         socket,
     };
-    let answer = match frame::decode_request(&line) {
+    let answer = match frame::decode_request_line(&line) {
         Err(e) => {
             Line::new("request").outcome("unreadable").warn();
             error_line(e)

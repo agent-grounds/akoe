@@ -161,6 +161,36 @@ fn a_body_that_cannot_be_read_or_is_not_utf8_exits_64_and_admits_nothing() {
 }
 
 #[test]
+fn a_body_too_long_for_one_request_exits_70_naming_the_limit_and_admits_nothing() {
+    // §FS-interfaces.4.1.1: never 69, so a program does not retry a send that cannot succeed.
+    let s = Session::new().started();
+    let body = "\u{0436}".repeat(33 * 1024 * 1024);
+    let file = s.body("long", body.as_bytes());
+    let ran = s.akoe(&[
+        "send",
+        "--account",
+        ACCOUNT,
+        "--as",
+        "crop-warden",
+        "--key",
+        "lead-9",
+        "--to",
+        SUPPLIER,
+        "--body-file",
+        &file,
+    ]);
+    assert_eq!(ran.code, 70, "{ran:?}");
+    assert!(ran.out.is_empty(), "{ran:?}");
+    assert_eq!(
+        ran.line(),
+        "mail-sourcing: the request runs past 67108864 bytes"
+    );
+    let op = s.akoe(&["operation", "--account", ACCOUNT, "--key", "lead-9"]);
+    assert_eq!(op.code, 5, "nothing was admitted: {op:?}");
+    assert_eq!(s.submissions(), 0);
+}
+
+#[test]
 fn a_project_the_account_does_not_name_is_refused_and_an_unknown_account_is_not_found() {
     // §FS-interfaces.4: 2 refused, nothing admitted; 5 no such account.
     let s = Session::new().started();

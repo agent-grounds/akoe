@@ -610,6 +610,11 @@ Source: V-A17, V-A20, matters V-A01, matters V-A15; settled 2026-10-13 and 2026-
   changed is refused.
 - The body file must be UTF-8. One that is not, or cannot be read, exits 64,
   and nothing is admitted.
+- A body that takes the request past 64 MiB, the most `akoed` reads of one
+  line, is never sent: `akoe send` exits 70 with
+  `<account>: the request runs past 67108864 bytes`, and nothing is admitted
+  (reading 2026-12-06). It never exits 69, which says Akoe cannot be reached,
+  so a program does not retry a send that cannot succeed.
 - With `--reply-to`, the recipients and subject are the conversation's
   ([§FS-sending.11.1](FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message)), so `--to`, `--cc` and `--subject` are refused beside it,
   as a usage error: `akoe` exits 64 with its argument parser's own message and

@@ -5,7 +5,9 @@
 //! exits 69, as does one whose `akoed` closes before answering, since it
 //! stopped running; one refused the admin socket by its permissions says to
 //! run the command as `sudo -u akoe` (§AR-rpc.3). An answer begun and cut
-//! off is one that cannot be read, 70 (§AR-rpc.3.2).
+//! off is one that cannot be read, 70 (§AR-rpc.3.2). A request too long for
+//! the frame is never written, and a write that fails still reads the answer
+//! `akoed` may have given before it closed (§AR-rpc.3.3).
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -42,7 +44,8 @@ pub enum ClientError {
     /// The answer could not be read: a defect.
     #[error("akoed's answer cannot be read: {0}")]
     Malformed(String),
-    /// `akoed` answered with an error.
+    /// `akoed` answered with an error, or the client answered a request too
+    /// long to write as `akoed` would (§AR-rpc.3.3).
     #[error("{0}")]
     Rpc(RpcError),
 }
@@ -97,8 +100,9 @@ impl Client {
     /// Calls `request`'s method on `socket`, which a test uses to see
     /// `wrong-socket`.
     pub fn call_on<C: Call>(&self, socket: Socket, request: C) -> Result<C::Answer, ClientError> {
+        let request = request_line(&request.into())?;
         let (mut stream, mut reader) = self.connect(socket)?;
-        stream.write_all(frame::encode_request(&request.into()).as_bytes())?;
+        write_line(&mut stream, &request);
         let line = read_line(&mut reader)?;
         let answer: Answer<C::Answer> =
             frame::decode_answer(&line).map_err(|e| ClientError::Malformed(e.to_string()))?;
@@ -112,8 +116,9 @@ impl Client {
         request: PairRequest,
         mut on_progress: impl FnMut(&PairProgress) -> Option<PairReply>,
     ) -> Result<PairAnswer, ClientError> {
+        let request = request_line(&Request::Pair(request))?;
         let (mut stream, mut reader) = self.connect(Socket::Admin)?;
-        stream.write_all(frame::encode_request(&Request::Pair(request)).as_bytes())?;
+        write_line(&mut stream, &request);
         loop {
             let line = read_line(&mut reader)?;
             let parsed: StreamLine<PairProgress, PairAnswer> =
@@ -122,7 +127,7 @@ impl Client {
             match parsed {
                 StreamLine::Progress(p) => {
                     if let Some(reply) = on_progress(&p) {
-                        stream.write_all(frame::line(&ClientLine::Answer(reply)).as_bytes())?;
+                        write_line(&mut stream, &frame::line(&ClientLine::Answer(reply)));
                     }
                 }
                 StreamLine::Ok(answer) => return Ok(answer),
@@ -150,6 +155,23 @@ impl Client {
         let reader = BufReader::new(stream.try_clone()?.take(MAX_LINE_BYTES));
         Ok((stream, reader))
     }
+}
+
+/// `request` as its line, or the answer `akoed` would give it where the line
+/// runs past the frame, so that it is never written (§AR-rpc.3.3).
+fn request_line(request: &Request) -> Result<String, ClientError> {
+    let line = frame::encode_request(request);
+    if frame::runs_past(line.as_bytes()) {
+        return Err(ClientError::Rpc(frame::request_runs_past()));
+    }
+    Ok(line)
+}
+
+/// Writes one line to `akoed`. A write that fails is not yet a connection
+/// that broke: `akoed` answers a request it cannot read and closes, so the
+/// read that follows decides, and only nothing at all is 69 (§AR-rpc.3.3).
+fn write_line(stream: &mut UnixStream, line: &str) {
+    let _ = stream.write_all(line.as_bytes());
 }
 
 /// One answer line, read as bytes and only then as text (§AR-rpc.3.2). A
@@ -264,6 +286,59 @@ mod tests {
             err.to_string().ends_with("runs past 67108864 bytes"),
             "{err}"
         );
+    }
+
+    /// crop-warden's send of `body` on `mail-me`.
+    fn send_of(body: String) -> crate::request::SendRequest {
+        crate::request::SendRequest {
+            account: "mail-me".parse().unwrap(),
+            as_project: "crop-warden".parse().unwrap(),
+            key: "lead-12-outreach-1".parse().unwrap(),
+            to: vec!["orders@supplier.example.org".into()],
+            cc: vec![],
+            subject: None,
+            label: None,
+            body,
+            reply_to: None,
+        }
+    }
+
+    #[test]
+    fn a_request_past_the_frame_s_limit_is_never_written_and_exits_70() {
+        // §AR-rpc.3.3: the client answers it as akoed would, before it connects.
+        let dir = tempfile::tempdir().unwrap();
+        let client = Client::new(SocketDir::new(dir.path()));
+        let err = client
+            .call(send_of("a".repeat(MAX_LINE_BYTES as usize)))
+            .unwrap_err();
+        match &err {
+            ClientError::Rpc(e) => assert_eq!(e.code, crate::ErrorCode::Internal, "{e:?}"),
+            other => panic!("not refused before connecting: {other:?}"),
+        }
+        assert_eq!(err.exit_code(), 70);
+        assert_eq!(err.to_string(), "the request runs past 67108864 bytes");
+    }
+
+    #[test]
+    fn an_answer_written_before_the_request_s_write_failed_is_still_read() {
+        // §AR-rpc.3.3: akoed answers and closes; a failed write is no broken connection.
+        let dir = tempfile::tempdir().unwrap();
+        let sockets = SocketDir::new(dir.path());
+        let listener = std::os::unix::net::UnixListener::bind(sockets.path(Socket::Send)).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut first = [0u8; 1];
+            conn.read_exact(&mut first).unwrap();
+            let answer = "{\"error\":{\"code\":\"internal\",\"message\":\"no\"}}\n";
+            conn.write_all(answer.as_bytes()).unwrap();
+        });
+        let err = Client::new(sockets)
+            .call(send_of("a".repeat(16 * 1024 * 1024)))
+            .unwrap_err();
+        server.join().unwrap();
+        assert!(matches!(err, ClientError::Rpc(_)), "{err:?}");
+        assert_eq!(err.exit_code(), 70);
+        assert_eq!(err.to_string(), "no");
     }
 
     #[test]
