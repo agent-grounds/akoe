@@ -27,8 +27,8 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
 
 use crate::daemon::Daemon;
-use crate::dispatch;
 use crate::log::Line;
+use crate::{actor, dispatch};
 
 /// How long shutdown waits for the actors to finish what they hold.
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -132,7 +132,11 @@ async fn connection(daemon: Daemon, socket: Socket, stream: UnixStream) {
                 .info();
             error_line(RpcError::wrong_socket(request.method(), socket))
         }
-        Ok(request) => dispatch::dispatch(&ctx, request, &mut conn).await,
+        Ok(request) => {
+            // So a test build's visit notes name the method (§AR-testing.5.1).
+            let method = request.method();
+            actor::serving(method, dispatch::dispatch(&ctx, request, &mut conn)).await
+        }
     };
     // The client may be gone; what the request did stands all the same.
     let _ = conn.write_line(&answer).await;

@@ -14,11 +14,14 @@
 //! records each outcome it holds, and from then on runs only what finishes
 //! without waiting, such as an attempt's record; a visit is run that far
 //! before the stop is looked at, so one taken in just as the stop began is
-//! not dropped unrun (§AR-ledger.3.1).
+//! not dropped unrun (§AR-ledger.3.1). A test build can note each visit as
+//! it waits in the inbox ([`visits`], §AR-testing.5.1).
 
 mod context;
+pub mod visits;
 
 pub use context::AccountCtx;
+pub use visits::serving;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -103,6 +106,7 @@ impl AccountHandle {
             })
         });
         self.tx.send(job).await.map_err(|_| self.stopped())?;
+        visits::queued(&self.name);
         back.await.map_err(|_| self.stopped())
     }
 

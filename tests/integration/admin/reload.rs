@@ -188,7 +188,8 @@ fn a_view_waiting_on_one_account_holds_no_other_and_a_reload_restarts_it_at_once
         .unwrap();
     let slow = d.fake("mail-me").unwrap();
     d.fake("mail-idle").unwrap();
-    d.start_with(&[("AKOE_RESTART_WAIT_MS", "1000")]).unwrap();
+    d.start_with(&[("AKOE_RESTART_WAIT_MS", "1000"), ("AKOE_NOTE_VISITS", "1")])
+        .unwrap();
     crate::script::send(&slow, json!({"do": "hang-read"}));
     let read = {
         let c = d.client();
@@ -214,8 +215,10 @@ fn a_view_waiting_on_one_account_holds_no_other_and_a_reload_restarts_it_at_once
         let c = d.client();
         std::thread::spawn(move || c.call(AttentionRequest {}))
     };
-    // Both have begun, and wait behind mail-me's read.
-    std::thread::sleep(Duration::from_millis(300));
+    // Both wait behind mail-me's read, in its inbox, before the reload begins (§AR-testing.5.1).
+    eventually("status and attention behind the read", || {
+        queued(&d, "mail-me", "status") == 1 && queued(&d, "mail-me", "attention") == 1
+    });
     let moved = mail("mail-idle", "Orders");
     d.write_config(&main, &[("mail-me", MAIL_ME), ("mail-idle", &moved)])
         .unwrap();
@@ -254,6 +257,13 @@ fn in_place(d: &Akoed, account: &str) -> bool {
         Err(ClientError::Rpc(e)) if e.code == ErrorCode::Unavailable => false,
         other => panic!("{account}: operation 1 is not recorded: {other:?}"),
     }
+}
+
+/// How many visits to `account` serving `method` were put in its inbox, as an `akoed` run with
+/// `AKOE_NOTE_VISITS=1` logs them (§AR-testing.5.1).
+fn queued(d: &Akoed, account: &str, method: &str) -> usize {
+    let note = format!("visit queued account={account} method={method}");
+    d.log().lines().filter(|l| l.ends_with(&note)).count()
 }
 
 /// Waits up to ten seconds for `done`.

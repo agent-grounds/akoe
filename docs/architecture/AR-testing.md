@@ -320,7 +320,7 @@ message and `akoed` dies before recording the outcome. After the restart,
 `akoe operation` shows the operation `unknown`, and a second identical request
 makes no submission.
 
-### 5.1 How the switch fires, and the follow-up timer
+### 5.1 How the switch fires, the follow-up timer and the visit notes
 
 - The workspace forbids `unsafe`, so `akoed` cannot raise a signal itself: it
   runs `kill -KILL <its own pid>`, and aborts where that cannot run. Either way
@@ -330,8 +330,16 @@ makes no submission.
 - The same build reads `AKOE_FOLLOW_UP_EVERY_MS`, the period of the follow-up
   timer ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)) in milliseconds, so a test does not wait a minute for
   a follow-up's next pass.
+- Run with `AKOE_NOTE_VISITS=1`, the same build logs `visit queued
+  account=<account> method=<method>` once a visit is in its account's inbox,
+  behind whatever the actor is running ([§AR-overview.3](AR-overview.md#3-account-actors)), naming the method of
+  the request it serves, and with no method for a visit no request makes, such
+  as the follow-up timer's (reading 2026-12-07). A test waits for that line
+  to know a request waits behind a visit it holds, such as a read the fake
+  holds, rather than sleep and hope. Without the variable no such line is
+  written.
 
-Source: reading 2026-12-06; [§AR-testing.5](AR-testing.md#5-kill-points), [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-crates.3](AR-crates.md#3-the-toolchain).
+Source: reading 2026-12-06 and 2026-12-07; [§AR-testing.5](AR-testing.md#5-kill-points), [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-crates.3](AR-crates.md#3-the-toolchain).
 
 ## 6. The ephor contract
 
