@@ -84,12 +84,16 @@ and the registry, and it stays ephor's configuration, which Akoe never writes:
   own troubles land under `me` and can ask for the owner ([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row));
 - a site may add an action to the menu `x` opens on ephor's overview that
   retires a row in Akoe
-  ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act), [§FS-loop.3.4](FS-loop.md#34-an-answered-conversation-stays-until-a-person-retires-it)), such as `{"description": "retire in Akoe",
+  ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act), [§FS-loop.3.4](FS-loop.md#34-an-answered-conversation-stays-until-a-person-retires-it)), such as `{"icon": "r", "description": "retire in Akoe",
   "command": "sudo -u akoe akoe retire \"$EPHOR_ITEM_ID\"", "cwd": "root",
   "confirm": true, "when": {"kinds": ["msg"], "sources": ["mail-me",
-  "wa-me-direct"]}}`. It is not ephor's own `ephor work retire`, which refuses a
-  conversation, and `m` still only clears the row from the overview's unread
-  view.
+  "wa-me-direct"]}}`. ephor requires the `icon`: without one it refuses the
+  whole `status.json`, and every ephor command fails until it is added
+  (reading 2026-12-07). From the command line the same entry runs as
+  `ephor actions run "retire in Akoe" --item <row> --yes`, `--yes` being the
+  confirmation the menu asks with a second key. It is not ephor's own `ephor
+  work retire`, which refuses a conversation, and `m` still only clears the row
+  from the overview's unread view.
 
 No row lists the owner's own address: every conversation the owner spoke in
 would match it.
@@ -104,7 +108,7 @@ would match it.
 "answer"}` to the providers of `me` in `status.json`. A supplier row claims
 `orders@supplier.example.org`.
 
-Source: V-A10, V-A11, V-A12, V-A13; matters V-A05, matters V-A14, matters V-A16, matters V-C05, matters V-C06, matters ruling V-D03; ephor's FS-008, FS-018 and DF-005 (2026-10-08), and FS-004-quick-actions.3; settled 2026-10-13 and 2026-12-05.
+Source: V-A10, V-A11, V-A12, V-A13; matters V-A05, matters V-A14, matters V-A16, matters V-C05, matters V-C06, matters ruling V-D03; ephor's FS-008, FS-018 and DF-005 (2026-10-08), and FS-004-quick-actions.3; settled 2026-10-13 and 2026-12-05; reading 2026-12-07: the `icon` and the command-line spelling, from ephor at the pin, whose `src/feed/config.rs` `RawAction` has no default for `icon` and whose `src/commands.rs` `actions_run` asks a confirmed entry for `--yes`.
 
 ## 2. A conversation reaches the feed
 
