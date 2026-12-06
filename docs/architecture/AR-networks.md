@@ -416,15 +416,16 @@ all four messages.
   carries 7-bit only (RFC 3501 section 9), and a server holding to that
   answers `BAD`, which would leave every read of the folder unfinished until
   the message left it. Such a message is found as a digest is, through the
-  listing and the index (reading 2026-12-07). Nor is it written into a reply's
-  `In-Reply-To` or `References`, as a digest is not: a 7-bit header carries it
-  only as an RFC 2047 encoded word, which no reader takes for an id. The
-  reply carries the thread's 7-bit ids; where the thread holds none, it
-  carries neither header, and a recipient threading by them has nothing to
-  join it to the parent. Akoe's record does not depend on them: the reply's
-  own `Message-ID` joins the conversation's aliases when it is admitted
-  ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor) step 8), so its Sent copy and every answer that names it
-  join the conversation on the next read (reading 2026-12-07).
+  listing and the index (reading 2026-12-07). A reply names it in
+  `In-Reply-To` and `References` as it was written, in UTF-8 (RFC 6532), one
+  id to a line, where lettre would write an RFC 2047 encoded word that no
+  reader takes for an id; its attempt then declares `SMTPUTF8`, as an address
+  past ASCII does (below). An id read with U+FFFD for bytes that were not
+  UTF-8 is not the id its sender wrote, and a reply leaves it out, as it
+  leaves a digest out. Akoe's record does not depend on the two headers: the
+  reply's own `Message-ID` joins the conversation's aliases when it is
+  admitted ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor) step 8), so its Sent copy and every answer that
+  names it join the conversation on the next read (reading 2026-12-07).
 - **Akoe's own ids.** The `Message-ID` Akoe assigns is
   `<akoe.<operation>.<16 hex digits>@<domain>>`, the domain the from
   address's, written in ASCII: a domain past it, as `müller.example.org` is,
@@ -442,9 +443,12 @@ all four messages.
   domain past ASCII in its IDNA form, `owner@xn--mller-kva.example.org`,
   which a server holding to RFC 6531 takes without `SMTPUTF8`; a local part
   past ASCII declares `SMTPUTF8` where the server offers it and is rejected
-  before `MAIL FROM` where it does not, nothing sent. The headers keep each
-  address as the account and the newest message wrote it, so the owner's
-  copy in Sent reads back as the owner's identity (reading 2026-12-07).
+  before `MAIL FROM` where it does not, nothing sent. So does a message id
+  past ASCII in `In-Reply-To` or `References`, which has no ASCII form either,
+  rejected `the SMTP server offers no SMTPUTF8 for a message id past ASCII`.
+  The headers keep each address as the account and the newest message wrote
+  it, so the owner's copy in Sent reads back as the owner's identity
+  (reading 2026-12-07).
 - **Retired threads** (step 4). An inbound message new to the store is one
   present on the server whose id is not among the thread's ids in the record
   and whose `From` is not one of the owner's identities. A retired thread with

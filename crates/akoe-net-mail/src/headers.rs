@@ -55,8 +55,7 @@ pub(crate) fn is_digest(id: &NativeId) -> bool {
 
 /// Whether a server search may name `id`: not a digest, and 7-bit, since a
 /// quoted string carries nothing else and a server holding to that refuses
-/// the search (§AR-networks.4.1). A reply's `In-Reply-To` and `References`
-/// carry the same ids: lettre writes an 8-bit one as an encoded word.
+/// the search (§AR-networks.4.1).
 pub(crate) fn searchable(id: &NativeId) -> bool {
     !is_digest(id) && id.as_str().is_ascii()
 }
