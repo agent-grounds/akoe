@@ -180,7 +180,8 @@ The mail reader keeps no connection between requests. Each `observe`:
 1. connects with TLS and authenticates with the account's OAuth grant or app
    password, as every mail connection does (below);
 2. for each folder of the declared scope ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)), the archive folder
-   included, opens it with `EXAMINE`, never `SELECT`, and lists every UID since
+   included, and each archive folder another mail scope of the account
+   declares, opens it with `EXAMINE`, never `SELECT`, and lists every UID since
    the scope's start date, by `UID SEARCH SINCE`, which reads `INTERNALDATE`,
    except that for the scope offered first Sent is
    listed from its first UID, headers only, to learn whom the owner has written
@@ -391,7 +392,12 @@ all four messages.
   of no thread another scope holds. The read marks a thread selected only
   under the version of the scope holding it, so another scope's read never
   moves the mark that keeps it selected ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)), and a thread a
-  person retired stays retired to its own scope (reading 2026-12-06).
+  person retired stays retired to its own scope (reading 2026-12-06). Each
+  scope's read lists every archive folder of the account's mail scopes, not
+  its own alone (step 2): settle moves a thread into the archive of the scope
+  holding it, and a first label may later move it to a scope with another
+  archive, which must still find the settled messages to report the thread
+  whole ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key), reading 2026-12-07).
 - **Author's name.** `author_name` is read from the `From` display name only
   where the body was read, so a retired or held thread's message has none; the
   index keeps no display name.

@@ -2,8 +2,8 @@
 //! within the request, and the six steps of §AR-networks.4.
 //!
 //! 1. connect with verified TLS and log in (§FS-privacy.1);
-//! 2. list each declared folder with `EXAMINE` and `UID SEARCH`
-//!    ([`list`]);
+//! 2. list each declared folder with `EXAMINE` and `UID SEARCH`, and every
+//!    other scope's archive folder ([`list`]);
 //! 3. fetch the headers of UIDs the index lacks with `BODY.PEEK` ([`list`]);
 //! 4. thread by headers and select ([`plan`]);
 //! 5. complete each selected thread that is not retired ([`complete`]);
@@ -50,6 +50,9 @@ pub(crate) struct Read<'a> {
     pub(crate) cache: &'a mut dyn ReadCache,
     pub(crate) scope: &'a Scope,
     pub(crate) mail: &'a MailScope,
+    /// Every archive folder of the account's mail scopes, which each scope
+    /// lists after its own (§AR-networks.4.1).
+    pub(crate) archives: &'a [String],
     pub(crate) folders: Vec<FolderRead>,
     /// The rows of messages this read found on the server.
     pub(crate) present: BTreeMap<MailLocation, MailIndexRow>,
@@ -103,6 +106,7 @@ pub(crate) async fn observe(
         cache,
         scope,
         mail,
+        archives: &settings.folders.archives,
         folders: Vec::new(),
         present: BTreeMap::new(),
         on_or_after: BTreeSet::new(),

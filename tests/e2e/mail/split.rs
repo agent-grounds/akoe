@@ -83,3 +83,34 @@ fn a_split_account_holds_each_thread_once_and_a_first_label_moves_it() {
     assert_eq!(k1["room"], SUPPLIERS);
     assert_eq!(words(k1), ["How many?", "Ten."]);
 }
+
+#[test]
+fn a_thread_settled_under_one_source_and_labelled_later_is_reported_whole_by_the_other() {
+    // §FS-interfaces.3.3: a settled thread "stays in every `messages` answer, whole";
+    // §FS-names.6: its first label moves it to the label's source, which reads it whole.
+    let mut w = World::with(ImapConfig::default(), SPLIT);
+    w.peers.imap.create("Archive/Sourcing", 10);
+    w.d.start().unwrap();
+    let sourcing = source_block("mail-me-sourcing", "akoe-forge", "mail-me", "sourcing", 60);
+    let question = to_owner("<a1@supplier.example.org>", SUPPLIER, "Crates", "How many?");
+    w.deliver("INBOX", &question, "2026-12-01T09:00:00Z");
+    assert_eq!(ids(&w.refresh()), ["k1"]);
+    // Settled under the direct source, into its archive, Archive.
+    let (code, out, err) = w.settle("k1");
+    assert_eq!((code, out.trim(), err.as_str()), (0, "{}", ""));
+    let count = |f: &str| w.peers.imap.folder(f).unwrap().messages.len();
+    assert_eq!((count("INBOX"), count("Archive")), (0, 1));
+    let shown = w.refresh();
+    assert_eq!(words(find(&shown, "k1")), ["How many?"]);
+    // The owner's labelled reply moves k1 to the label's source, which reads Archive too.
+    let target = descriptor(find(&shown, "k1")).to_string();
+    let labelled = ["--reply-to", &target, "--label", "suppliers"];
+    let (code, sent) = w.send("k1-label", "Ten.", &labelled);
+    assert_eq!(code, 0, "{sent}");
+    assert_eq!(ids(&w.refresh()), Vec::<String>::new());
+    let rooms = w.messages_of(&sourcing).unwrap();
+    assert_eq!(ids(&rooms), ["k1"]);
+    let k1 = find(&rooms, "k1");
+    assert_eq!(k1["room"], SUPPLIERS);
+    assert_eq!(words(k1), ["How many?", "Ten."], "{k1:#}");
+}
