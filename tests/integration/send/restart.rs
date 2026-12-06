@@ -5,13 +5,16 @@
 //! restarting, never not-found, and a reply through `akoe-forge` exits
 //! non-zero, never `refused`, as on an account whose store did not reopen;
 //! `status` and `config-show` still list it, and `attention` fails rather than
-//! leave its items out; and `backup` waits for the restart rather than skip
-//! the account (§AR-overview.5.1, §AR-ledger.3, §AR-rpc.3, §AR-rpc.2.4,
-//! §AR-forge.3).
+//! leave its items out, as it does for a request taken in as `akoed` stops;
+//! and `backup` waits for the restart rather than skip the account
+//! (§AR-overview.5.1, §AR-ledger.3, §AR-rpc.3, §AR-rpc.2.4, §AR-forge.3).
 
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use akoe_model::{OperationNumber, Outcome};
+use akoe_rpc::frame::encode_request;
 use akoe_rpc::request::{
     AttentionRequest, ConfigShowRequest, ReloadRequest, ReplyRequest, SendRequest, StatusRequest,
 };
@@ -294,4 +297,40 @@ fn an_account_out_for_its_restart_stays_in_every_view() {
     let _ = reload.join().unwrap();
     let listed = d.client().call(AttentionRequest {}).unwrap();
     assert_eq!(listed.items.len(), 1, "op 1 is listed again: {listed:?}");
+}
+
+#[test]
+fn an_attention_request_taken_in_as_akoed_stops_fails_rather_than_answer_an_empty_list() {
+    // §AR-rpc.2.4: an account out for akoed's stop is out, as for a restart, so a request
+    // already taken in when the sockets close never answers a list without its items.
+    let (mut d, fake) = daemon();
+    d.start().unwrap();
+    // A hung attempt holds the account past the moment its actor is taken out.
+    command(&fake, json!({"do": "hang"}));
+    let hung = {
+        let c = d.client();
+        std::thread::spawn(move || c.call(request("lead-1")))
+    };
+    eventually("the submission", || fake.submissions().unwrap() == 1);
+    let path = d.socket_dir().path(akoe_rpc::Socket::Read);
+    let mut taken_in = UnixStream::connect(&path).unwrap();
+    let pid = d.pid().unwrap().to_string();
+    let term = std::process::Command::new("kill")
+        .args(["-TERM", &pid])
+        .status();
+    assert!(term.unwrap().success());
+    eventually("the sockets closed", || !path.exists());
+    std::thread::sleep(Duration::from_millis(100));
+    let line = encode_request(&AttentionRequest {}.into());
+    taken_in.write_all(line.as_bytes()).unwrap();
+    let mut answer = String::new();
+    BufReader::new(taken_in).read_line(&mut answer).unwrap();
+    let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(answer["error"]["code"], "unavailable", "{answer}");
+    assert_eq!(
+        answer["error"]["message"],
+        "mail-me: cannot vouch: the account is restarting; ask again"
+    );
+    assert!(hung.join().unwrap().is_err(), "akoed stopped during it");
+    d.stop().unwrap();
 }

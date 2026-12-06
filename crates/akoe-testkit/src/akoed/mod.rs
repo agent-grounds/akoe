@@ -239,6 +239,12 @@ impl Akoed {
         }
     }
 
+    /// The running `akoed`'s process id, for a test that signals it without
+    /// waiting, as [`Self::stop`] does.
+    pub fn pid(&self) -> Option<u32> {
+        self.child.as_ref().map(Child::id)
+    }
+
     /// Whether `akoed` is running.
     pub fn is_running(&mut self) -> bool {
         matches!(self.try_exit(), Ok(None)) && self.child.is_some()

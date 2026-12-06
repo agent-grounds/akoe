@@ -263,7 +263,10 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
   entry it was started with, so the next `reload` finds its file changed
   again, and a restore puts no copy under its open store. Until the
   configuration is put back in place, an account taken out is answered
-  `unavailable`, restarting (reading 2026-12-07), and `backup` takes the
+  `unavailable`, restarting (reading 2026-12-07); `akoed`'s stop takes every
+  account out the same way, so a request taken in before the sockets closed
+  is answered so too, never as though the account were not configured
+  (reading 2026-12-07); and `backup` takes the
   same lock as `reload` and `restore`, so it never copies while an account is
   out. Every view that lists the accounts still lists it (reading
   2026-12-07): `status` says it does not vouch, `the account is restarting;

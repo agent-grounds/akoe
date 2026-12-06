@@ -7,7 +7,8 @@
 //! configuration (§AR-rpc.2.2). An unknown account is `not-found` of
 //! `account`, an unknown provider `not-found` of `source` (§AR-rpc.1). An
 //! account taken out for `reload` or `restore` to restart is `unavailable`,
-//! restarting, until the configuration is put back in place, and one whose
+//! restarting, until the configuration is put back in place, and so is every
+//! account once `akoed`'s stop takes them out; one whose
 //! store did not open again is `unavailable`, naming why, until a later
 //! `reload` opens it: with no ledger to look in, it can refuse nothing, so a
 //! reply to it is never read as nothing sent (§AR-overview.5.1, §AR-rpc.3).
@@ -78,8 +79,9 @@ pub enum Seat {
     Open(AccountHandle),
     /// Its store did not open.
     Unopened(Box<Unopened>),
-    /// It is out for a restart by `reload` or `restore`, as the configuration
-    /// declares it; every view still lists it (§AR-overview.5.1).
+    /// It is out for a restart by `reload` or `restore`, or for `akoed`'s
+    /// stop, as the configuration declares it; every view still lists it
+    /// (§AR-overview.5.1).
     Out(Box<akoe_config::Account>),
 }
 
@@ -163,7 +165,8 @@ impl Daemon {
                 .find(|u| u.account.name == account.name)
             {
                 seats.push(Seat::Unopened(Box::new(u.clone())));
-            } else if state.out.contains(&account.name) {
+            } else {
+                // Out for a restart or for akoed's stop: never left out of a view.
                 seats.push(Seat::Out(Box::new(account.clone())));
             }
         }
@@ -264,9 +267,14 @@ impl Daemon {
         pool
     }
 
-    /// Takes every actor out, for shutdown.
+    /// Takes every actor out, for shutdown; each is out, as for a restart,
+    /// while a request already taken in still runs (§AR-overview.5.1).
     pub(crate) fn take_accounts(&self) -> Vec<Running> {
         let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
-        std::mem::take(&mut state.accounts)
+        let taken = std::mem::take(&mut state.accounts);
+        state
+            .out
+            .extend(taken.iter().map(|r| r.handle.name().clone()));
+        taken
     }
 }
