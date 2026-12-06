@@ -80,8 +80,8 @@ fn a_reply_to_a_no_from_mail_is_refused_and_nothing_is_sent() {
 
 #[test]
 fn a_quoted_local_part_with_a_space_is_its_author_and_a_reply_goes_to_it() {
-    // §FS-names.4.4.1: `"bo smith"@supplier.example.org` "is reported as
-    // `"bo%20smith"@supplier.example.org`. A reply goes to the address as the mail wrote it."
+    // §FS-names.4.4.1: reported as `"bo%20smith"@supplier.example.org`; "a `From` of
+    // `"Bo Smith"@supplier.example.org` is answered at `"bo smith"@supplier.example.org`".
     let w = World::started();
     let bo = Mail::new()
         .id("<q1@supplier.example.org>")
@@ -97,6 +97,11 @@ fn a_quoted_local_part_with_a_space_is_its_author_and_a_reply_goes_to_it() {
     assert!(m["author_name"].is_null(), "{m}");
     let (code, sent) = w.reply(&descriptor(k1), "Thanks, confirmed.");
     assert_eq!((code, &sent["status"]), (0, &json!("accepted")), "{sent}");
-    let rcpt = &w.peers.smtp.submissions()[0].rcpt_to;
-    assert_eq!(rcpt, &["\"bo smith\"@supplier.example.org"]);
+    let sent = &w.peers.smtp.submissions()[0];
+    assert_eq!(sent.rcpt_to, ["\"bo smith\"@supplier.example.org"]);
+    let data = String::from_utf8_lossy(&sent.data);
+    assert!(
+        data.contains("\r\nTo: \"bo smith\"@supplier.example.org\r\n"),
+        "{data}"
+    );
 }

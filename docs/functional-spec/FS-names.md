@@ -555,9 +555,12 @@ A `From` address with a quoted local part holding a space is an address all the
 same, and is its message's author. Since an author holds no whitespace
 ([§FS-interfaces.1.2.1](FS-interfaces.md#121-names-and-a-block-without-a-scope)), each whitespace or control character in it is written as
 `%` and the hex digits of its bytes: `"bo smith"@supplier.example.org` is
-reported as `"bo%20smith"@supplier.example.org`. A reply goes to the address as
-the mail wrote it. The author's name is the display name of that same `From`
-mailbox, the first with an address, and none where it has none (reading
+reported as `"bo%20smith"@supplier.example.org`. A reply goes to that address
+with its space, never `%20`, and in lower case, as Akoe reads every mail
+address ([§FS-names.4.4](FS-names.md#44-an-author-is-reported-by-address)): a `From` of `"Bo Smith"@supplier.example.org` is
+answered at `"bo smith"@supplier.example.org`, in the envelope and in `To`
+(reading 2026-12-07). The author's name is the display name of that same
+`From` mailbox, the first with an address, and none where it has none (reading
 2026-12-07).
 
 Source: reading 2026-12-05 and 2026-12-07; [§FS-names.4.4](FS-names.md#44-an-author-is-reported-by-address), [§FS-interfaces.1.2.1](FS-interfaces.md#121-names-and-a-block-without-a-scope).
