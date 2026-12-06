@@ -48,7 +48,11 @@ fn reopening_keeps_the_uuid_and_a_newer_store_is_refused() {
     drop(again);
     let e = Store::open(&path).err().unwrap();
     assert!(matches!(e, StoreError::TooNew { .. }));
-    assert_eq!(e.to_string(), "store version 2 is newer than this akoe");
+    let newer = crate::SCHEMA_VERSION + 1;
+    assert_eq!(
+        e.to_string(),
+        format!("store version {newer} is newer than this akoe")
+    );
     drop(dir);
 }
 

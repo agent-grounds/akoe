@@ -284,7 +284,9 @@ The cache tables are `mail_index` (folder, UIDVALIDITY, UID, `Message-ID`,
 references, flags, the date, `INTERNALDATE` and size, the `Subject`, the From,
 Reply-To, To and Cc addresses in lower case, the Bcc addresses too for a message in Sent,
 whether it carries list or bulk headers such as `List-Id`, and its `List-Post`
-address where it has one), `chat_cache` (a
+address where it has one), `mail_gone` (the native ids of recorded mail
+messages known gone from every declared folder, which a reply never answers,
+[§AR-networks.4](AR-networks.md#4-mail); reading 2026-12-07), `chat_cache` (a
 session network's messages), and on a reader `reaction`. Deleting every cache
 table changes no answer, only the cost of the next one; a test deletes them and
 compares ([§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec)). Units, memberships and stored titles are record on every

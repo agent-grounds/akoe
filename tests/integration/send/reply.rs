@@ -116,7 +116,8 @@ fn a_stale_reply_names_the_newer_message_and_sends_nothing() {
 
 #[test]
 fn a_reply_whose_headers_cannot_be_read_is_refused_with_nothing_admitted() {
-    // §AR-networks.4: the fake reads no headers, so HeadersUnread.
+    // §AR-networks.4: the fake's mailbox holds no copy, so the thread's one message is
+    // gone and none is left whose headers a reply could read: HeadersUnread.
     let (mut d, fake) = daemon();
     let t = thread(&d, &["<o1@supplier.example.org>"], false);
     d.start().unwrap();

@@ -134,14 +134,18 @@ async fn a_mail_sender_reads_a_standing_message_s_headers_and_words() {
         .mailbox
         .push(conversation(mail_thread(&[&id]), vec![m]));
     let mut sender = net.adapter_set().sender.unwrap();
-    let headers = sender.headers_of(&id).await.unwrap();
+    let headers = sender.headers_of(&id).await.unwrap().unwrap();
     assert_eq!(headers.message_id.as_ref(), Some(&id));
     assert_eq!(headers.from, ["orders@supplier.example.org"]);
     assert_eq!(headers.to, ["owner@example.org"]);
     assert_eq!(headers.cc, ["sales@supplier.example.org"]);
     assert_eq!(sender.words_of(&id).await.as_deref(), Some("€1,000"));
     let gone: NativeId = "<o9@supplier.example.org>".parse().unwrap();
-    assert!(sender.headers_of(&gone).await.is_err(), "not on the server");
+    assert_eq!(
+        sender.headers_of(&gone).await.unwrap(),
+        None,
+        "not on the server"
+    );
     assert_eq!(sender.words_of(&gone).await, None);
     assert!(net.submissions().is_empty(), "a read submits nothing");
 }
@@ -162,7 +166,7 @@ async fn a_reply_reads_the_newest_message_s_headers_from_the_mailbox() {
     net.script().mailbox.push(thread);
     let mut sender = net.adapter_set().sender.unwrap();
     let id: NativeId = "<a2@example.org>".parse().unwrap();
-    let headers = sender.headers_of(&id).await.unwrap();
+    let headers = sender.headers_of(&id).await.unwrap().unwrap();
     let b1: NativeId = "<b1@example.com>".parse().unwrap();
     assert_eq!(headers.message_id, Some(id));
     assert_eq!(headers.references, std::slice::from_ref(&b1));
@@ -171,8 +175,9 @@ async fn a_reply_reads_the_newest_message_s_headers_from_the_mailbox() {
     assert_eq!(headers.to, ["bo@example.com"]);
     assert_eq!(headers.cc, ["cy@example.com"]);
     let gone: NativeId = "<gone@example.org>".parse().unwrap();
-    assert!(
-        sender.headers_of(&gone).await.is_err(),
+    assert_eq!(
+        sender.headers_of(&gone).await.unwrap(),
+        None,
         "a message the server lacks"
     );
     assert!(net.submissions().is_empty(), "a read submits nothing");

@@ -527,5 +527,10 @@ Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply
   way, never from its own arguments. A mail reply whose newest message's
   headers Akoe cannot read is refused
   `cannot read the newest message's headers`.
+- The newest message is the newest one the answer shows. A mail deleted from
+  the server is no longer read ([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)) and is never the one a reply
+  answers, so a reply in a thread whose newest message was deleted answers the
+  message before it, rather than being refused for the deleted one's headers
+  (reading 2026-12-07).
 
-Source: reading 2026-12-05; [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would), [§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send).
+Source: reading 2026-12-05 and 2026-12-07; [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would), [§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send), [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated).

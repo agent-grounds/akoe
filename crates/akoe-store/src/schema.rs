@@ -12,6 +12,7 @@ use rusqlite::Connection;
 
 use crate::error::{Result, StoreError};
 use crate::schema_v1::V1;
+use crate::schema_v2::V2;
 
 /// One step forward: the SQL that takes a store from `to - 1` to `to`.
 pub(crate) struct Migration {
@@ -22,10 +23,11 @@ pub(crate) struct Migration {
 }
 
 /// Every migration, in order.
-pub(crate) const MIGRATIONS: &[Migration] = &[Migration { to: 1, sql: V1 }];
+pub(crate) const MIGRATIONS: &[Migration] =
+    &[Migration { to: 1, sql: V1 }, Migration { to: 2, sql: V2 }];
 
 /// The schema version this Akoe writes.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// What opening did to the schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,10 +117,14 @@ pub(crate) fn vacuum_into(conn: &Connection, dest: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
-    const V2: &str = "ALTER TABLE cursor ADD COLUMN note TEXT;";
+    const V3: &str = "ALTER TABLE cursor ADD COLUMN note TEXT;";
 
-    fn steps() -> [Migration; 2] {
-        [Migration { to: 1, sql: V1 }, Migration { to: 2, sql: V2 }]
+    fn steps() -> [Migration; 3] {
+        [
+            Migration { to: 1, sql: V1 },
+            Migration { to: 2, sql: V2 },
+            Migration { to: 3, sql: V3 },
+        ]
     }
 
     #[test]
@@ -135,7 +141,11 @@ mod tests {
         )
         .unwrap();
         let m = migrate_with(&mut c, &path, &steps()).unwrap();
-        assert_eq!((m.from, m.to), (1, 2));
+        assert_eq!((m.from, m.to), (1, 3));
+        let gone: i64 = c
+            .query_row("SELECT count(*) FROM mail_gone", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(gone, 0, "version 2 adds the cache table mail_gone");
         let backup = m.backup.unwrap();
         assert!(backup.ends_with("store.sqlite.v1.bak"));
         let kept: String = c
@@ -154,8 +164,8 @@ mod tests {
         let mut c = Connection::open(&path).unwrap();
         migrate_with(&mut c, &path, &steps()).unwrap();
         let e = migrate_with(&mut c, &path, &steps()[..1]).unwrap_err();
-        assert_eq!(e.to_string(), "store version 2 is newer than this akoe");
-        assert_eq!(version(&c).unwrap(), 2);
+        assert_eq!(e.to_string(), "store version 3 is newer than this akoe");
+        assert_eq!(version(&c).unwrap(), 3);
     }
 
     #[test]

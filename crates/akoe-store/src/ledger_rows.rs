@@ -18,6 +18,7 @@ use rusqlite::{OptionalExtension, params};
 use crate::codec::{J, S, T, W, i, ot, u, u32_of};
 use crate::conversation::ConversationVenue;
 use crate::error::{Result, StoreError};
+use crate::members::MemberRecord;
 use crate::operation::OperationRecord;
 use crate::store::Tx;
 use crate::unit::{UnitId, is_unique_violation};
@@ -251,22 +252,30 @@ impl Tx<'_> {
     }
 
     /// The message a reply in `key`'s merge set answers: the newest by its
-    /// place (§AR-forge.2.1), Akoe's own accepted operation no read has shown
-    /// yet included, placed by the `Date` its frozen bytes carry, as `date_of`
-    /// reads it, or else by its acceptance time. Its headers come from the
-    /// mail index, or from that operation's frozen bytes; where the index
-    /// lacks the newest message's row, its native id, whose headers the actor
-    /// fetches (§AR-networks.4). The ledger and the actor both ask this one
-    /// call, so the headers fetched are always the newest message's.
+    /// place (§AR-forge.2.1) of those not known gone from the server, as an
+    /// answer shows none of those (§FS-record.6.3), Akoe's own accepted
+    /// operation no read has shown yet included, placed by the `Date` its
+    /// frozen bytes carry, as `date_of` reads it, or else by its acceptance
+    /// time. Its headers come from the mail index, or from that operation's
+    /// frozen bytes; where the index lacks the newest message's row, its
+    /// native id, whose headers the actor fetches (§AR-networks.4). The
+    /// ledger and the actor both ask this one call, so the headers fetched
+    /// are always the newest message's.
     pub fn newest_mail(
         &self,
         key: ConversationKey,
         date_of: &dyn Fn(&[u8]) -> Option<Timestamp>,
     ) -> Result<Option<NewestMail>> {
-        let observed = self
-            .messages_of(key)?
-            .into_iter()
-            .max_by(|m, n| m.mail_place().cmp(&n.mail_place()));
+        let mut observed: Option<MemberRecord> = None;
+        for m in self.messages_of(key)? {
+            if observed
+                .as_ref()
+                .is_none_or(|o| m.mail_place() > o.mail_place())
+                && !self.mail_gone(&m.native_id)?
+            {
+                observed = Some(m);
+            }
+        }
         let own = self
             .accepted_unshown(key)?
             .into_iter()

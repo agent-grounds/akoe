@@ -11,17 +11,12 @@
 use akoe_model::NativeId;
 use akoe_model::mail::MailHeaders;
 use akoe_model::message::ObservedMessage;
-use akoe_net::observation::{ObservedConversation, ReadFailure};
+use akoe_net::observation::ObservedConversation;
 
-/// The headers of message `id` in `mailbox`; a message no conversation holds
-/// is a read that did not finish, as at a server that no longer has it.
-pub(crate) fn of(
-    mailbox: &[ObservedConversation],
-    id: &NativeId,
-) -> Result<MailHeaders, ReadFailure> {
-    let Some((messages, at)) = standing(mailbox, id) else {
-        return Err(ReadFailure::incomplete("a read of mail headers"));
-    };
+/// The headers of message `id` in `mailbox`; none for a message no
+/// conversation holds, as at a server that no longer has it.
+pub(crate) fn of(mailbox: &[ObservedConversation], id: &NativeId) -> Option<MailHeaders> {
+    let (messages, at) = standing(mailbox, id)?;
     let message = &messages[at];
     let earlier: Vec<NativeId> = messages[..at].iter().map(|m| m.native_id.clone()).collect();
     let lower = |v: &[String]| v.iter().map(|a| a.to_lowercase()).collect::<Vec<_>>();
@@ -29,7 +24,7 @@ pub(crate) fn of(
         .recipients
         .as_ref()
         .map_or((vec![], vec![]), |r| (lower(&r.to), lower(&r.cc)));
-    Ok(MailHeaders {
+    Some(MailHeaders {
         message_id: Some(id.clone()),
         in_reply_to: earlier.last().cloned().into_iter().collect(),
         references: earlier,

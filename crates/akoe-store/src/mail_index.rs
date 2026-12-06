@@ -1,6 +1,8 @@
 //! The mail index, a cache table: one row per message the mail reader listed,
 //! with the headers threading, the scope's filter and a reply read
-//! (§AR-store.4, §AR-networks.4).
+//! (§AR-store.4, §AR-networks.4); and beside it `mail_gone`, the recorded
+//! messages known gone from every declared folder, which a reply never
+//! answers.
 //!
 //! Deleting it changes no answer, only the cost of the next read. The ids a
 //! row's `References` and `In-Reply-To` name are indexed beside it, so a read
@@ -13,7 +15,7 @@ use std::collections::BTreeSet;
 
 use akoe_model::NativeId;
 use akoe_model::mail::{MailHeaders, MailIndexRow, MailLocation};
-use rusqlite::{Row, params};
+use rusqlite::{OptionalExtension, Row, params};
 
 use crate::codec::{J, S, T, ot, u32_of};
 use crate::error::Result;
@@ -77,10 +79,15 @@ impl Tx<'_> {
         )
     }
 
-    /// Adds the row at its location, or replaces the one there.
+    /// Adds the row at its location, or replaces the one there. A message
+    /// with a row is on the server, so it is no longer known gone.
     pub fn put_mail_row(&self, m: &MailIndexRow) -> Result<()> {
-        self.drop_mail_row(&m.location)?;
+        self.delete_mail_row(&m.location)?;
         let h = &m.headers;
+        if let Some(id) = &h.message_id {
+            self.conn()
+                .execute("DELETE FROM mail_gone WHERE native_id = ?1", params![S(id)])?;
+        }
         self.conn().execute(
             &format!(
                 "INSERT INTO mail_index ({COLUMNS}) VALUES
@@ -124,8 +131,59 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Drops the row of a message gone from its folder (§AR-networks.4).
+    /// Drops the row of a message gone from its folder (§AR-networks.4). A
+    /// recorded message that leaves no row in any folder is gone from every
+    /// folder the reader declares, and is marked so.
     pub fn drop_mail_row(&self, at: &MailLocation) -> Result<()> {
+        let id: Option<Option<String>> = self
+            .conn()
+            .query_row(
+                "SELECT message_id FROM mail_index
+                 WHERE folder = ?1 AND uidvalidity = ?2 AND uid = ?3",
+                params![at.folder, at.uidvalidity, at.uid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        self.delete_mail_row(at)?;
+        if let Some(Some(id)) = id {
+            self.mark_gone(&id)?;
+        }
+        Ok(())
+    }
+
+    /// Marks `id` gone where a reply's header search found it in no declared
+    /// folder, a search that finished; a message with a row is not marked
+    /// (§AR-networks.4).
+    pub fn mark_mail_gone(&self, id: &NativeId) -> Result<()> {
+        self.mark_gone(id.as_str())
+    }
+
+    /// Whether `id` is known gone from every declared folder (§AR-networks.4).
+    pub fn mail_gone(&self, id: &NativeId) -> Result<bool> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM mail_gone WHERE native_id = ?1",
+                params![S(id)],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+
+    /// Marks a recorded message that has no row gone; no other is marked, so
+    /// the table holds only what a reply could answer.
+    fn mark_gone(&self, id: &str) -> Result<()> {
+        self.conn().execute(
+            "INSERT OR IGNORE INTO mail_gone (native_id)
+             SELECT ?1 WHERE EXISTS (SELECT 1 FROM observed WHERE native_id = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM mail_index WHERE message_id = ?1)",
+            params![id],
+        )?;
+        Ok(())
+    }
+
+    fn delete_mail_row(&self, at: &MailLocation) -> Result<()> {
         self.conn().execute(
             "DELETE FROM mail_index WHERE folder = ?1 AND uidvalidity = ?2 AND uid = ?3",
             params![at.folder, at.uidvalidity, at.uid],
@@ -133,7 +191,8 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Drops every row of `folder` held under another UIDVALIDITY.
+    /// Drops every row of `folder` held under another UIDVALIDITY; the
+    /// messages are not gone, only renumbered, so none is marked gone.
     pub fn drop_stale_mail_rows(&self, folder: &str, uidvalidity: u32) -> Result<()> {
         self.conn().execute(
             "DELETE FROM mail_index WHERE folder = ?1 AND uidvalidity != ?2",
@@ -192,10 +251,11 @@ impl Tx<'_> {
         Ok(rows)
     }
 
-    /// Drops the index rows a test or a rebuild deletes with the rest of the
-    /// cache (§AR-store.4).
+    /// Drops the index rows, and what is known gone, which a test or a
+    /// rebuild deletes with the rest of the cache (§AR-store.4).
     pub(crate) fn drop_mail_index(&self) -> Result<()> {
         self.conn().execute("DELETE FROM mail_index", [])?;
+        self.conn().execute("DELETE FROM mail_gone", [])?;
         Ok(())
     }
 }
