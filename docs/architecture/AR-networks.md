@@ -294,8 +294,9 @@ passes the filter; step 5 finds Ana's October message through the reply's
 because it names Ana's message in `In-Reply-To`. The thread is reported with
 all three.
 
-Settle moves a thread to the account's archive folder ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)).
-That folder is named in the account's configuration and read by its declared
+Settle moves a thread to the archive folder of the request's own scope
+([§FS-interfaces.3.3.1](../functional-spec/FS-interfaces.md#331-what-a-refused-settle-says)).
+That folder is named in the account's configuration and read by that
 scope, so the moved messages are still read and a later reply brings the thread
 back whole; an account whose scope reads no archive folder refuses settle. The
 actor runs a settle between observations, never while one is in flight, so no
@@ -352,11 +353,14 @@ all four messages.
 - **Author's name.** `author_name` is read from the `From` display name only
   where the body was read, so a retired or held thread's message has none; the
   index keeps no display name.
-- **Settle** carries no scope, so it works in the folders of every mail scope
-  of the account. In each it moves the UIDs the index holds under the current
-  UIDVALIDITY, and searches a folder with none by `Message-ID`, so a repeat
-  with nothing found is `Settled` with no command. A folder with no index rows
-  where every id is a digest answers `Failed`, never `Settled`.
+- **Settle** carries the archive folder of the request's own scope, which the
+  actor reads from the configuration, and moves into it; the adapter refuses
+  one its account does not declare (reading 2026-12-06). It works in the
+  folders of every mail scope of the account. In each it moves the UIDs the
+  index holds under the current UIDVALIDITY, and searches a folder with none
+  by `Message-ID`, so a repeat with nothing found is `Settled` with no command.
+  A folder with no index rows where every id is a digest answers `Failed`,
+  never `Settled`.
 - **`can_settle`** is true until a settle learns the server lacks `MOVE`, then
   false. On Gmail it stays true, so the Gmail refusal reaches the caller.
 - **Settle again.** Settle writes nothing, so after a move the index still

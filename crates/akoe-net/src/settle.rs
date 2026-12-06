@@ -19,6 +19,9 @@ pub struct ThreadRef {
     /// Where the mail index holds its messages; the adapter trusts a location
     /// only under the folder's current UIDVALIDITY.
     pub indexed: Vec<MailLocation>,
+    /// The archive folder of the request's own scope, which the thread is
+    /// moved into, or `None` where that scope reads none (§FS-interfaces.3.3.1).
+    pub archive: Option<String>,
 }
 
 /// How settle ended (§AR-rpc.2.3).

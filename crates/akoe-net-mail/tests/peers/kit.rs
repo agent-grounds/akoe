@@ -55,7 +55,7 @@ impl MailPeer {
         // The silence fault ends on the adapter's own timeout.
         settings.timeout = Duration::from_secs(2);
         if !archive {
-            settings.folders.archive = None;
+            settings.folders.archives.clear();
         }
         let mut set = MailAdapter::new(settings).into_set();
         if let Some(inner) = set.settler.take() {
@@ -264,6 +264,7 @@ impl ScriptedPeer for MailPeer {
             conversation: ConversationKey(12),
             message_ids: vec![root, reply],
             indexed: vec![],
+            archive: Some("Archive".into()),
         })
     }
 

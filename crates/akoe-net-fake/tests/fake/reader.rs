@@ -69,6 +69,7 @@ async fn settle_answers_as_scripted_and_records_the_thread() {
         conversation: akoe_model::ConversationKey(12),
         message_ids: vec!["<a1@example.org>".parse().unwrap()],
         indexed: vec![],
+        archive: Some("Archive".into()),
     };
     assert!(matches!(settler.settle(&thread).await, Settle::Failed(_)));
     assert_eq!(settler.settle(&thread).await, Settle::Settled);

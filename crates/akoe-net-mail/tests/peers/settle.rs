@@ -57,6 +57,7 @@ fn thread(indexed: Vec<MailLocation>) -> ThreadRef {
         .map(|i| i.parse().unwrap())
         .collect(),
         indexed,
+        archive: Some("Archive".into()),
     }
 }
 
@@ -95,6 +96,32 @@ async fn settle_moves_the_indexed_messages_and_keeps_their_flags() {
     );
     assert!(w.imap.folder("INBOX").unwrap().messages.is_empty());
     assert_eq!(w.imap.folder("Sent").unwrap().messages.len(), 1);
+}
+
+/// An account split by scope, each with an archive of its own: the move goes
+/// into the archive the request's scope names, not the first one declared,
+/// and never into a folder the account does not declare (§AR-networks.4.1).
+#[tokio::test]
+async fn settle_moves_into_the_archive_of_the_requests_scope() {
+    let w = World::new().await;
+    w.imap.create("Archive/Sourcing", 10);
+    let (a, b) = k12(&w);
+    let mut settings = w.settings();
+    settings.folders.archives = vec!["Archive".into(), "Archive/Sourcing".into()];
+    let mut t = thread(vec![at("INBOX", 7, a), at("INBOX", 7, b)]);
+    t.archive = Some("Elsewhere".into());
+    let mut settler = akoe_net_mail::MailAdapter::new(settings).settler;
+    let s = settler.settle(&t).await;
+    assert_eq!(s, Settle::Refused(SettleRefusal::NoArchiveFolder));
+    assert_eq!(w.log().count("UID MOVE"), 0);
+    t.archive = Some("Archive/Sourcing".into());
+    assert_eq!(settler.settle(&t).await, Settle::Settled);
+    assert_eq!(
+        w.log().starting("UID MOVE"),
+        [format!("UID MOVE {a}:{b} \"Archive/Sourcing\"")]
+    );
+    assert_eq!(w.imap.folder("Archive/Sourcing").unwrap().messages.len(), 2);
+    assert!(w.imap.folder("Archive").unwrap().messages.is_empty());
 }
 
 /// With no index, as after the cache was deleted, the messages are found by
@@ -142,11 +169,19 @@ async fn a_server_without_move_is_refused() {
 async fn no_archive_folder_and_gmail_are_refused_without_a_connection() {
     let w = World::new().await;
     let mut settings = w.settings();
-    settings.folders.archive = None;
+    settings.folders.archives.clear();
     let mut settler = akoe_net_mail::MailAdapter::new(settings.clone()).settler;
     let s = settler.settle(&thread(vec![])).await;
     assert_eq!(s, Settle::Refused(SettleRefusal::NoArchiveFolder));
-    settings.folders.archive = Some("Archive".into());
+    settings.folders.archives = vec!["Archive".into()];
+    // A request whose own scope reads no archive is refused too.
+    let mut bare = thread(vec![]);
+    bare.archive = None;
+    let s = akoe_net_mail::MailAdapter::new(settings.clone())
+        .settler
+        .settle(&bare)
+        .await;
+    assert_eq!(s, Settle::Refused(SettleRefusal::NoArchiveFolder));
     settings.server = Server::Gmail;
     let mut settler = akoe_net_mail::MailAdapter::new(settings).settler;
     let s = settler.settle(&thread(vec![])).await;

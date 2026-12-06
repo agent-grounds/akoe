@@ -1,8 +1,8 @@
-//! Settle: the thread's messages moved into the account's archive folder by
-//! `UID MOVE`, on a connection of the settle's own, between observations
-//! (§AR-networks.4, §FS-interfaces.3.3).
+//! Settle: the thread's messages moved into the archive folder of the
+//! request's own scope by `UID MOVE`, on a connection of the settle's own,
+//! between observations (§AR-networks.4, §FS-interfaces.3.3.1).
 //!
-//! Each declared folder other than Sent and the archive is opened with
+//! Each declared folder other than Sent and that archive is opened with
 //! `SELECT`. Where the mail index holds the thread's messages in it under its
 //! current UIDVALIDITY they are moved from there; otherwise they are found by
 //! `UID SEARCH HEADER Message-ID` for each `Message-ID` the record holds. A
@@ -46,7 +46,7 @@ fn ids_query(ids: &[&str]) -> String {
 }
 
 /// The folders settle moves from: every declared folder but Sent and the
-/// archive.
+/// archive it moves into.
 fn sources(s: &MailSettings, archive: &str) -> Vec<String> {
     let sent = s.folders.sent.as_deref();
     let mut out: Vec<String> = Vec::new();
@@ -63,7 +63,10 @@ pub(crate) async fn settle(s: &MailSettings, moves: &MoveKnown, thread: &ThreadR
     if s.server == Server::Gmail {
         return Settle::Refused(SettleRefusal::GmailUnproven);
     }
-    let Some(archive) = s.folders.archive.as_deref() else {
+    // Into the archive of the request's own scope, one the account declares
+    // (§FS-interfaces.3.3.1).
+    let declared = |a: &&str| s.folders.archives.iter().any(|d| d == a);
+    let Some(archive) = thread.archive.as_deref().filter(declared) else {
         return Settle::Refused(SettleRefusal::NoArchiveFolder);
     };
     let mut imap = match Imap::connect(s).await {

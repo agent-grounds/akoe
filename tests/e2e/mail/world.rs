@@ -143,7 +143,12 @@ impl World {
     /// `akoe-forge messages` as ephor runs it: the conversations, checked
     /// against `messages_response`, or the exit code and stderr line.
     pub fn messages(&self) -> Result<Vec<Value>, (i32, String)> {
-        let request = ephor::messages(&block(), "");
+        self.messages_of(&block())
+    }
+
+    /// `akoe-forge messages` for the source `block`, as [`World::messages`].
+    pub fn messages_of(&self, block: &Value) -> Result<Vec<Value>, (i32, String)> {
+        let request = ephor::messages(block, "");
         let out = self.d.forge(&["messages"], &request.to_string()).unwrap();
         if !out.status.success() {
             return Err((code(&out), stderr(&out)));
@@ -177,7 +182,12 @@ impl World {
     /// `akoe-forge settle` of the reported id `id`: exit, stdout and stderr;
     /// an accepted answer is checked against `settle_response`.
     pub fn settle(&self, id: &str) -> (i32, String, String) {
-        let request = ephor::settle(&block(), "", id);
+        self.settle_in(&block(), id)
+    }
+
+    /// `akoe-forge settle` of `id` for the source `block`, as [`World::settle`].
+    pub fn settle_in(&self, block: &Value, id: &str) -> (i32, String, String) {
+        let request = ephor::settle(block, "", id);
         let out = self.d.forge(&["settle"], &request.to_string()).unwrap();
         if out.status.success() {
             let answer: Value = serde_json::from_slice(&out.stdout).unwrap();
