@@ -436,14 +436,26 @@ Source: reading 2026-12-05 and 2026-12-06; [§AR-testing.6](AR-testing.md#6-the-
 
 ## 7. Measurements
 
-Some promises are numbers nobody has measured yet. Each is measured by the
-network layer or the keeper proof and written into the FS point that names it:
+Some promises are numbers nobody had measured. Each is measured and written
+into the FS point that names it, the mail refresh by the test below and the
+others by the network layer or the keeper proof:
 
 - the cost of a mail refresh against conversation count, which bounds the
-  timeout `akoe config sources` writes into each block ([§FS-record.1.1](../functional-spec/FS-record.md#11-no-listener-and-no-body-store));
+  timeout `akoe config sources` writes into each block ([§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs));
 - each keeper's offline window ([§FS-record.3.6](../functional-spec/FS-record.md#36-downtime));
 - ten sources refreshed by one ephor refresh ([§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources)), on the
   generated ten-source fixture.
+
+`tests/e2e/mail/cost.rs` measures the mail refresh on the scripted IMAP server,
+in the test's own process, before any real account is read. Its seconds depend
+on the machine, so the test that times a read is ignored: a person runs it by
+hand, in a release build, and writes the figures and the commit they were
+measured at into [§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs). How many IMAP commands a read issues does
+not depend on the machine, and a real server adds a round trip to each, so the
+same file checks on every push that a read issues at most one more command for
+every sixteen more messages, between mailboxes of one and two thousand.
+
+Source: reading 2026-12-07; [§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs), [§AR-testing.1](AR-testing.md#1-the-layers).
 
 ## 8. The keeper proof
 

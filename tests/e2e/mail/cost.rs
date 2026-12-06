@@ -1,9 +1,10 @@
 //! What one mail refresh costs against the size of the mailbox, measured on
-//! synthetic mailboxes before any real account is read (§FS-record.1.1).
+//! synthetic mailboxes before any real account is read (§FS-record.1.1.1).
 //!
-//! Ignored by default: it builds mailboxes of ten thousand and a hundred
-//! thousand messages on the scripted IMAP server and times `akoe-forge
-//! messages` through the built `akoed`, as ephor runs it. Run it with
+//! The measurement is ignored by default, because its seconds depend on the
+//! machine: it builds mailboxes of ten thousand and a hundred thousand
+//! messages on the scripted IMAP server and times `akoe-forge messages`
+//! through the built `akoed`, as ephor runs it. Run it with
 //! `cargo test --test e2e -- --ignored --nocapture cost`; `AKOE_COST_SIZES`
 //! names other sizes, such as `1000,10000`. For each size it prints the
 //! messages and threads, then for the cold read (an empty mail index), the
@@ -11,6 +12,10 @@
 //! the IMAP commands, the conversations answered and the bytes printed; and
 //! the record's size on disk. The scripted server runs in the test's own
 //! process, so the times bound Akoe's side and a real server adds its own.
+//!
+//! What a real server adds is a round trip for each IMAP command, and how
+//! many commands a read issues does not depend on the machine, so that rate
+//! is checked on every push.
 
 use std::time::{Duration, Instant};
 
@@ -108,9 +113,26 @@ fn print(what: &str, r: &Read) {
 }
 
 #[test]
+fn a_reads_imap_commands_grow_by_about_one_for_every_twenty_messages() {
+    // §FS-record.1.1.1: about 5,000 commands for 100,000 messages; at most one per sixteen.
+    let [(cold_1k, warm_1k), (cold_2k, warm_2k)] = [1000, 2000].map(|n| {
+        let mut w = World::with(ImapConfig::default(), ALL_DELIVERED);
+        fill(&w, n);
+        w.d.start().unwrap();
+        (read(&w).commands, read(&w).commands)
+    });
+    for (what, from, to) in [("cold", cold_1k, cold_2k), ("warm", warm_1k, warm_2k)] {
+        assert!(
+            to - from <= 1000 / 16,
+            "a {what} read issued {from} commands for 1,000 messages and {to} for 2,000"
+        );
+    }
+}
+
+#[test]
 #[ignore = "a measurement: run with --ignored --nocapture"]
 fn the_cost_of_a_refresh_on_synthetic_mailboxes() {
-    // §FS-record.1.1: measured on synthetic mailboxes of 10,000 and 100,000 messages.
+    // §FS-record.1.1.1: measured on synthetic mailboxes of 10,000 and 100,000 messages.
     let sizes = std::env::var("AKOE_COST_SIZES").unwrap_or_else(|_| SIZES.to_owned());
     for n in sizes
         .split(',')
