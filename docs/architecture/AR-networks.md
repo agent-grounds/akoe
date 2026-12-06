@@ -435,7 +435,12 @@ all four messages.
   its own alone (step 2): settle moves a thread into the archive of the scope
   holding it, and a first label may later move it to a scope with another
   archive, which must still find the settled messages to report the thread
-  whole ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key), reading 2026-12-07).
+  whole ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key), reading 2026-12-07). It lists the
+  Sent folder Akoe files into too, the first `sent` of the account's mail
+  scopes, after its own: another scope's read records Akoe's reply as a
+  message of a held thread, and from then on only a read that finds its copy
+  shows it, so a scope declaring another `sent`, or none, would lose the
+  reply from the thread it holds ([§FS-record.7.3](../functional-spec/FS-record.md#73-how-a-scope-is-written-and-how-activation-writes-it), reading 2026-12-07).
 - **Author's name.** `author_name` is read from the `From` display name only
   where the body was read, so a retired or held thread's message has none; the
   index keeps no display name. It is the name of the mailbox the author is

@@ -1,9 +1,9 @@
 //! Steps 2 and 3 of a read: each declared folder, the archive and every other
 //! scope's archive included, is opened with `EXAMINE` and listed by `UID
 //! SEARCH SINCE` the start date, or from its first UID where there is none,
-//! and Sent from its first UID for the filtered scope; then the headers of
-//! every listed UID the index lacks are fetched with
-//! `BODY.PEEK[HEADER.FIELDS (…)]` (§AR-networks.4).
+//! and Sent, the scope's own and the account's, from its first UID for the
+//! filtered scope; then the headers of every listed UID the index lacks are
+//! fetched with `BODY.PEEK[HEADER.FIELDS (…)]` (§AR-networks.4).
 //!
 //! The listing reads the whole scope, never the unread flag or the server's
 //! next UID, so it finds mail the owner read elsewhere while Akoe was down
@@ -30,15 +30,18 @@ pub(crate) fn imap_date(d: CalendarDate) -> String {
 
 impl Read<'_> {
     /// The folders read, in order: incoming, the archive, every other mail
-    /// scope's archive of the account, then Sent. A thread settled under one
-    /// scope and moved to another by its first label is so still read whole
-    /// (§AR-networks.4.1, §FS-interfaces.3.3).
+    /// scope's archive of the account, then Sent, the scope's own and the one
+    /// Akoe files into. A thread settled under one scope and moved to another
+    /// by its first label is so still read whole, and Akoe's own reply is read
+    /// back by the scope holding its thread, whatever `sent` that scope
+    /// declares (§AR-networks.4.1, §FS-interfaces.3.3, §FS-record.7.3).
     fn folder_order(&self) -> Vec<(String, bool)> {
         let mut out: Vec<(String, bool)> = Vec::new();
         let m = self.mail;
         let archives = m.archive.iter().chain(&self.account.archives);
         let all = m.folders.iter().chain(archives).map(|f| (f, false));
-        for (f, sent) in all.chain(m.sent.iter().map(|s| (s, true))) {
+        let sent = m.sent.iter().chain(&self.account.sent).map(|s| (s, true));
+        for (f, sent) in all.chain(sent) {
             if !out.iter().any(|(n, _)| n == f) {
                 out.push((f.clone(), sent));
             }

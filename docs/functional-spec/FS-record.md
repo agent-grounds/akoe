@@ -776,6 +776,12 @@ Source: V-A16, matters V-A04 (claude-r2-15 and codex-r2-03: a list address the o
   `filtered` or `all-delivered`, which has no default, since nothing is chosen
   for the person; `start_date`, which `filtered` requires; and
   `excluded_senders`.
+- On an account split into several mail scopes, Akoe files its own mail into
+  the first `sent` a scope declares, and every scope reads that folder as
+  well as its own `sent`, whether it declares another or none. So the
+  owner's reply stays in the row of the scope holding its thread after
+  another scope's refresh, rather than vanish from it once that refresh has
+  read it (reading 2026-12-07).
 - A chat scope declares `selection`, `direct`, `rooms`, `both` or `named`, with
   `direct` and `rooms` lists for `named`, and `excluded` for the direct chats
   it leaves out.
@@ -790,4 +796,4 @@ Source: V-A16, matters V-A04 (claude-r2-15 and codex-r2-03: a list address the o
   time. One dated before it, delivered late, joins no unit, and an owner's
   answer never brings it in.
 
-Source: reading 2026-12-05; [§FS-record.7](FS-record.md#7-declared-scope), [§FS-record.7.2](FS-record.md#72-the-mail-scope-offered-at-activation), [§FS-interfaces.1.2](FS-interfaces.md#12-each-source-has-its-own-block), [§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes).
+Source: reading 2026-12-05 and 2026-12-07; [§FS-record.7](FS-record.md#7-declared-scope), [§FS-record.7.2](FS-record.md#72-the-mail-scope-offered-at-activation), [§FS-interfaces.1.2](FS-interfaces.md#12-each-source-has-its-own-block), [§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes).

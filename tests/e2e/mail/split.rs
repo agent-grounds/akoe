@@ -6,9 +6,12 @@
 
 use akoe_testkit::ImapConfig;
 use akoe_testkit::ephor::source_block;
+use serde_json::json;
 
 use super::settle::SPLIT;
-use super::world::{SUPPLIER, World, descriptor, find, from_now, ids, to_owner, words};
+use super::world::{
+    SUPPLIER, World, descriptor, find, from_now, ids, messages_of, to_owner, words,
+};
 
 const SUPPLIERS: &str = "mail:owner@example.org/label/suppliers";
 
@@ -188,5 +191,71 @@ fn a_mail_moved_into_a_folder_only_the_other_source_reads_is_still_the_one_a_rep
         "To: bo@supplier.example.org",
     ] {
         assert!(data.contains(line), "no {line:?} in {data}");
+    }
+}
+
+/// [`SPLIT`], with the label's source declaring `sent` as given, or none.
+fn split_sent(sent: Option<&str>) -> String {
+    let sent = sent
+        .map(|s| format!("sent = \"{s}\"\n"))
+        .unwrap_or_default();
+    format!(
+        "name = \"all\"\nfolders = [\"INBOX\"]\nsent = \"Sent\"\narchive = \"Archive\"\n\
+         selection = \"all-delivered\"\nlabels = \"none\"\n\n[[scope]]\n\
+         provider = \"mail-me-sourcing\"\nname = \"sourcing\"\nfolders = [\"INBOX\"]\n{sent}\
+         archive = \"Archive/Sourcing\"\nselection = \"all-delivered\"\nlabels = [\"suppliers\"]\n"
+    )
+}
+
+#[test]
+fn the_owners_reply_stays_in_its_row_whatever_sent_folder_the_label_source_declares() {
+    // §FS-record.7.3: `sent` is each scope's own, and every scope's read lists the Sent
+    // folder Akoe files into, so the other source's refresh never takes the owner's reply
+    // out of the label's row (§FS-record.6.1).
+    for sent in [None, Some("Sent/Sourcing")] {
+        let mut w = World::with(ImapConfig::default(), &split_sent(sent));
+        w.peers.imap.create("Archive/Sourcing", 10);
+        w.peers.imap.create("Sent/Sourcing", 12);
+        w.d.start().unwrap();
+        let sourcing = source_block("mail-me-sourcing", "akoe-forge", "mail-me", "sourcing", 60);
+        let lead = [
+            "--to",
+            SUPPLIER,
+            "--subject",
+            "Lead 12",
+            "--label",
+            "suppliers",
+        ];
+        let (code, out) = w.send("lead-12", "Can you quote 40 crates?", &lead);
+        assert_eq!(code, 0, "{out}");
+        let data = String::from_utf8_lossy(&w.peers.smtp.submissions()[0].data).into_owned();
+        let id = data
+            .lines()
+            .find_map(|l| l.strip_prefix("Message-ID: "))
+            .expect("the mail carries its Message-ID")
+            .trim()
+            .to_owned();
+        let quote = to_owner(
+            "<q1@supplier.example.org>",
+            SUPPLIER,
+            "Re: Lead 12",
+            "Four euros a crate.",
+        )
+        .in_reply_to(&id)
+        .references(&id);
+        w.deliver("INBOX", &quote, &from_now(60));
+        let rooms = w.messages_of(&sourcing).unwrap();
+        let target = descriptor(find(&rooms, "k1")).to_string();
+        let (code, out) = w.send("k1-reply", "Forty, then.", &["--reply-to", &target]);
+        assert_eq!(code, 0, "{out}");
+        let shown = words(find(&w.messages_of(&sourcing).unwrap(), "k1"));
+        assert_eq!(shown.len(), 3, "{shown:?}");
+        // The direct source's read finds both of the owner's mails in Sent, held by the label.
+        assert_eq!(ids(&w.refresh()), Vec::<String>::new());
+        let rooms = w.messages_of(&sourcing).unwrap();
+        let k1 = find(&rooms, "k1");
+        assert_eq!(words(k1), shown, "sent = {sent:?}: {k1:#}");
+        let reply = messages_of(k1).iter().find(|m| m["text"] == "Forty, then.");
+        assert_eq!(reply.map(|m| &m["mine"]), Some(&json!(true)), "{k1:#}");
     }
 }
