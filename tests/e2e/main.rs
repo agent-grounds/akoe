@@ -14,7 +14,8 @@
 //!   §FS-record.2.3), and installs the packaging in a container when asked to
 //!   (§FS-privacy.2.2); [`printer`] prints the ten-source fixture
 //!   (§FS-interfaces.2.3); [`privacy`] scans a session's log and the
-//!   repository (§FS-privacy.2.3, §FS-privacy.3).
+//!   repository (§FS-privacy.2.3, §FS-privacy.3); [`surface`] holds the
+//!   workspace to its three programs (§FS-interfaces.6).
 
 mod kill;
 mod loop_attention;
@@ -44,6 +45,7 @@ mod sending_programs;
 mod sending_refusals;
 mod sending_unknown;
 mod streams;
+mod surface;
 
 use akoe_rpc::exit;
 
