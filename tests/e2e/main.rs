@@ -1,7 +1,17 @@
 //! The end-to-end suite: the built `akoed` on fake accounts, driven only
 //! through `akoe-forge` and `akoe` as ephor and programs drive it. Each test
-//! plays the example of the FS point it cites. The frame holds one test; the
-//! suite lands with the daemon.
+//! plays the example of the FS point it cites. The `sending` files play the
+//! send path: [`sending`] is their world, a synthetic IMAP account on the fake
+//! network.
+
+mod sending;
+mod sending_five_cases;
+mod sending_kill;
+mod sending_never;
+mod sending_outcomes;
+mod sending_programs;
+mod sending_refusals;
+mod sending_unknown;
 
 use akoe_rpc::exit;
 

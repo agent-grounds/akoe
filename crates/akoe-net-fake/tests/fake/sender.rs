@@ -115,3 +115,32 @@ async fn a_render_refuses_once_when_scripted_and_a_follow_up_submits_nothing() {
     assert_eq!(net.script().followed_up.len(), 2);
     assert!(net.submissions().is_empty());
 }
+
+#[tokio::test]
+async fn a_mail_sender_reads_a_standing_message_s_headers_and_words() {
+    // §AR-networks.4: a reply's header fetch, and a stale refusal's words, read the server.
+    use akoe_model::message::Recipients;
+    use akoe_net_fake::fixture::{conversation, mail_thread, message};
+    let net = FakeNetwork::mail(now());
+    let id: NativeId = "<o1@supplier.example.org>".parse().unwrap();
+    let mut m = message(id.as_str(), "Orders@Supplier.example.org", now(), "€1,000");
+    m.recipients = Some(Recipients {
+        to: vec!["Owner@example.org".into()],
+        cc: vec!["sales@supplier.example.org".into()],
+        bcc: vec![],
+    });
+    net.script()
+        .mailbox
+        .push(conversation(mail_thread(&[&id]), vec![m]));
+    let mut sender = net.adapter_set().sender.unwrap();
+    let headers = sender.headers_of(&id).await.unwrap();
+    assert_eq!(headers.message_id.as_ref(), Some(&id));
+    assert_eq!(headers.from, ["orders@supplier.example.org"]);
+    assert_eq!(headers.to, ["owner@example.org"]);
+    assert_eq!(headers.cc, ["sales@supplier.example.org"]);
+    assert_eq!(sender.words_of(&id).await.as_deref(), Some("€1,000"));
+    let gone: NativeId = "<o9@supplier.example.org>".parse().unwrap();
+    assert!(sender.headers_of(&gone).await.is_err(), "not on the server");
+    assert_eq!(sender.words_of(&gone).await, None);
+    assert!(net.submissions().is_empty(), "a read submits nothing");
+}

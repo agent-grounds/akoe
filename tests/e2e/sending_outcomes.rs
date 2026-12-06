@@ -1,0 +1,151 @@
+//! §FS-interfaces.3.2's table through `akoe-forge reply`: every outcome is a
+//! typed answer that exits 0 and is a `reply_response` of ephor's vendored
+//! schema, `refused` naming the account and ending `; nothing sent`; and a
+//! non-zero exit only where Akoe could not answer at all, printing no answer,
+//! so ephor holds the send as uncertain.
+
+use serde_json::{Value, json};
+
+use crate::sending::{MAIL_ME, World, account, supplier, supplier_thread, text};
+
+fn refused(note: &str) -> Value {
+    json!({"status": "refused", "note": note})
+}
+
+#[test]
+fn accepted_and_unknown_now_or_earlier_answer_alike() {
+    // §FS-interfaces.3.2: `accepted` and `unknown`, now or earlier, exit 0.
+    let w = World::new();
+    supplier_thread(&w);
+    let target = w.target("k1");
+    let accepted = json!({"status": "accepted"});
+    assert_eq!(w.reply(&target, "Thanks, confirmed."), accepted);
+    assert_eq!(w.reply(&target, "Thanks, confirmed."), accepted);
+    let next = w.target("k1");
+    w.script(json!({"do": "fault", "point": "reset"}));
+    let unknown = json!({"status": "unknown", "note":
+        "mail-me: operation 2 may have reached the network; resolve it with akoe resolve"});
+    assert_eq!(w.reply(&next, "And the invoice?"), unknown);
+    assert_eq!(w.reply(&next, "And the invoice?"), unknown);
+    assert_eq!(w.submissions(), 2);
+}
+
+#[test]
+fn a_network_rejection_and_a_bad_descriptor_are_refused_with_nothing_sent() {
+    // §FS-interfaces.3.2's refused row: rejected, other account or version, no conversation.
+    let w = World::new();
+    supplier_thread(&w);
+    let target = w.target("k1");
+    w.script(json!({"do": "fault", "point": "content"}));
+    let note = "mail-me: operation 1 was rejected by the network: the network refused the \
+                message; nothing sent";
+    assert_eq!(w.reply(&target, "Thanks, confirmed."), refused(note));
+    let mut other = target.clone();
+    other["account"] = json!("0b6e5a1c-0b3d-4c5e-9f7a-1b2c3d4e5f60");
+    let note = "mail-me: the reply target names another account; nothing sent";
+    assert_eq!(w.reply(&other, "Thanks."), refused(note));
+    let mut newer = target.clone();
+    newer["akoe"] = json!(2);
+    let note = "mail-me: the reply target is of akoe version 2, which this akoe does not know; \
+                nothing sent";
+    assert_eq!(w.reply(&newer, "Thanks."), refused(note));
+    let mut gone = target.clone();
+    gone["conversation"] = json!(99);
+    let note = "mail-me: no such conversation: 99; nothing sent";
+    assert_eq!(w.reply(&gone, "Thanks."), refused(note));
+    assert_eq!(w.submissions(), 1, "only the rejected attempt");
+}
+
+#[test]
+fn a_full_record_quota_refuses_a_reply() {
+    // §FS-interfaces.3.2's refused row: a full record quota (§FS-record.4.3).
+    let mut w = World::new();
+    supplier_thread(&w);
+    let target = w.target("k1");
+    w.reconfigure(&account("quota = 1\n"));
+    let note = "mail-me: record quota 1 bytes reached; nothing sent";
+    assert_eq!(w.reply(&target, "Thanks, confirmed."), refused(note));
+    assert_eq!(w.submissions(), 0);
+}
+
+#[test]
+fn a_restored_account_holds_a_new_reply_as_unknown_naming_the_copy() {
+    // §FS-interfaces.3.2's restored row, playing §FS-record.2.3's example.
+    let w = World::new();
+    supplier_thread(&w);
+    let target = w.target("k1");
+    let accepted = json!({"status": "accepted"});
+    assert_eq!(w.reply(&target, "Thanks, confirmed."), accepted);
+    let copies = tempfile::tempdir().unwrap();
+    let dir = copies.path().to_str().unwrap();
+    assert_eq!(w.akoe(&["backup", dir]).0, 0);
+    // A thread first seen after the copy.
+    let b1 = "<b1@example.com>";
+    w.deliver(&[b1], vec![supplier(b1, "2026-10-08T09:00:00Z", "Crates?")]);
+    let later = w.target("k2");
+    assert_eq!(w.akoe(&["restore", dir]).0, 0);
+    assert_eq!(
+        w.reply(&target, "Thanks, confirmed."),
+        accepted,
+        "the copy holds it"
+    );
+    let next = w.target("k1");
+    for (descriptor, words) in [(&next, "See you Monday"), (&later, "Ten crates.")] {
+        let held = w.reply(descriptor, words);
+        assert_eq!(held["status"], "unknown", "{held}");
+        let note = held["note"].as_str().unwrap();
+        let date = note
+            .strip_prefix("mail-me: restored from a copy of ")
+            .and_then(|r| {
+                r.strip_suffix(
+                    "; this reply may have gone out after the copy; check \
+                 what was sent since and run akoe release-restore mail-me",
+                )
+            })
+            .unwrap_or_else(|| panic!("{note}"));
+        assert!(date.parse::<akoe_model::CalendarDate>().is_ok(), "{note}");
+    }
+    assert_eq!(w.submissions(), 1, "nothing new went out");
+    assert_eq!(w.akoe(&["release-restore", MAIL_ME]).0, 0);
+    assert_eq!(w.reply(&next, "See you Monday"), accepted);
+    assert_eq!(w.submissions(), 2);
+}
+
+/// Asserts `out` is a failure ephor holds as uncertain: exit `code`, no
+/// answer on stdout, and one stderr line with a word ephor looks for.
+fn failed(out: &std::process::Output, code: i32, starts: &str) {
+    assert_eq!(out.status.code(), Some(code), "{}", text(out));
+    assert!(out.stdout.is_empty(), "{}", text(out));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.starts_with(starts), "{err}");
+    let words = ["failed", "refused", "cannot", "unable to"];
+    assert!(words.iter().any(|w| err.contains(w)), "{err}");
+}
+
+#[test]
+fn only_a_request_akoe_cannot_answer_exits_non_zero() {
+    // §FS-interfaces.3.2, §FS-interfaces.1.1.1: unreachable, unknown account, malformed.
+    let mut w = World::new();
+    supplier_thread(&w);
+    let target = w.target("k1");
+    let mut elsewhere = w.block().clone();
+    elsewhere["account"] = json!("mail-other");
+    let request = akoe_testkit::ephor::reply(&elsewhere, "", &target, "Thanks.");
+    let unknown_account = w.forge_reply(&request.to_string());
+    failed(&unknown_account, 1, "mail-other: failed: no such account");
+    failed(&w.forge_reply("Thanks."), 1, "akoe-forge: failed: ");
+    let mut untargeted: Value = serde_json::from_str(&w.reply_request(&target, "Thanks.")).unwrap();
+    untargeted.as_object_mut().unwrap().remove("target");
+    failed(
+        &w.forge_reply(&untargeted.to_string()),
+        1,
+        "mail-me: failed: ",
+    );
+    w.d.stop().unwrap();
+    failed(
+        &w.forge_reply(&w.reply_request(&target, "Thanks.")),
+        69,
+        "mail-me: ",
+    );
+    assert_eq!(w.submissions(), 0);
+}

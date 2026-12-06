@@ -173,3 +173,32 @@ fn each_network_gets_the_fake_of_its_shape() {
     }
     assert_eq!(Network::Mail.shape(), Shape::Reader);
 }
+
+#[tokio::test]
+async fn a_follow_up_fails_once_when_told_and_never_submits() {
+    // §AR-ledger.3: a failed follow-up is tried again, never by sending again.
+    use akoe_net::send::{FollowUp, FollowUpKind};
+    let dir = tempfile::tempdir().unwrap();
+    let net = FakeNetwork::mail(now());
+    net.follow(dir.path());
+    let line = r#"{"do": "follow-up-fails", "why": "APPEND timed out"}"#;
+    std::fs::write(dir.path().join(control::COMMANDS), format!("{line}\n")).unwrap();
+    let mut sender = net.adapter_set().sender.unwrap();
+    let filing = FollowUp {
+        operation: akoe_model::OperationNumber(7),
+        kind: FollowUpKind::SentFiling {
+            folder: "Sent".into(),
+        },
+        frozen: sender.render(&reply(7)).unwrap(),
+    };
+    let failed = sender.follow_up(&filing).await.unwrap_err();
+    assert_eq!(failed.0, "APPEND timed out");
+    assert!(sender.follow_up(&filing).await.is_ok());
+    let records = control::records(dir.path()).unwrap();
+    let asked = records
+        .iter()
+        .filter(|r| matches!(r, Record::FollowUp { .. }))
+        .count();
+    assert_eq!(asked, 2);
+    assert!(submissions(dir.path()).is_empty());
+}

@@ -86,3 +86,39 @@ fn a_restored_unreleased_account_answers_what_the_copy_lacks_as_held() {
     );
     assert_eq!(fake.submissions().unwrap(), 1);
 }
+
+#[test]
+fn operation_shows_a_read_back_as_evidence_and_a_finding_beside_its_outcome() {
+    // §AR-ledger.6: the evidence resolves nothing; the finding is a person's.
+    let (mut d, fake) = daemon();
+    let t = super::thread(&d, &["<o1@supplier.example.org>"], true);
+    d.start().unwrap();
+    command(
+        &fake,
+        json!({"do": "unknown", "why": "no reply after the final dot"}),
+    );
+    let (_, answer) = super::forge_reply(&d, t.target(), "Ten crates.");
+    assert_eq!(answer["status"], "unknown", "{answer}");
+    let (_, view) = akoe_operation(&d, &["1"]);
+    assert!(
+        view.get("evidence").is_none(),
+        "nothing read back yet: {view}"
+    );
+    let own = view["native_id"].as_str().unwrap().to_owned();
+    d.stop().unwrap();
+    let mut store = Store::open(&d.store_path("mail-me")).unwrap();
+    super::observe(&mut store, t.key, &own, 30, true);
+    drop(store);
+    d.start().unwrap();
+    let (code, view) = akoe_operation(&d, &["1"]);
+    assert_eq!((code, &view["evidence"]), (6, &json!([own])), "{view}");
+    let out = d.akoe(&["resolve", "mail-me", "1", "sent"], None).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let (code, view) = akoe_operation(&d, &["1"]);
+    assert_eq!(code, 0, "{view}");
+    assert_eq!(
+        (&view["outcome"], &view["finding"]),
+        (&json!("unknown"), &json!("sent"))
+    );
+    assert!(view["found_at"].is_string(), "{view}");
+}
