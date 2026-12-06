@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use akoe_model::mail::{MailIndexRow, MailLocation};
 use akoe_model::scope::ScopeVersion;
 use akoe_model::{ConversationKey, NativeId};
-use akoe_net::cache::{CacheError, ReadCache, SelectedThread};
+use akoe_net::cache::{CacheError, LabelledThread, ReadCache, SelectedThread};
 use akoe_store::{Store, StoreError, Tx};
 
 /// The account's store as a read refills and reads it (§AR-networks.2).
@@ -100,6 +100,18 @@ impl ReadCache for StoreCache<'_> {
                 conversation: r.conversation,
                 message_ids: r.message_ids,
                 retired: r.retired,
+            })
+            .collect())
+    }
+
+    fn labelled_threads(&mut self) -> Result<Vec<LabelledThread>, CacheError> {
+        let rows = self.read(|tx| tx.labelled_threads())?;
+        Ok(rows
+            .into_iter()
+            .map(|r| LabelledThread {
+                conversation: r.conversation,
+                label: r.label,
+                message_ids: r.message_ids,
             })
             .collect())
     }

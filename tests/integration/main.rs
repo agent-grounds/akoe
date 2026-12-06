@@ -14,6 +14,7 @@ mod daemon;
 mod ephor_schema;
 mod read_keeper;
 mod read_mail;
+mod read_split;
 mod read_views;
 mod script;
 mod send;

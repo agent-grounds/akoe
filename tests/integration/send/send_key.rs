@@ -105,3 +105,45 @@ fn an_unknown_send_answers_its_conversation_and_exits_6() {
     );
     assert_eq!(fake.submissions().unwrap(), 1);
 }
+
+#[test]
+fn an_empty_label_is_refused_at_admission_and_nothing_is_submitted() {
+    // §AR-ledger.2 step 8: a label that names no room renders nothing, so no
+    // operation is admitted that its Record could not finish (§AR-ledger.3.1).
+    let (mut d, fake) = daemon();
+    d.start().unwrap();
+    let file = d.home().join("body.txt");
+    std::fs::write(&file, "Two sacks.").unwrap();
+    let send = |label: Option<&str>| {
+        let mut args = vec![
+            "send",
+            "--account",
+            "mail-me",
+            "--as",
+            "crop-warden",
+            "--key",
+            "lead-e",
+            "--to",
+            "bo@example.com",
+            "--subject",
+            "Seed",
+            "--body-file",
+            file.to_str().unwrap(),
+        ];
+        if let Some(label) = label {
+            args.extend(["--label", label]);
+        }
+        d.akoe(&args, None).unwrap()
+    };
+    let out = send(Some(""));
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).trim(),
+        "mail-me: refused: cannot render the message: the label is empty"
+    );
+    assert_eq!(fake.submissions().unwrap(), 0);
+    let out = send(None);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(fake.submissions().unwrap(), 1);
+    d.stop().unwrap();
+}

@@ -8,10 +8,14 @@
 //! (§FS-record.7.2). A retired thread is read whole again only when an
 //! inbound message the record does not hold joins it (§AR-store.2.1); the
 //! person's retirements bound the cost of steps 5 and 6 (§FS-record.4.2).
+//! On an account split by label, a read selects only among the threads its
+//! scope holds: those in its label rooms, or those in none, as the record
+//! places them (§AR-networks.4 step 4, §FS-names.3.3).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use akoe_model::NativeId;
+use akoe_model::scope::LabelSelection;
 use akoe_net::observation::ReadFailure;
 
 use super::{Plan, Read, store_failed};
@@ -51,6 +55,23 @@ impl Read<'_> {
         Ok(Filter::new(self.mail, &owner, written))
     }
 
+    /// The label of each thread root the record places in a label room; none
+    /// is needed where the scope holds every thread (§AR-networks.4 step 4).
+    fn labels(&mut self) -> Result<BTreeMap<usize, String>, ReadFailure> {
+        let mut out = BTreeMap::new();
+        if self.mail.labels == LabelSelection::Any {
+            return Ok(out);
+        }
+        for t in self.cache.labelled_threads().map_err(store_failed)? {
+            for id in &t.message_ids {
+                if let Some(root) = self.threads.root(id) {
+                    out.insert(root, t.label.clone());
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// Threads what was listed and chooses the threads to read whole.
     pub(crate) fn plan(&mut self) -> Result<Plan, ReadFailure> {
         let filter = self.filter()?;
@@ -70,6 +91,13 @@ impl Read<'_> {
                 self.threads.add(first);
             }
         }
+        let labels = self.labels()?;
+        let mail = self.mail;
+        let holds = |root: usize| match &mail.labels {
+            LabelSelection::Any => true,
+            LabelSelection::NoRoom => !labels.contains_key(&root),
+            LabelSelection::Rooms(ls) => labels.get(&root).is_some_and(|l| ls.contains(l)),
+        };
         let mut members: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for (i, row) in rows.iter().enumerate() {
             let id = native_id(row);
@@ -83,7 +111,7 @@ impl Read<'_> {
             let Some(first) = t.message_ids.first() else {
                 continue;
             };
-            let Some(root) = self.threads.root(first) else {
+            let Some(root) = self.threads.root(first).filter(|&r| holds(r)) else {
                 continue;
             };
             let held: BTreeSet<&NativeId> = t.message_ids.iter().collect();
@@ -106,6 +134,7 @@ impl Read<'_> {
             let id = native_id(row);
             if let Some(root) = self.threads.root(&id)
                 && !retired.contains_key(&root)
+                && holds(root)
             {
                 live.entry(root).or_insert(id);
             }

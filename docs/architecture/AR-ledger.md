@@ -273,6 +273,10 @@ again on its next pass. No second SMTP session opens.
   recorded" and `attempting` becoming `unknown` with "its outcome was not
   recorded", and admission runs again: an identical request joins only an
   attempt that runs, and never blocks on one that does not.
+- The Record of an accepted send, and a finding of `sent`, note the label's
+  room, and never depend on the label's spelling: a label that spells no room
+  that can be read back, as an empty one, which rendering refuses, places
+  nothing, and the transaction commits (reading 2026-12-06).
 - A pending follow-up whose operation has no frozen bytes left cannot be done.
   A pass passes it over with a line naming the operation, and goes on with
   every other, so one such row holds up no other operation's follow-up

@@ -4,6 +4,7 @@
 //! (§FS-record.7, §FS-record.7.2); an excluded sender selects no thread, but
 //! stays in a thread another message selects (§FS-record.7.1).
 
+use akoe_testkit::ephor::source_block;
 use akoe_testkit::{ImapConfig, Mail};
 
 use super::world::{ALL_DELIVERED, OWNER, World, find, ids, words};
@@ -14,6 +15,28 @@ folders = ["INBOX"]
 sent = "Sent"
 archive = "Archive"
 selection = "filtered"
+"#;
+
+/// `mail-me` split by label, each scope filtered from the start date: `all`
+/// holds the threads in no label room, `sourcing` the room `suppliers`
+/// (§FS-names.6, §FS-record.7).
+const SPLIT_FILTERED: &str = r#"name = "all"
+start_date = 2026-11-05
+folders = ["INBOX"]
+sent = "Sent"
+archive = "Archive"
+selection = "filtered"
+labels = "none"
+
+[[scope]]
+provider = "mail-me-sourcing"
+name = "sourcing"
+start_date = 2026-11-05
+folders = ["INBOX"]
+sent = "Sent"
+archive = "Archive/Sourcing"
+selection = "filtered"
+labels = ["suppliers"]
 "#;
 
 const ANA: &str = "ana@example.com";
@@ -168,6 +191,64 @@ fn a_selected_thread_stays_after_what_selected_it_is_gone() {
     let answer = w.refresh();
     assert_eq!(titles(&answer), ["Plans", "[growers] Frost"]);
     assert_eq!(words(&answer[0]), ["October plans?"]);
+}
+
+/// `mail-me` split by label, started, and the source block of `sourcing`.
+fn split() -> (World, serde_json::Value) {
+    let mut w = World::with(ImapConfig::default(), SPLIT_FILTERED);
+    w.peers.imap.create("Archive/Sourcing", 10);
+    w.d.start().unwrap();
+    let sourcing = source_block("mail-me-sourcing", "akoe-forge", "mail-me", "sourcing", 60);
+    (w, sourcing)
+}
+
+/// The `BODY.PEEK[]` fetches the IMAP log holds after its first `from` lines.
+fn bodies_since(w: &World, from: usize) -> Vec<String> {
+    let mut lines = w.peers.imap.log().lines();
+    lines
+        .split_off(from)
+        .into_iter()
+        .filter(|l| l.contains("BODY.PEEK[]"))
+        .collect()
+}
+
+#[test]
+fn on_an_account_split_by_label_another_scopes_read_never_deselects_a_thread() {
+    // §FS-record.7.2: `all`'s thread stays selected when its only message after the date goes.
+    let (w, sourcing) = split();
+    let october = inbound("<t1@example.com>", ANA, "Plans", "October plans?");
+    let november =
+        inbound("<t2@example.com>", BO, "Re: Plans", "Still on?").in_reply_to("<t1@example.com>");
+    w.deliver("INBOX", &october, "2026-10-02T09:00:00Z");
+    let late = w.deliver("INBOX", &november, "2026-11-10T09:00:00Z");
+    assert_eq!(titles(&w.refresh()), ["Plans"]);
+    // `sourcing` holds no thread in no label room: it selects and reads none.
+    let before = w.peers.imap.log().lines().len();
+    assert!(w.messages_of(&sourcing).unwrap().is_empty());
+    assert_eq!(bodies_since(&w, before), Vec::<String>::new());
+    w.peers.imap.expunge("INBOX", late);
+    let answer = w.refresh();
+    assert_eq!(titles(&answer), ["Plans"], "{answer:#?}");
+    assert_eq!(words(&answer[0]), ["October plans?"]);
+}
+
+#[test]
+fn on_an_account_split_by_label_a_retired_thread_is_read_whole_by_no_scope() {
+    // §FS-record.7.2, §FS-record.4.1: retired in `all`, no read fetches its words again.
+    let (w, sourcing) = split();
+    let plans = inbound("<t1@example.com>", ANA, "Plans", "Still on?");
+    w.deliver("INBOX", &plans, "2026-11-10T09:00:00Z");
+    let sunday = inbound("<u1@example.com>", BO, "Sunday", "Lunch?");
+    let uid = w.deliver("INBOX", &sunday, "2026-11-11T09:00:00Z");
+    assert_eq!(ids(&w.refresh()), ["k1", "k2"]);
+    let (code, out, err) = w.akoe(&["retire", "mail-me:k1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let before = w.peers.imap.log().lines().len();
+    assert!(w.messages_of(&sourcing).unwrap().is_empty());
+    assert_eq!(ids(&w.refresh()), ["k2"]);
+    // Only Sunday's words, read by `all`.
+    let fetch = format!("UID FETCH {uid} (UID BODY.PEEK[])");
+    assert_eq!(bodies_since(&w, before), [fetch]);
 }
 
 #[test]

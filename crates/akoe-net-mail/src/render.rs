@@ -174,10 +174,16 @@ fn draft<'a>(op: &'a Admitted, owner: &[String]) -> Result<Draft<'a>, Refusal> {
 /// Renders `op` into frozen bytes and its `Message-ID` (§AR-networks.4).
 pub(crate) fn render(_settings: &MailSettings, op: &Admitted) -> Result<Frozen, Refusal> {
     if let Payload::Send(s) = &op.payload
-        && s.label.as_deref().is_some_and(|l| quote(l).is_none())
+        && let Some(l) = s.label.as_deref()
     {
-        // A label is written into an IMAP command line on Gmail (§AR-networks.4.1).
-        return Err(unrenderable("the label holds a control character"));
+        if l.is_empty() {
+            // An empty label names no room, so its Record could not note it (§AR-networks.4.1).
+            return Err(unrenderable("the label is empty"));
+        }
+        if quote(l).is_none() {
+            // A label is written into an IMAP command line on Gmail (§AR-networks.4.1).
+            return Err(unrenderable("the label holds a control character"));
+        }
     }
     let owner: Vec<String> = op.owner.iter().map(|p| p.as_str().to_owned()).collect();
     let d = draft(op, &owner)?;

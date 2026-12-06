@@ -350,6 +350,15 @@ all four messages.
 - **Held threads** the scope does not select are found by the conversation
   their ids belong to, and reported as not selected, with no words and their
   attachments unknown, so the messages that join them are recorded (step 4).
+- **A split by label** (step 4). On an account split by label, the threads in
+  the source's scope are the ones the record places in its label rooms, or,
+  for the scope of the threads in no label room, every other thread, a new
+  one included. The reader is given each thread in a label room with its
+  label and ids ([§AR-store.4.1](AR-store.md#41-how-the-mail-index-and-the-people-written-to-are-read)), and selects, completes and reads the bodies
+  of no thread another scope holds. The read marks a thread selected only
+  under the version of the scope holding it, so another scope's read never
+  moves the mark that keeps it selected ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)), and a thread a
+  person retired stays retired to its own scope (reading 2026-12-06).
 - **Author's name.** `author_name` is read from the `From` display name only
   where the body was read, so a retired or held thread's message has none; the
   index keeps no display name.
@@ -391,7 +400,9 @@ all four messages.
 - **Labels.** A Gmail label is written into the `UID STORE` command line as a
   quoted string, which carries no CR or LF, so rendering refuses a label
   holding any control character, and a label follow-up never writes one
-  (reading 2026-12-06).
+  (reading 2026-12-06). Rendering also refuses an empty label, which names no
+  room ([§FS-interfaces.4.5](../functional-spec/FS-interfaces.md#45-what-akoe-prints-when-it-fails)), so no operation is admitted whose accepted
+  Record could not note its label (reading 2026-12-06).
 - **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
   SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 

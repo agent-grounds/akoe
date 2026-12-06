@@ -31,6 +31,19 @@ pub struct SelectedThread {
     pub retired: bool,
 }
 
+/// A thread the record places in a mail label room, with the native ids it
+/// holds for it: on an account split by label, the scope holding that room
+/// is the one that selects it (§AR-networks.4 step 4, §FS-names.3.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelledThread {
+    /// The conversation's key.
+    pub conversation: ConversationKey,
+    /// The label of its room.
+    pub label: String,
+    /// Every `Message-ID` the record holds for it.
+    pub message_ids: Vec<NativeId>,
+}
+
 /// A reader's window onto the account's store (§AR-networks.2).
 pub trait ReadCache: Send {
     /// The index rows of `folder` under `uidvalidity`.
@@ -70,6 +83,10 @@ pub trait ReadCache: Send {
         &mut self,
         version: ScopeVersion,
     ) -> Result<Vec<SelectedThread>, CacheError>;
+
+    /// The threads the record places in a label room, whichever scope
+    /// selected them (§AR-networks.4 step 4).
+    fn labelled_threads(&mut self) -> Result<Vec<LabelledThread>, CacheError>;
 
     /// The addresses the owner has written to, lower case: the `To`, `Cc` and
     /// `Bcc` of every message in Sent, whatever its date, and the recipients
