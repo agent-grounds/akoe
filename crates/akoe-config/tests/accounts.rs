@@ -11,7 +11,7 @@ use akoe_config::{MailAuth, QuotaLevel, Tls, VenueRef, fixture};
 use akoe_model::diagnosis::Refusal;
 use akoe_model::scope::{MailSelection, NetworkScope};
 use akoe_model::{AttentionMode, Network, Room, Timestamp};
-use common::{load, mail_account, main_listing};
+use common::{fails, load, mail_account, main_listing};
 
 fn account<'c>(c: &'c akoe_config::Config, name: &str) -> &'c akoe_config::Account {
     c.account(&name.parse().unwrap()).unwrap()
@@ -64,6 +64,75 @@ fn a_two_gib_quota_and_its_warning_level() {
 }
 
 #[test]
+fn how_a_quota_is_written_and_when_it_is_full() {
+    // §FS-record.4.3.1: bytes, or a whole number with a binary unit; a warning the same way
+    // or as 1% to 99% of the quota, below it and only beside one; full at the quota exactly.
+    let main = main_listing(&["acct"]);
+    let quota = |extra: &str| {
+        let c = load(&main, &[("acct", &mail_account("acct", extra))]);
+        c.accounts[0].quota.unwrap()
+    };
+    assert_eq!(quota("quota = 2147483648").bytes, 2_147_483_648);
+    assert_eq!(quota("quota = \"2 GiB\"").bytes, 2_147_483_648);
+    for (written, bytes) in [
+        ("\"10 B\"", 10),
+        ("\"3 KiB\"", 3 << 10),
+        ("\"512 MiB\"", 512 << 20),
+        ("\"1 TiB\"", 1 << 40),
+    ] {
+        assert_eq!(
+            quota(&format!("quota = {written}")).bytes,
+            bytes,
+            "{written}"
+        );
+    }
+    assert_eq!(
+        quota("quota = 1000\nquota_warning = 999").warning,
+        Some(999)
+    );
+    assert_eq!(
+        quota("quota = 1000\nquota_warning = \"1%\"").warning,
+        Some(10)
+    );
+    assert_eq!(
+        quota("quota = 1000\nquota_warning = \"99%\"").warning,
+        Some(990)
+    );
+    assert_eq!(
+        quota("quota = \"1 KiB\"\nquota_warning = \"1 B\"").warning,
+        Some(1)
+    );
+    assert_eq!(quota("quota = 1000").warning, None);
+    for (bad, key) in [
+        ("quota = \"2 gb\"", "quota"),
+        ("quota = \"2.5 GiB\"", "quota"),
+        ("quota = \"0 GiB\"", "quota"),
+        ("quota = 0", "quota"),
+        ("quota = 1000\nquota_warning = \"0%\"", "quota_warning"),
+        ("quota = 1000\nquota_warning = \"100%\"", "quota_warning"),
+        ("quota = 1000\nquota_warning = 1000", "quota_warning"),
+        (
+            "quota = \"1 KiB\"\nquota_warning = \"2 KiB\"",
+            "quota_warning",
+        ),
+        ("quota_warning = 10", "quota_warning"),
+    ] {
+        let e = fails(&main, &[("acct", &mail_account("acct", bad))]);
+        assert!(e.names("acct.toml", key), "{bad}: {e}");
+    }
+    let q = quota("quota = 1000\nquota_warning = \"90%\"");
+    assert_eq!(q.level(900), QuotaLevel::Under);
+    assert_eq!(q.level(901), QuotaLevel::Warning);
+    assert_eq!(q.level(999), QuotaLevel::Warning);
+    assert_eq!(q.level(1000), QuotaLevel::Full);
+    assert!(
+        q.admits(1000),
+        "what leaves the record at the quota is recorded"
+    );
+    assert!(!q.admits(1001), "what would take it past is not");
+}
+
+#[test]
 fn a_grant_that_ends_is_listed_a_week_before() {
     // §FS-privacy.1's example: mail-me's grant ends 2026-12-20 and the account declares a
     // week, so it is listed from 2026-12-13; mail-small's app password on
@@ -98,21 +167,34 @@ fn a_grant_that_ends_is_listed_a_week_before() {
 #[test]
 fn a_keepers_maximum_lease_age() {
     // §FS-record.3.7's example: an exchange every 60 seconds gives 120; an account may set it.
+    // §FS-record.3.7.1: every keeper, WhatsApp or Signal, exchanges every 60 seconds, so an
+    // account whose file is silent takes 120.
+    let keeper_exchange = Duration::from_secs(60);
     let c = load(fixture::MAIN, &fixture::ACCOUNTS);
-    let wa = account(&c, "wa-me");
-    assert_eq!(
-        wa.max_lease_age(Duration::from_secs(60)),
-        Duration::from_secs(120)
-    );
+    for keeper in ["wa-me", "signal-me", "wa-org"] {
+        let a = account(&c, keeper);
+        assert_eq!(a.max_lease_age_seconds, None, "{keeper}");
+        assert_eq!(
+            a.max_lease_age(keeper_exchange),
+            Duration::from_secs(120),
+            "{keeper}"
+        );
+    }
+    // An account may set its own, a Signal account as well as a WhatsApp one.
+    let signal =
+        fixture::SIGNAL_ME.replace("\n\n[[scope]]", "\nmax_lease_age_seconds = 90\n\n[[scope]]");
     let set = fixture::WA_ME.replace("quota = ", "max_lease_age_seconds = 300\nquota = ");
     let mut accounts = fixture::ACCOUNTS.to_vec();
     accounts[1].1 = &set;
+    accounts[2].1 = &signal;
     let c = load(fixture::MAIN, &accounts);
-    let wa = account(&c, "wa-me");
-    assert_eq!(
-        wa.max_lease_age(Duration::from_secs(60)),
-        Duration::from_secs(300)
-    );
+    for (keeper, seconds) in [("wa-me", 300), ("signal-me", 90), ("wa-org", 120)] {
+        assert_eq!(
+            account(&c, keeper).max_lease_age(keeper_exchange),
+            Duration::from_secs(seconds),
+            "{keeper}"
+        );
+    }
 }
 
 #[test]
@@ -132,7 +214,8 @@ fn a_chat_accounts_quiet() {
 #[test]
 fn attention_per_room_and_exclusion_by_name() {
     // §FS-record.7.1's example: the family group at all, two groups at addressed, the
-    // delivery bot's chat excluded by name; a room nobody chose for is read as all.
+    // delivery bot's chat excluded by name; a room nobody chose for is read as all. The
+    // account chooses once, for every scope (§FS-record.7.1.1).
     let c = load(fixture::MAIN, &fixture::ACCOUNTS);
     let wa = account(&c, "wa-me");
     let family: Room = "whatsapp:120363000000000010@g.us".parse().unwrap();
