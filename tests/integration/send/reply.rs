@@ -8,7 +8,10 @@ use akoe_rpc::request::ReplyRequest;
 use akoe_rpc::{ClientError, ErrorCode};
 use serde_json::json;
 
-use super::{command, daemon, forge_reply, log_is_clean, observe, thread};
+use super::{
+    SUPPLIER, command, daemon, eventually, forge_reply, log_is_clean, observe, records, thread,
+};
+use crate::script::{mail, mailbox};
 
 #[test]
 fn a_reply_is_attempted_once_and_its_replay_answers_from_the_ledger() {
@@ -141,6 +144,54 @@ fn a_reply_whose_headers_cannot_be_read_is_refused_with_nothing_admitted() {
     assert_eq!(fake.submissions().unwrap(), 0);
     let (code, _) = super::akoe_operation(&d, &["1"]);
     assert_eq!(code, 5, "nothing was admitted");
+}
+
+#[test]
+fn a_header_read_that_does_not_finish_looks_up_again_and_joins_what_was_admitted_meanwhile() {
+    // §AR-networks.4: before it refuses, admission runs again, the lookup first, so a reply
+    // identical to one admitted during its header read joins that one (§AR-ledger.2 step 1).
+    let (mut d, fake) = daemon();
+    let t = thread(&d, &["<o1@supplier.example.org>"], false);
+    let o1 = mail(
+        "<o1@supplier.example.org>",
+        SUPPLIER,
+        "2026-12-01T09:00:00Z",
+        "Crates?",
+    );
+    command(&fake, mailbox(&["<o1@supplier.example.org>"], vec![o1]));
+    d.start().unwrap();
+    for c in ["hang-headers", "hang-headers", "hang"] {
+        command(&fake, json!({ "do": c }));
+    }
+    let text = "Ten crates, please.";
+    let reply = || {
+        let (d, target) = (&d, t.target());
+        move || forge_reply(d, target, text)
+    };
+    std::thread::scope(|s| {
+        let first = s.spawn(reply());
+        eventually("the first header read", || {
+            records(&fake, "headers").len() == 1
+        });
+        let second = s.spawn(reply());
+        eventually("the second header read", || {
+            records(&fake, "headers").len() == 2
+        });
+        command(&fake, json!({"do": "release-headers", "finished": true}));
+        eventually("the first's submission", || {
+            fake.submissions().unwrap() == 1
+        });
+        command(&fake, json!({"do": "release-headers", "finished": false}));
+        command(&fake, json!({"do": "release", "outcome": "accepted"}));
+        let accepted = (0, json!({"status": "accepted"}));
+        assert_eq!(first.join().unwrap(), accepted);
+        assert_eq!(
+            second.join().unwrap(),
+            accepted,
+            "never told nothing was sent"
+        );
+    });
+    assert_eq!(fake.submissions().unwrap(), 1);
 }
 
 #[test]

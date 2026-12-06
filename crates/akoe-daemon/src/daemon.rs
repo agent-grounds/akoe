@@ -7,7 +7,8 @@
 //! configuration (§AR-rpc.2.2). An unknown account is `not-found` of
 //! `account`, an unknown provider `not-found` of `source` (§AR-rpc.1). An
 //! account taken out for `reload` or `restore` to restart is `unavailable`,
-//! restarting, until the configuration is put back in place, and one whose
+//! restarting, until the configuration is put back in place, and so is every
+//! account once `akoed`'s stop takes them out; one whose
 //! store did not open again is `unavailable`, naming why, until a later
 //! `reload` opens it: with no ledger to look in, it can refuse nothing, so a
 //! reply to it is never read as nothing sent (§AR-overview.5.1, §AR-rpc.3).
@@ -41,6 +42,10 @@ struct State {
     out: Vec<AccountName>,
     /// The accounts the configuration names whose store did not open.
     unopened: Vec<Unopened>,
+    /// When an item last left `attention`'s list at a time no record keeps:
+    /// an account whose store did not open was opened or dropped, or an
+    /// account with items was dropped (§AR-rpc.2.4).
+    left_at: Option<Timestamp>,
 }
 
 /// Why an account out for its restart cannot answer, without its name
@@ -57,7 +62,8 @@ pub struct Unopened {
     pub account: akoe_config::Account,
     /// Why its store did not open, without the account's name.
     pub why: String,
-    /// When it did not open.
+    /// When it first did not open; a `reload` that fails to open it again
+    /// keeps it, since nothing joined the list (§AR-rpc.2.4).
     pub since: Timestamp,
 }
 
@@ -71,15 +77,16 @@ impl Unopened {
     }
 }
 
-/// One account the configuration names, in its order: its actor, or why it
-/// has none.
+/// One account the configuration names, as it stands at a view's visit: its
+/// actor, or why it has none.
 pub enum Seat {
-    /// Its actor runs.
+    /// Its actor runs; the handle is for this visit alone.
     Open(AccountHandle),
     /// Its store did not open.
     Unopened(Box<Unopened>),
-    /// It is out for a restart by `reload` or `restore`, as the configuration
-    /// declares it; every view still lists it (§AR-overview.5.1).
+    /// It is out for a restart by `reload` or `restore`, or for `akoed`'s
+    /// stop, as the configuration declares it; every view still lists it
+    /// (§AR-overview.5.1).
     Out(Box<akoe_config::Account>),
 }
 
@@ -103,6 +110,7 @@ impl Daemon {
                 accounts,
                 out: Vec::new(),
                 unopened: Vec::new(),
+                left_at: None,
             }),
         }))
     }
@@ -145,40 +153,41 @@ impl Daemon {
             .collect()
     }
 
-    /// Every account the configuration names, in its order, with its actor,
-    /// why its store did not open, or that it is out for a restart.
-    pub fn seats(&self) -> Vec<Seat> {
+    /// The name of every account the configuration names, in its order. A
+    /// view reaches each at its own visit, with [`Self::seat`], so it holds
+    /// no account's actor while it waits on another, and a restart of one
+    /// never waits on a view of the others (§AR-overview.5.1).
+    pub fn names(&self) -> Vec<AccountName> {
         let state = self.state();
-        let mut seats = Vec::with_capacity(state.config.accounts.len());
-        for account in &state.config.accounts {
-            if let Some(r) = state
-                .accounts
-                .iter()
-                .find(|r| r.handle.name() == &account.name)
-            {
-                seats.push(Seat::Open(r.handle.clone()));
-            } else if let Some(u) = state
-                .unopened
-                .iter()
-                .find(|u| u.account.name == account.name)
-            {
-                seats.push(Seat::Unopened(Box::new(u.clone())));
-            } else if state.out.contains(&account.name) {
-                seats.push(Seat::Out(Box::new(account.clone())));
-            }
-        }
-        seats
+        state
+            .config
+            .accounts
+            .iter()
+            .map(|a| a.name.clone())
+            .collect()
+    }
+
+    /// The account `name` as it stands now: its actor, why its store did not
+    /// open, or that it is out for a restart or `akoed`'s stop; none once the
+    /// configuration no longer names it.
+    pub fn seat(&self, name: &AccountName) -> Option<Seat> {
+        let state = self.state();
+        let account = state.config.account(name)?;
+        Some(
+            if let Some(r) = state.accounts.iter().find(|r| r.handle.name() == name) {
+                Seat::Open(r.handle.clone())
+            } else if let Some(u) = state.unopened.iter().find(|u| &u.account.name == name) {
+                Seat::Unopened(Box::new(u.clone()))
+            } else {
+                // Out for a restart or for akoed's stop: never left out of a view.
+                Seat::Out(Box::new(account.clone()))
+            },
+        )
     }
 
     /// The accounts whose store did not open, in the configuration's order.
     pub fn unopened(&self) -> Vec<Unopened> {
-        self.seats()
-            .into_iter()
-            .filter_map(|s| match s {
-                Seat::Unopened(u) => Some(*u),
-                Seat::Open(_) | Seat::Out(_) => None,
-            })
-            .collect()
+        self.state().unopened.clone()
     }
 
     /// The actor of the account `name`; one out for a restart is unavailable
@@ -229,8 +238,10 @@ impl Daemon {
     /// Puts `config` in place, with `started` beside the actors still in
     /// place, in the configuration's order, and `unopened` the accounts whose
     /// store did not open just now; an account named before as not open, and
-    /// still with no actor, stays so. Hands back every actor the
-    /// configuration no longer names, for the caller to stop.
+    /// still with no actor, stays so, from when it first did not open, and one
+    /// that opened or left the configuration takes its item off the list now
+    /// (§AR-rpc.2.4). Hands back every actor the configuration no longer
+    /// names, for the caller to stop.
     pub fn install(
         &self,
         config: Config,
@@ -243,19 +254,29 @@ impl Daemon {
         let mut ordered = Vec::with_capacity(config.accounts.len());
         let mut closed = Vec::new();
         let before = std::mem::take(&mut state.unopened);
+        let was = |name: &AccountName| before.iter().find(|u| &u.account.name == name);
         for account in &config.accounts {
             if let Some(i) = pool.iter().position(|r| r.handle.name() == &account.name) {
                 ordered.push(pool.swap_remove(i));
-            } else if let Some(u) = unopened
-                .iter()
-                .chain(&before)
-                .find(|u| u.account.name == account.name)
-            {
+            } else if let Some(u) = unopened.iter().find(|u| u.account.name == account.name) {
+                // Not opening again changes why, and lists nothing new.
                 closed.push(Unopened {
                     account: account.clone(),
-                    ..u.clone()
+                    why: u.why.clone(),
+                    since: was(&account.name).map_or(u.since, |b| b.since),
+                });
+            } else if let Some(b) = was(&account.name) {
+                closed.push(Unopened {
+                    account: account.clone(),
+                    ..b.clone()
                 });
             }
+        }
+        if before
+            .iter()
+            .any(|b| !closed.iter().any(|c| c.account.name == b.account.name))
+        {
+            state.left_at = Some(self.0.clock.now());
         }
         state.accounts = ordered;
         state.unopened = closed;
@@ -264,9 +285,26 @@ impl Daemon {
         pool
     }
 
-    /// Takes every actor out, for shutdown.
+    /// Notes that an item left `attention`'s list just now at a time no
+    /// record keeps, as when an account with items is dropped (§AR-rpc.2.4).
+    pub fn note_left(&self) {
+        let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
+        state.left_at = Some(self.0.clock.now());
+    }
+
+    /// When an item last left `attention`'s list at a time no record keeps.
+    pub fn left_at(&self) -> Option<Timestamp> {
+        self.state().left_at
+    }
+
+    /// Takes every actor out, for shutdown; each is out, as for a restart,
+    /// while a request already taken in still runs (§AR-overview.5.1).
     pub(crate) fn take_accounts(&self) -> Vec<Running> {
         let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
-        std::mem::take(&mut state.accounts)
+        let taken = std::mem::take(&mut state.accounts);
+        state
+            .out
+            .extend(taken.iter().map(|r| r.handle.name().clone()));
+        taken
     }
 }

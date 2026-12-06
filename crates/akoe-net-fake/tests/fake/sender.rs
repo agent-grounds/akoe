@@ -182,3 +182,32 @@ async fn a_reply_reads_the_newest_message_s_headers_from_the_mailbox() {
     );
     assert!(net.submissions().is_empty(), "a read submits nothing");
 }
+
+#[tokio::test]
+async fn a_held_header_read_finishes_or_fails_as_it_is_released() {
+    // §AR-networks.4: a header read that does not finish fails, as a step that timed out.
+    use akoe_net_fake::fixture::{conversation, mail_thread, message};
+    let net = FakeNetwork::mail(now());
+    let id: NativeId = "<o1@supplier.example.org>".parse().unwrap();
+    let m = message(id.as_str(), "orders@supplier.example.org", now(), "Crates?");
+    net.script()
+        .mailbox
+        .push(conversation(mail_thread(&[&id]), vec![m]));
+    let (finishes, fails) = (net.hold_headers(), net.hold_headers());
+    let mut first = net.adapter_set().sender.unwrap();
+    let mut second = first.share().unwrap();
+    let (a, b) = (id.clone(), id.clone());
+    let first = tokio::spawn(async move { first.headers_of(&a).await });
+    while net.script().header_holds.len() > 1 {
+        tokio::task::yield_now().await;
+    }
+    let second = tokio::spawn(async move { second.headers_of(&b).await });
+    while !net.script().header_holds.is_empty() {
+        tokio::task::yield_now().await;
+    }
+    fails.release(false);
+    finishes.release(true);
+    assert!(second.await.unwrap().is_err(), "released unfinished");
+    let headers = first.await.unwrap().unwrap().unwrap();
+    assert_eq!(headers.message_id, Some(id));
+}

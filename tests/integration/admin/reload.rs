@@ -2,14 +2,17 @@
 //! started, the ones it drops stopped and the ones whose file changed
 //! restarted, and every other account's actor runs on; a configuration that
 //! does not load changes nothing; a pairing waiting on its person holds no
-//! account, so a reload meanwhile restarts it at once (§AR-rpc.2,
+//! account, and a view waiting behind another account's read holds none
+//! either, so a reload meanwhile restarts it at once (§AR-rpc.2,
 //! §AR-overview.3, §AR-overview.5, §AR-overview.5.1).
 
 use std::sync::mpsc;
 use std::time::Duration;
 
 use akoe_rpc::answer_admin::{PairProgress, PairReply};
-use akoe_rpc::request::{PairRequest, ReloadRequest, StatusRequest};
+use akoe_rpc::request::{
+    AttentionRequest, MessagesRequest, PairRequest, ReloadRequest, StatusRequest,
+};
 use akoe_rpc::{ClientError, ErrorCode};
 use akoe_testkit::Akoed;
 use serde_json::json;
@@ -170,4 +173,77 @@ fn a_pairing_at_its_prompt_holds_no_account_and_a_reload_restarts_it_at_once() {
         other => panic!("an empty password is refused: {other:?}"),
     }
     assert_eq!(names(&d), ["mail-me"]);
+}
+
+#[test]
+fn a_view_waiting_on_one_account_holds_no_other_and_a_reload_restarts_it_at_once() {
+    // §AR-overview.5.1: status and attention reach each account at its own visit, so while
+    // they wait behind a read on mail-me, mail-idle, idle, is restarted, never still busy.
+    let mut d = Akoed::new().expect("the test binaries are built");
+    let main = main_file(&["mail-me", "mail-idle"]);
+    let idle = mail("mail-idle", "INBOX");
+    d.write_config(&main, &[("mail-me", MAIL_ME), ("mail-idle", &idle)])
+        .unwrap();
+    let slow = d.fake("mail-me").unwrap();
+    d.fake("mail-idle").unwrap();
+    d.start_with(&[("AKOE_RESTART_WAIT_MS", "1000")]).unwrap();
+    crate::script::send(&slow, json!({"do": "hang-read"}));
+    let read = {
+        let c = d.client();
+        let request = MessagesRequest {
+            account: "mail-me".parse().unwrap(),
+            scope: "all".parse().unwrap(),
+        };
+        std::thread::spawn(move || c.call(request))
+    };
+    let reads = || {
+        let records = std::fs::read_to_string(slow.dir().join("records.jsonl"));
+        records
+            .unwrap_or_default()
+            .matches(r#""record":"read""#)
+            .count()
+    };
+    eventually("the read", || reads() == 1);
+    let status = {
+        let c = d.client();
+        std::thread::spawn(move || c.call(StatusRequest {}))
+    };
+    let attention = {
+        let c = d.client();
+        std::thread::spawn(move || c.call(AttentionRequest {}))
+    };
+    // Both have begun, and wait behind mail-me's read.
+    std::thread::sleep(Duration::from_millis(300));
+    let moved = mail("mail-idle", "Orders");
+    d.write_config(&main, &[("mail-me", MAIL_ME), ("mail-idle", &moved)])
+        .unwrap();
+    let reload = {
+        let c = d.client();
+        std::thread::spawn(move || c.call(ReloadRequest {}))
+    };
+    eventually("mail-idle stopped, or found busy", || {
+        lines(&d, "actor stopped", "mail-idle") + lines(&d, "actor still busy", "mail-idle") > 0
+    });
+    // The reload tells mail-me, unchanged, its identities anew once its read ends.
+    crate::script::send(&slow, json!({"do": "release-read"}));
+    let reloaded = reload.join().unwrap();
+    let reloaded = reloaded.expect("mail-idle holds nothing, so it is restarted");
+    assert_eq!(reloaded.changed, ["mail-idle".parse().unwrap()]);
+    assert!(read.join().unwrap().is_ok());
+    let status = status.join().unwrap().unwrap();
+    assert_eq!(status.accounts.len(), 2, "{status:?}");
+    assert!(attention.join().unwrap().is_ok());
+    assert_eq!(lines(&d, "actor still busy", "mail-idle"), 0, "{}", d.log());
+}
+
+/// Waits up to ten seconds for `done`.
+fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(
+            std::time::Instant::now() < until,
+            "timed out waiting for {what}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }

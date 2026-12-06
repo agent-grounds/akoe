@@ -58,7 +58,7 @@ pub struct Ctx {
 }
 
 /// Serves the sockets until `shutdown` resolves, then removes them and stops
-/// every actor.
+/// every actor, each after recording any outcome it holds unrecorded.
 pub async fn serve(daemon: Daemon, listeners: Listeners, shutdown: impl Future<Output = ()>) {
     let mut accepting = JoinSet::new();
     let mut paths: Vec<PathBuf> = Vec::new();
@@ -70,6 +70,10 @@ pub async fn serve(daemon: Daemon, listeners: Listeners, shutdown: impl Future<O
     accepting.abort_all();
     bind::remove_all(&paths);
     for running in daemon.take_accounts() {
+        // Recorded on a visit of its own first, as an attempt still in flight may hold the
+        // actor past the grace, and its end then never comes (§AR-ledger.3.1).
+        let record = running.handle.run(crate::send::record_unrecorded);
+        let _ = tokio::time::timeout(STOP_GRACE, record).await;
         let _ = tokio::time::timeout(STOP_GRACE, running.stop()).await;
     }
     Line::new("stopped").info();

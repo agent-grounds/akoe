@@ -275,7 +275,11 @@ step refuses, is answered as that step says and needs no headers. Only for a
 request that would be admitted does it fetch the headers, as in step 3, on a
 connection of its own and outside any transaction, so `render` stays
 synchronous; the admission transaction then runs every step again. A fetch
-that does not finish refuses the request with `cannot-vouch`, "cannot read the
+that does not finish runs them again too, the lookup first, before any refusal
+(reading 2026-12-07): the actor served other requests during the fetch, so a
+request identical to one admitted meanwhile joins it or is answered from the
+ledger, and one a step now refuses is refused as that step says. Only a request
+that would still be admitted is refused with `cannot-vouch`, "cannot read the
 newest message's headers; nothing sent", and nothing is admitted.
 
 A message gone from the server is never the newest, since no answer shows it

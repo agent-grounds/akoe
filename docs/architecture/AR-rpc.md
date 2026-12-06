@@ -164,7 +164,14 @@ and whether it asks for the person. Beside the items `attention` answers when
 an item last joined or left the list, worked out from the times the record
 keeps: when each item began, and when a finding, an acknowledgement, the end of
 a receipt, a release or the clearing of a pairing or quota trouble took one off
-([§AR-store.2](AR-store.md#2-the-record-tables)). The items are:
+([§AR-store.2](AR-store.md#2-the-record-tables)). Where no record keeps the time, `akoed` does (reading
+2026-12-07): an account whose store did not open is listed from when it first
+did not, and a `reload` that fails to open it again lists nothing new; the
+moment a `reload` or a `restore` opens it, or it leaves the configuration, takes
+its item off, and so does the moment a `reload` drops an account whose record
+listed anything. `akoed` keeps those moments while it runs, so after a restart
+the time falls back to the newest the records keep, never later than the one
+answered before. The items are:
 
 - every `unknown` operation with no finding, whoever started it: its number,
   whether it is a reply or a send (the operation's kind), and, for an operation
@@ -178,17 +185,17 @@ a receipt, a release or the clearing of a pairing or quota trouble took one off
 - a restored account no person has released, from when it was restored until
   `release-restore`, which always asks for the person ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act));
 - an account whose store did not open again at a `reload` or a `restore`, from
-  then until a `reload` opens it, resolved with `sudo -u akoe akoe reload`,
+  the first time it did not until a `reload` opens it, resolved with `sudo -u akoe akoe reload`,
   which always asks for the person ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), reading 2026-12-06);
 - an acknowledged gap's receipt, for the period the person gave `ack-gap`,
   which never asks for the person.
 
 No merge is listed: a merge asks nothing of the person, and `thread` and the
 diagnostics hold every one. An empty list means there is no row. No item
-carries a message's words. While an account is out for its restart its items
-cannot be read, so `attention` fails `unavailable`, `<account>: cannot vouch:
-the account is restarting; ask again`, rather than answer a list without them,
-which would end the row; ephor keeps a row whose refresh failed as it last read
+carries a message's words. While an account is out for its restart, or for
+`akoed`'s stop, its items cannot be read, so `attention` fails `unavailable`,
+`<account>: cannot vouch: the account is restarting; ask again`, rather than
+answer a list without them, which would end the row; ephor keeps a row whose refresh failed as it last read
 it ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), reading 2026-12-07).
 
 A reply's ephor row is the provider name of the source whose scope holds the

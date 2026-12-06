@@ -75,6 +75,20 @@ pub enum Command {
         #[serde(default)]
         network_id: Option<NativeId>,
     },
+    /// The next read waits until a `release-read`, so a test can hold the
+    /// account's actor on a read.
+    HangRead,
+    /// Lets the oldest held read go on.
+    ReleaseRead,
+    /// The next read of a mail message's headers, for a reply whose newest
+    /// message the mail index lacks, waits until a `release-headers`.
+    HangHeaders,
+    /// Lets the oldest held header read go on.
+    ReleaseHeaders {
+        /// Whether it finishes; one that does not fails, as a step that
+        /// timed out would.
+        finished: bool,
+    },
     /// The next follow-up, such as a Sent filing, fails and may be tried
     /// again.
     FollowUpFails {
@@ -240,6 +254,8 @@ pub enum FileStep {
 pub enum Record {
     /// A read was made.
     Read,
+    /// A mail message's headers were read, for a reply.
+    Headers,
     /// An attempt submitted a message, which reached the network or not.
     Submission {
         /// The id rendering assigned.

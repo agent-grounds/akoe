@@ -263,7 +263,10 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
   entry it was started with, so the next `reload` finds its file changed
   again, and a restore puts no copy under its open store. Until the
   configuration is put back in place, an account taken out is answered
-  `unavailable`, restarting (reading 2026-12-07), and `backup` takes the
+  `unavailable`, restarting (reading 2026-12-07); `akoed`'s stop takes every
+  account out the same way, so a request taken in before the sockets closed
+  is answered so too, never as though the account were not configured
+  (reading 2026-12-07); and `backup` takes the
   same lock as `reload` and `restore`, so it never copies while an account is
   out. Every view that lists the accounts still lists it (reading
   2026-12-07): `status` says it does not vouch, `the account is restarting;
@@ -272,8 +275,11 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
   without them would end the row ([§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)). Nothing
   holds an account's actor while it waits on a person or on another account:
   `pair` reaches the account by name for each visit, and takes it again under
-  that lock once the person confirms, and the follow-up timer holds only the
-  account it is passing over.
+  that lock once the person confirms; the follow-up timer holds only the
+  account it is passing over; and `status`, `attention`, `config-show`,
+  `config-sources` and `reload`'s word to each account it keeps reach each
+  account by name at its own visit (reading 2026-12-07), so a view waiting
+  behind one account's read never keeps another from its restart.
 - An account with no adapter, such as a mail account whose secret is missing,
   starts all the same, and its sources fail naming why ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 - A keeper's session that ends reconnects after 100 ms, doubled after each

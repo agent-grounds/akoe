@@ -37,6 +37,7 @@ mod title;
 mod view;
 
 pub use attention::attention;
+pub(crate) use attention::lists_anything;
 pub use config::{config_show, config_sources};
 pub use status::status;
 pub use stream::{cutting, reading};

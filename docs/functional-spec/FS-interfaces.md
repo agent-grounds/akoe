@@ -1005,9 +1005,9 @@ names. It is `akoe`, not `akoe-forge`, which keeps its four subcommands
 - **Nothing listed, no row.** The answer then carries no matter, and ephor shows
   none. A later trouble brings the same key back, first seen anew.
 - **An account out for its restart.** While `akoe reload` or `akoe restore`
-  restarts an account, its items cannot be read, so `akoe attention` fails,
-  naming it, rather than answer a list without them, which would end the row
-  (reading 2026-12-07). ephor keeps the row through a failed refresh as it last
+  restarts an account, or `akoed` stops, its items cannot be read, so `akoe
+  attention` fails, naming it, rather than answer a list without them, which
+  would end the row (reading 2026-12-07). ephor keeps the row through a failed refresh as it last
   read it (its FS-006-project-interface.4), so the row neither leaves nor comes
   back first seen anew.
 - **Time, title and state.** The matter's `time` changes only when an item joins

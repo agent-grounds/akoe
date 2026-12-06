@@ -211,3 +211,25 @@ fn an_outcome_held_when_akoed_stops_is_recorded_before_it_exits() {
     assert_eq!((code, &view["state"]), (0, &json!("accepted")), "{view}");
     assert_eq!(fake.submissions().unwrap(), 1);
 }
+
+#[test]
+fn an_outcome_held_is_recorded_at_akoed_s_stop_while_another_attempt_holds_the_account() {
+    // §AR-ledger.3.1: a stop records it although a hung attempt on another key holds the
+    // account's actor past the stop's grace, so recovery settles only that one `unknown`.
+    let (mut d, fake) = daemon();
+    d.start().unwrap();
+    held_acceptance(&d, &fake, "lead-13");
+    command(&fake, json!({"do": "hang"}));
+    let hung = {
+        let c = d.client();
+        std::thread::spawn(move || c.call(request("lead-14")))
+    };
+    eventually("the second submission", || fake.submissions().unwrap() == 2);
+    d.restart().unwrap();
+    assert!(hung.join().unwrap().is_err(), "akoed stopped during it");
+    let (code, view) = akoe_operation(&d, &["--key", "lead-13"]);
+    assert_eq!((code, &view["state"]), (0, &json!("accepted")), "{view}");
+    let (code, view) = akoe_operation(&d, &["--key", "lead-14"]);
+    assert_eq!((code, &view["state"]), (6, &json!("unknown")), "{view}");
+    assert_eq!(fake.submissions().unwrap(), 2);
+}

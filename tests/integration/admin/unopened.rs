@@ -1,16 +1,20 @@
 //! An account whose store does not open again at a `reload` or a `restore`:
 //! the command answers it as a defect naming it, and the account stays in the
 //! configuration as not open until a later `reload` opens it, so no request,
-//! status, configuration view, attention list or backup leaves it out
-//! (§AR-overview.5.1, §AR-rpc.2.4).
+//! status, configuration view, attention list or backup leaves it out; its
+//! item keeps its time through reloads that fail again, and its leaving, as a
+//! dropped account's items, moves the list's time on (§AR-overview.5.1,
+//! §AR-rpc.2.4).
 
-use akoe_rpc::answer_read::AttentionWhat;
+use akoe_model::{Interval, Timestamp};
+use akoe_rpc::answer_read::{AttentionAnswer, AttentionWhat};
 use akoe_rpc::request::{AttentionRequest, MessagesRequest, StatusRequest};
 use akoe_rpc::{ClientError, ErrorCode};
+use akoe_store::Store;
 use akoe_testkit::Akoed;
 use serde_json::json;
 
-use super::{MAIL_ME, json, ran};
+use super::{MAIL_ME, json, ran, seed_gap};
 
 const MAIN: &str = r#"accounts = ["mail-me", "mail-shop"]
 
@@ -142,4 +146,92 @@ fn an_account_that_does_not_open_after_a_restore_stays_declared() {
     assert_eq!(code, 70, "{err}");
     assert!(err.contains("mail-shop: the store at"), "{err}");
     still_declared(&d);
+}
+
+/// What `attention` answers now.
+fn attention(d: &Akoed) -> AttentionAnswer {
+    d.client().call(AttentionRequest {}).unwrap()
+}
+
+/// When `account`'s item began, where one is listed.
+fn since(a: &AttentionAnswer, account: &str) -> Option<Timestamp> {
+    let item = a.items.iter().find(|i| i.account.as_str() == account);
+    item.map(|i| i.since)
+}
+
+/// `akoe reload`'s exit code.
+fn reload(d: &Akoed) -> i32 {
+    ran(&d.akoe(&["reload"], None).unwrap()).0
+}
+
+#[test]
+fn an_unopened_account_keeps_its_time_through_failed_reloads_and_its_leaving_moves_it_on() {
+    // §AR-rpc.2.4: the list's time moves only when an item joins or leaves, and forward.
+    let mut d = Akoed::new().expect("the test binaries are built");
+    d.write_config(MAIN, &[("mail-me", MAIL_ME), ("mail-shop", &shop("INBOX"))])
+        .unwrap();
+    d.fake("mail-me").unwrap();
+    d.fake("mail-shop").unwrap();
+    seed_gap(&d);
+    d.start().unwrap();
+    let undo = break_store(&d);
+    d.write_config(
+        MAIN,
+        &[("mail-me", MAIL_ME), ("mail-shop", &shop("Orders"))],
+    )
+    .unwrap();
+    assert_eq!(reload(&d), 70);
+    let joined = attention(&d);
+    let began = since(&joined, "mail-shop").expect("listed");
+    assert_eq!(joined.changed_at, Some(began), "the item joined");
+    // It does not open again: nothing joins or leaves.
+    assert_eq!(reload(&d), 70);
+    let again = attention(&d);
+    assert_eq!(since(&again, "mail-shop"), Some(began));
+    assert_eq!(again.changed_at, joined.changed_at, "nothing new");
+    // It opens: its item leaves, and the time moves on, never back to the gap's.
+    undo();
+    assert_eq!(reload(&d), 0);
+    let left = attention(&d);
+    assert_eq!(left.items.len(), 1, "mail-me's gap: {left:?}");
+    assert!(left.changed_at > joined.changed_at, "{left:?}");
+}
+
+#[test]
+fn an_account_dropped_with_items_moves_the_time_on_and_one_without_leaves_it() {
+    // §AR-rpc.2.4: a dropped account's items leave the list; an account with none moves nothing.
+    let three = "accounts = [\"mail-me\", \"mail-shop\", \"mail-new\"]\n\n\
+                 [identities]\nmail = [\"owner@example.org\"]\n";
+    let mut d = Akoed::new().expect("the test binaries are built");
+    let new = shop("INBOX").replace("shop", "new");
+    let (me, shop) = (("mail-me", MAIL_ME), ("mail-shop", shop("INBOX")));
+    d.write_config(three, &[me, (shop.0, &shop.1), ("mail-new", &new)])
+        .unwrap();
+    for a in ["mail-me", "mail-shop", "mail-new"] {
+        d.fake(a).unwrap();
+    }
+    seed_gap(&d);
+    // mail-shop's gap was found the day before mail-me's.
+    let mut store = Store::open(&d.store_path("mail-shop")).unwrap();
+    let tx = store.begin().unwrap();
+    let interval = Interval {
+        from: "2026-11-30T08:00:00Z".parse().unwrap(),
+        to: "2026-11-30T11:00:00Z".parse().unwrap(),
+    };
+    tx.add_gap(interval, "2026-11-30T11:05:00Z".parse().unwrap())
+        .unwrap();
+    tx.commit().unwrap();
+    drop(store);
+    d.start().unwrap();
+    let before = attention(&d);
+    assert_eq!(before.items.len(), 2, "{before:?}");
+    d.write_config(MAIN, &[me, (shop.0, &shop.1)]).unwrap();
+    assert_eq!(reload(&d), 0);
+    assert_eq!(attention(&d).changed_at, before.changed_at, "nothing left");
+    let only_shop = "accounts = [\"mail-shop\"]\n\n[identities]\nmail = [\"owner@example.org\"]\n";
+    d.write_config(only_shop, &[(shop.0, &shop.1)]).unwrap();
+    assert_eq!(reload(&d), 0);
+    let after = attention(&d);
+    assert_eq!(after.items.len(), 1, "mail-shop's gap: {after:?}");
+    assert!(after.changed_at > before.changed_at, "{after:?}");
 }

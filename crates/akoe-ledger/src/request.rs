@@ -96,8 +96,10 @@ pub enum Admission {
     /// Steps 1 to 7 found nothing to answer or refuse, and the mail index
     /// lacks the newest message's headers: nothing was written. The actor
     /// fetches them on a connection of its own and admits again with
-    /// [`Request::headers`]; a fetch that does not finish it refuses as
-    /// `Refusal::HeadersUnread`, nothing admitted (§AR-networks.4).
+    /// [`Request::headers`]; after a fetch that does not finish it admits
+    /// once more without them, the lookup first, and refuses one that comes
+    /// here again as `Refusal::HeadersUnread`, nothing admitted
+    /// (§AR-networks.4).
     NeedsHeaders(ConversationKey),
     /// Admitted and committed; the attempt comes next (§AR-ledger.3).
     Admitted {
