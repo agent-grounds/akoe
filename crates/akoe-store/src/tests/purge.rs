@@ -214,3 +214,54 @@ fn a_purge_lowers_the_record_size_a_full_quota_is_measured_by() {
     tx.commit_within(Some(full)).unwrap();
     assert!(s.record_bytes().unwrap() < full);
 }
+
+#[test]
+fn a_purge_of_many_ordinary_messages_clears_the_quota_they_filled() {
+    // §AR-store.5.1: words of ordinary size free bytes inside pages that stay in use, which
+    // lower no page count; the purge compacts the file, so the size falls by what went.
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let chat = stream(&tx, "15550142@s.whatsapp.net", "2026-11-01T08:00:00Z");
+    let opened = NewUnit {
+        kind: UnitKind::Episode,
+        opened_at: at("2026-11-01T08:00:00Z"),
+        scope: None,
+        mode: None,
+        title: None,
+        title_from: None,
+    };
+    let unit = tx.open_unit(chat, &opened).unwrap();
+    let words = "Are you coming Sunday? Bring the seed potatoes, ten crates. ".repeat(2);
+    let n = 3000;
+    for i in 0..n {
+        let when = format!(
+            "2026-11-01T{:02}:{:02}:{:02}Z",
+            8 + i / 3600,
+            i / 60 % 60,
+            i % 60
+        );
+        let m = said(&format!("m{i}"), "+15550142", &when, &words);
+        observe(&tx, chat, Some(unit), &kept(&m)).unwrap();
+    }
+    let sealed = Seal {
+        at: at("2026-11-02T08:00:00Z"),
+        reason: SealReason::Closed,
+    };
+    tx.seal_unit(unit, sealed).unwrap();
+    tx.retire_unit(unit, 1000, at("2026-11-03T08:00:00Z"))
+        .unwrap();
+    tx.commit().unwrap();
+    let full = s.record_bytes().unwrap();
+    assert!(quota_reached(full, full));
+
+    let tx = s.begin().unwrap();
+    tx.purge_unit(unit, at("2026-11-04T08:00:00Z")).unwrap();
+    tx.commit().unwrap();
+    s.compact().unwrap();
+    let purged = s.record_bytes().unwrap();
+    let freed = u64::try_from(n * words.len()).unwrap();
+    assert!(
+        purged + freed / 2 < full && !quota_reached(purged, full),
+        "the record held {full} bytes before {freed} bytes of words were purged, {purged} after"
+    );
+}

@@ -118,39 +118,56 @@ fn purge_waits_for_the_retirement_and_for_every_unknown_to_be_resolved() {
 fn purge_clears_the_full_quota_attention_lists() {
     // §AR-store.5.1: attention names purge as a full quota's command, and the
     // pages a purge frees no longer count, so the quota clears.
+    let text = "Ten crates of seed potatoes, please. ".repeat(16 * 1024);
+    purge_clears_a_quota_filled_by(1, &text);
+}
+
+#[test]
+fn purge_clears_a_quota_ordinary_replies_filled() {
+    // §AR-store.5.1: a reply of ordinary size frees bytes inside pages still in use, so the
+    // purge compacts the file, and the quota its replies filled clears.
+    purge_clears_a_quota_filled_by(200, "Ten crates of seed potatoes, please, by Friday.");
+}
+
+/// Seeds `count` accepted replies of `text` in a retired thread, declares the
+/// record's size the quota, and purges the thread through `akoed`.
+fn purge_clears_a_quota_filled_by(count: u64, text: &str) {
     let mut d = daemon();
     let (key, k1) = seed_thread(&d);
     let full = {
         let mut store = store(&d, "mail-me");
         let tx = store.begin().unwrap();
         let unit = tx.newest_unit(key).unwrap();
-        let text = "Ten crates of seed potatoes, please. ".repeat(16 * 1024);
-        let n = tx
-            .admit(&NewOperation {
-                kind: OperationKind::Reply,
-                conversation: key,
-                generation: Some(Generation(0)),
-                caller_key: None,
-                unit,
-                payload: Payload::Reply { text: text.clone() },
-                uid: 1000,
-                project: None,
-                at: at("2026-12-01T09:00:00Z"),
-            })
+        for g in 0..count {
+            let n = tx
+                .admit(&NewOperation {
+                    kind: OperationKind::Reply,
+                    conversation: key,
+                    generation: Some(Generation(g)),
+                    caller_key: None,
+                    unit,
+                    payload: Payload::Reply {
+                        text: text.to_owned(),
+                    },
+                    uid: 1000,
+                    project: None,
+                    at: at("2026-12-01T09:00:00Z"),
+                })
+                .unwrap();
+            tx.freeze(n, text.as_bytes(), None).unwrap();
+            tx.mark_attempting(n, at("2026-12-01T09:00:01Z")).unwrap();
+            tx.set_generation(key, Generation(g + 1)).unwrap();
+            let accepted = at("2026-12-01T09:00:02Z");
+            tx.record_outcome(
+                n,
+                Outcome::Accepted,
+                None,
+                None,
+                accepted,
+                Some(Generation(g + 1)),
+            )
             .unwrap();
-        tx.freeze(n, text.as_bytes(), None).unwrap();
-        tx.mark_attempting(n, at("2026-12-01T09:00:01Z")).unwrap();
-        tx.set_generation(key, Generation(1)).unwrap();
-        let accepted = at("2026-12-01T09:00:02Z");
-        tx.record_outcome(
-            n,
-            Outcome::Accepted,
-            None,
-            None,
-            accepted,
-            Some(Generation(1)),
-        )
-        .unwrap();
+        }
         tx.retire_unit(unit.unwrap(), 1000, at("2026-12-02T08:00:00Z"))
             .unwrap();
         tx.commit().unwrap();
