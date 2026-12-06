@@ -96,6 +96,41 @@ impl AccountHandle {
     fn stopped(&self) -> RpcError {
         RpcError::internal(format!("{}: the account's actor has stopped", self.name))
     }
+
+    /// A handle that does not keep the actor running, for work that lives
+    /// beside it, such as a keeper's session (§AR-overview.3).
+    pub fn downgrade(&self) -> WeakHandle {
+        WeakHandle {
+            name: self.name.clone(),
+            network: self.network,
+            tx: self.tx.downgrade(),
+        }
+    }
+}
+
+/// A handle on an actor that lets it stop once every [`AccountHandle`] is
+/// dropped.
+#[derive(Clone)]
+pub struct WeakHandle {
+    name: AccountName,
+    network: Network,
+    tx: mpsc::WeakSender<Job>,
+}
+
+impl WeakHandle {
+    /// The account's handle, while its actor runs.
+    pub fn upgrade(&self) -> Option<AccountHandle> {
+        Some(AccountHandle {
+            name: self.name.clone(),
+            network: self.network,
+            tx: self.tx.upgrade()?,
+        })
+    }
+
+    /// The account's name.
+    pub fn name(&self) -> &AccountName {
+        &self.name
+    }
 }
 
 /// A running actor: its handle, and its task, which ends once every handle is
@@ -120,6 +155,7 @@ impl Running {
 
 /// Starts the actor that owns `ctx` (§AR-overview.3).
 pub fn spawn(mut ctx: AccountCtx) -> Running {
+    let keeps = ctx.adapters.keeper.is_some();
     let (tx, mut rx) = mpsc::channel::<Job>(INBOX);
     ctx.inbox = Some(tx.downgrade());
     let handle = AccountHandle {
@@ -132,5 +168,9 @@ pub fn spawn(mut ctx: AccountCtx) -> Running {
             job(&mut ctx).await;
         }
     });
+    if keeps {
+        // The session starts without a lease and earns one (§AR-overview.5).
+        crate::read::keeper::start(handle.downgrade());
+    }
     Running { handle, task }
 }

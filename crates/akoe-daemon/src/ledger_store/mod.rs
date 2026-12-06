@@ -29,6 +29,9 @@ use akoe_net::send::FollowUpKind;
 use akoe_store::{AliasOutcome, ConversationVenue, NewConversation, Store, Tx};
 
 pub use own::Cutting;
+// The cutter's view of a stream and the writing of its cut, which a read shares
+// (§AR-overview.4.1).
+pub(crate) use own::{apply as apply_cut, load as load_stream};
 
 /// What the store side needs of the account beyond its file.
 #[derive(Debug, Clone, Default)]

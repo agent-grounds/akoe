@@ -7,74 +7,86 @@
 //! observed in one transaction before it answers (§AR-overview.4.1). A
 //! message's generation is the ledger's to advance: record it through
 //! [`crate::ledger_store::observe`] (§AR-ledger.5).
+//!
+//! The pieces: vouching and the answer of `messages` ([`messages`]), the
+//! reader's read and its one transaction ([`observe`], over [`cache`]), what an
+//! observation writes ([`record`], cutting streams with [`stream`] and titling
+//! units with [`title`]), which source holds a unit ([`holding`]), a unit's view
+//! ([`answer`]), `thread` and `wait` ([`thread`]), a keeper's session
+//! ([`keeper`]), the status row ([`attention`]) and the configuration views
+//! ([`config`]). [`observe::observe_now`] is also how the send path reads the
+//! server's present state (§AR-networks.4).
 
+mod answer;
+mod attention;
+pub mod cache;
+mod config;
+mod holding;
+pub mod keeper;
+mod messages;
+pub mod observe;
+pub mod record;
 mod status;
+mod stream;
+mod thread;
+mod title;
 
+pub use attention::attention;
+pub use config::{config_show, config_sources};
 pub use status::status;
+pub use stream::reading;
 
 use akoe_rpc::RpcError;
-use akoe_rpc::answer_read::{
-    AttentionAnswer, ConfigShowAnswer, ConfigSourcesAnswer, MessagesAnswer, ThreadAnswer,
-    WaitAnswer,
-};
-use akoe_rpc::request::{
-    AttentionRequest, ConfigShowRequest, ConfigSourcesRequest, MessagesRequest, ThreadRequest,
-    WaitRequest,
-};
+use akoe_rpc::answer_read::{MessagesAnswer, ThreadAnswer, WaitAnswer};
+use akoe_rpc::request::{MessagesRequest, ThreadRequest, WaitRequest};
 
-use crate::actor::AccountHandle;
+use crate::actor::{AccountCtx, AccountHandle, BoxFuture};
 use crate::server::Ctx;
-use crate::stub::not_built;
+
+/// A store failure, as the `internal` error it is; its text names tables and
+/// keys, never content (§FS-privacy.2.3).
+pub(crate) fn failed(e: impl std::fmt::Display) -> RpcError {
+    RpcError::internal(format!("the store: {e}"))
+}
 
 /// `messages`: the units in a source's scope, after a read that vouches
 /// (§AR-overview.4.1, §AR-rpc.2.1).
 pub async fn messages(
     _ctx: &Ctx,
-    _account: &AccountHandle,
-    _req: MessagesRequest,
+    account: &AccountHandle,
+    req: MessagesRequest,
 ) -> Result<MessagesAnswer, RpcError> {
-    Err(not_built())
+    account
+        .run_async(move |a: &mut AccountCtx| -> BoxFuture<'_, _> {
+            Box::pin(messages::on_actor(a, req))
+        })
+        .await?
 }
 
 /// `thread`: a thread, or a unit's or stream's whole stream
 /// (§AR-rpc.2.1, §FS-interfaces.4.2).
 pub async fn thread(
     _ctx: &Ctx,
-    _account: &AccountHandle,
-    _req: ThreadRequest,
+    account: &AccountHandle,
+    req: ThreadRequest,
 ) -> Result<ThreadAnswer, RpcError> {
-    Err(not_built())
+    account
+        .run_async(move |a: &mut AccountCtx| -> BoxFuture<'_, _> {
+            Box::pin(thread::on_actor(a, req))
+        })
+        .await?
 }
 
 /// `wait`: one observation, and what moved after the cursor
 /// (§FS-interfaces.4.4, §AR-rpc.2.5).
 pub async fn wait(
     _ctx: &Ctx,
-    _account: &AccountHandle,
-    _req: WaitRequest,
+    account: &AccountHandle,
+    req: WaitRequest,
 ) -> Result<WaitAnswer, RpcError> {
-    Err(not_built())
-}
-
-/// `attention`: the items of Akoe's own status row (§AR-rpc.2.4).
-pub async fn attention(_ctx: &Ctx, _req: AttentionRequest) -> Result<AttentionAnswer, RpcError> {
-    Err(not_built())
-}
-
-/// `config-show`: each account's declared scope and what it leaves out
-/// (§AR-rpc.2, §FS-record.7).
-pub async fn config_show(
-    _ctx: &Ctx,
-    _req: ConfigShowRequest,
-) -> Result<ConfigShowAnswer, RpcError> {
-    Err(not_built())
-}
-
-/// `config-sources`: what Akoe proposes for ephor's configuration
-/// (§AR-forge.5, §FS-interfaces.2.3).
-pub async fn config_sources(
-    _ctx: &Ctx,
-    _req: ConfigSourcesRequest,
-) -> Result<ConfigSourcesAnswer, RpcError> {
-    Err(not_built())
+    account
+        .run_async(move |a: &mut AccountCtx| -> BoxFuture<'_, _> {
+            Box::pin(thread::wait_on_actor(a, req))
+        })
+        .await?
 }
