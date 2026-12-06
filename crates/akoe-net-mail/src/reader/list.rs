@@ -99,9 +99,7 @@ impl Read<'_> {
                     }
                     self.present.insert(row.location.clone(), row);
                 } else if complete {
-                    self.cache
-                        .drop_mail_row(&row.location)
-                        .map_err(store_failed)?;
+                    self.drop_row(&row.location, row.headers.message_id.as_ref())?;
                 }
             }
         }

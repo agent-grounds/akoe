@@ -56,6 +56,9 @@ pub(crate) struct Read<'a> {
     /// The present messages the server received on or after the start date.
     pub(crate) on_or_after: BTreeSet<MailLocation>,
     pub(crate) threads: Threads,
+    /// The `Message-ID`s of the rows this read dropped, marked gone where no
+    /// row is left once it finishes.
+    pub(crate) dropped: BTreeSet<NativeId>,
 }
 
 /// The threads step 4 chose, each named by one of its ids.
@@ -107,6 +110,7 @@ pub(crate) async fn observe(
         present: BTreeMap::new(),
         on_or_after: BTreeSet::new(),
         threads: Threads::default(),
+        dropped: BTreeSet::new(),
     };
     let observation = read.run().await?;
     imap.logout().await;
@@ -119,7 +123,25 @@ impl Read<'_> {
         let plan = self.plan()?;
         self.complete(&plan).await?;
         let bodies = self.bodies(&plan).await?;
-        self.report(&plan, &bodies)
+        let observation = self.report(&plan, &bodies)?;
+        // Only now is every declared folder listed, so a moved message has
+        // its row again and is not taken for gone (§AR-networks.4).
+        self.cache
+            .mark_mail_gone(&self.dropped)
+            .map_err(store_failed)?;
+        Ok(observation)
+    }
+
+    /// Drops the index row at `at`, of the message `id`, gone from its
+    /// folder; the message is marked gone only once the read finishes.
+    pub(crate) fn drop_row(
+        &mut self,
+        at: &MailLocation,
+        id: Option<&NativeId>,
+    ) -> Result<(), ReadFailure> {
+        self.cache.drop_mail_row(at).map_err(store_failed)?;
+        self.dropped.extend(id.cloned());
+        Ok(())
     }
 
     /// The listing of `name`, if the scope reads it.

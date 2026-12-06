@@ -7,6 +7,7 @@ mod common;
 mod conformance;
 mod cost;
 mod follow_up;
+mod gone;
 mod kit;
 mod reader;
 mod record;

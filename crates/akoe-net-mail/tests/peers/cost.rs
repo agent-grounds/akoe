@@ -47,6 +47,9 @@ impl ReadCache for Counting {
     fn drop_stale_mail_rows(&mut self, f: &str, v: u32) -> Result<(), CacheError> {
         self.inner.drop_stale_mail_rows(f, v)
     }
+    fn mark_mail_gone(&mut self, ids: &BTreeSet<NativeId>) -> Result<(), CacheError> {
+        self.inner.mark_mail_gone(ids)
+    }
     fn conversation_of(&mut self, id: &NativeId) -> Result<Option<ConversationKey>, CacheError> {
         self.inner.conversation_of(id)
     }

@@ -11,6 +11,7 @@ mod deleted;
 mod five_cases;
 mod generation;
 mod logs;
+mod moved;
 mod names;
 mod own;
 mod read;

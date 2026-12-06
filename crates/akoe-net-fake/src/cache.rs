@@ -25,6 +25,8 @@ pub struct MemoryCache {
     pub labelled: Vec<LabelledThread>,
     /// The addresses the owner has written to.
     pub written_to: BTreeSet<String>,
+    /// The messages marked gone from every folder.
+    pub gone: BTreeSet<NativeId>,
 }
 
 impl ReadCache for MemoryCache {
@@ -60,6 +62,9 @@ impl ReadCache for MemoryCache {
     }
 
     fn put_mail_row(&mut self, row: MailIndexRow) -> Result<(), CacheError> {
+        if let Some(id) = &row.headers.message_id {
+            self.gone.remove(id);
+        }
         self.rows.retain(|r| r.location != row.location);
         self.rows.push(row);
         Ok(())
@@ -67,6 +72,19 @@ impl ReadCache for MemoryCache {
 
     fn drop_mail_row(&mut self, at: &MailLocation) -> Result<(), CacheError> {
         self.rows.retain(|r| &r.location != at);
+        Ok(())
+    }
+
+    fn mark_mail_gone(&mut self, ids: &BTreeSet<NativeId>) -> Result<(), CacheError> {
+        for id in ids {
+            if !self
+                .rows
+                .iter()
+                .any(|r| r.headers.message_id.as_ref() == Some(id))
+            {
+                self.gone.insert(id.clone());
+            }
+        }
         Ok(())
     }
 

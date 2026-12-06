@@ -107,8 +107,9 @@ impl Read<'_> {
                             None => {
                                 let gone = copies.get_mut(id).and_then(VecDeque::pop_front);
                                 if let Some(loc) = gone {
-                                    self.present.remove(&loc);
-                                    self.cache.drop_mail_row(&loc).map_err(store_failed)?;
+                                    let row = self.present.remove(&loc);
+                                    let id = row.and_then(|r| r.headers.message_id);
+                                    self.drop_row(&loc, id.as_ref())?;
                                 }
                             }
                         }

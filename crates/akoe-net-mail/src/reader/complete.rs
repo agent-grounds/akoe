@@ -202,9 +202,7 @@ impl Read<'_> {
                     self.present.insert(row.location.clone(), row.clone());
                     gained.push(row);
                 } else {
-                    self.cache
-                        .drop_mail_row(&row.location)
-                        .map_err(store_failed)?;
+                    self.drop_row(&row.location, row.headers.message_id.as_ref())?;
                 }
             }
         }

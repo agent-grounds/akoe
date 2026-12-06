@@ -131,31 +131,26 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Drops the row of a message gone from its folder (§AR-networks.4). A
-    /// recorded message that leaves no row in any folder is gone from every
-    /// folder the reader declares, and is marked so.
+    /// Drops the row of a message gone from its folder (§AR-networks.4). It
+    /// marks nothing gone, even where no row of the message is left: a read
+    /// drops a row before it lists the folder the message may have moved to,
+    /// and may not get there.
     pub fn drop_mail_row(&self, at: &MailLocation) -> Result<()> {
-        let id: Option<Option<String>> = self
-            .conn()
-            .query_row(
-                "SELECT message_id FROM mail_index
-                 WHERE folder = ?1 AND uidvalidity = ?2 AND uid = ?3",
-                params![at.folder, at.uidvalidity, at.uid],
-                |r| r.get(0),
-            )
-            .optional()?;
-        self.delete_mail_row(at)?;
-        if let Some(Some(id)) = id {
-            self.mark_gone(&id)?;
-        }
-        Ok(())
+        self.delete_mail_row(at)
     }
 
-    /// Marks `id` gone where a reply's header search found it in no declared
-    /// folder, a search that finished; a message with a row is not marked
-    /// (§AR-networks.4).
+    /// Marks `id` gone from every declared folder, where a read that finished
+    /// dropped its last row, or a reply's header search that finished found
+    /// it in no folder. Only a recorded message with no row is marked, so the
+    /// table holds only what a reply could answer (§AR-networks.4).
     pub fn mark_mail_gone(&self, id: &NativeId) -> Result<()> {
-        self.mark_gone(id.as_str())
+        self.conn().execute(
+            "INSERT OR IGNORE INTO mail_gone (native_id)
+             SELECT ?1 WHERE EXISTS (SELECT 1 FROM observed WHERE native_id = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM mail_index WHERE message_id = ?1)",
+            params![S(id)],
+        )?;
+        Ok(())
     }
 
     /// Whether `id` is known gone from every declared folder (§AR-networks.4).
@@ -169,18 +164,6 @@ impl Tx<'_> {
             )
             .optional()?
             .is_some())
-    }
-
-    /// Marks a recorded message that has no row gone; no other is marked, so
-    /// the table holds only what a reply could answer.
-    fn mark_gone(&self, id: &str) -> Result<()> {
-        self.conn().execute(
-            "INSERT OR IGNORE INTO mail_gone (native_id)
-             SELECT ?1 WHERE EXISTS (SELECT 1 FROM observed WHERE native_id = ?1)
-                 AND NOT EXISTS (SELECT 1 FROM mail_index WHERE message_id = ?1)",
-            params![id],
-        )?;
-        Ok(())
     }
 
     fn delete_mail_row(&self, at: &MailLocation) -> Result<()> {
