@@ -70,10 +70,10 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
             }
             continue;
         }
-        if let Some(Action::Expunge { folder, uid }) = &action {
-            if let Some(f) = shared.state().folder_mut(folder) {
-                f.messages.retain(|m| m.uid != *uid);
-            }
+        if let Some(Action::Expunge { folder, uid }) = &action
+            && let Some(f) = shared.state().folder_mut(folder)
+        {
+            f.messages.retain(|m| m.uid != *uid);
         }
         let reply = session
             .execute(&tag, args.get(1..).unwrap_or(&[]), &mut conn)
@@ -84,12 +84,12 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
                 conn.hang().await;
                 return;
             }
-            Some(Action::Unsolicited(line)) => {
-                if conn.write(format!("{line}\r\n").as_bytes()).await.is_err() {
-                    return;
-                }
-            }
             _ => {}
+        }
+        if let Some(Action::Unsolicited(line)) = &action
+            && conn.write(format!("{line}\r\n").as_bytes()).await.is_err()
+        {
+            return;
         }
         if conn.write(&reply.bytes).await.is_err() {
             return;
