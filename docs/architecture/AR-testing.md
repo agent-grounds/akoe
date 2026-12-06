@@ -284,6 +284,13 @@ renews its lease, `messages` answers, and `akoe config show` lists the interval.
   an adapter's timeout would; silence answers `unknown` at once; and steps a
   session left unplayed wait for the next session, until a new scene is
   scripted.
+- A release goes to the calls its kind of hang holds in the order they come,
+  such as `release-headers` to the first held header read, and one scripted
+  before its call comes is kept for that call. A test that waits while the
+  fake holds a call releases every hold it scripted before it asserts,
+  waiting with a check that returns rather than panics: the clients it runs
+  have no timeout and a thread scope joins every thread before a panic leaves
+  it, so a failed wait would hang the test, not fail it.
 - An account runs on the fake only in an `akoed` built with the
   `fake-network` feature, and only while its directory,
   `$AKOE_HOME/fake/<account>/`, exists. No configuration key chooses the fake,
@@ -297,7 +304,7 @@ renews its lease, `messages` answers, and `akoe config show` lists the interval.
 - The fake mail account has no mail index, so its sender reads a reply's
   headers, and a stale refusal's words, from its scripted mailbox.
 
-Source: reading 2026-12-05 and 2026-12-06; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-overview.2](AR-overview.md#2-users-groups-and-sockets), [§FS-privacy.2.1](../functional-spec/FS-privacy.md#21-configuration-secrets-and-record), [§AR-crates.1.1](AR-crates.md#11-what-the-frame-placed-where-the-table-is-silent), [§AR-networks.4](AR-networks.md#4-mail).
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-overview.2](AR-overview.md#2-users-groups-and-sockets), [§FS-privacy.2.1](../functional-spec/FS-privacy.md#21-configuration-secrets-and-record), [§AR-crates.1.1](AR-crates.md#11-what-the-frame-placed-where-the-table-is-silent), [§AR-networks.4](AR-networks.md#4-mail).
 
 ## 5. Kill points
 

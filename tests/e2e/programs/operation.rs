@@ -10,7 +10,8 @@ use std::time::Duration;
 use akoe_model::Timestamp;
 use serde_json::json;
 
-use super::{ACCOUNT, OWNER, Ran, SUPPLIER, Session, eventually, mail, mailbox, records};
+use super::{ACCOUNT, OWNER, Ran, SUPPLIER, Session, mail, mailbox, records};
+use crate::sending::within;
 
 fn operation(s: &Session, which: &[&str]) -> Ran {
     let mut args = vec!["operation", "--account", ACCOUNT];
@@ -92,23 +93,27 @@ fn a_key_tried_again_after_a_definite_failure_answers_its_newest_operation() {
 
 #[test]
 fn an_operation_still_in_flight_has_no_outcome_and_exits_6() {
-    // §FS-interfaces.4.3.1: neither success nor a definite failure.
+    // §FS-interfaces.4.3.1: neither success nor a definite failure. The fake holds the
+    // attempt, so the send is released and joined before anything is asserted.
     let s = Session::new().started();
     s.command(json!({"do": "hang"}));
-    std::thread::scope(|scope| {
+    let (reached, op, sent) = std::thread::scope(|scope| {
         let send = scope.spawn(|| s.send_lead("lead-8", "Eight sacks."));
-        eventually("the attempt to reach the network", || {
-            !records(&s.fake, "submission").is_empty()
-        });
+        let reached = within(|| !records(&s.fake, "submission").is_empty());
         let op = operation(&s, &["--key", "lead-8"]);
-        assert_eq!(op.code, 6, "{op:?}");
-        let view = op.json();
-        assert_eq!(view["outcome"], json!(null), "{view}");
-        assert_eq!(view["state"], json!("attempting"), "{view}");
         s.command(json!({"do": "release", "outcome": "accepted"}));
-        let sent = send.join().unwrap();
-        assert_eq!(sent.code, 0, "{sent:?}");
+        (reached, op, send.join())
     });
+    assert!(
+        reached,
+        "timed out waiting for the attempt to reach the network"
+    );
+    assert_eq!(op.code, 6, "{op:?}");
+    let view = op.json();
+    assert_eq!(view["outcome"], json!(null), "{view}");
+    assert_eq!(view["state"], json!("attempting"), "{view}");
+    let sent = sent.unwrap();
+    assert_eq!(sent.code, 0, "{sent:?}");
     assert_eq!(operation(&s, &["--key", "lead-8"]).code, 0);
 }
 
