@@ -1,13 +1,16 @@
 //! `akoe operation` against the built `akoed`: the example of
 //! §FS-interfaces.4.3 after a crash, its exits by outcome and finding, the
-//! newest operation under a key tried again, and one still in flight
-//! (§FS-interfaces.4.3.1).
+//! newest operation under a key tried again, one still in flight
+//! (§FS-interfaces.4.3.1), and a finding with the evidence beside it
+//! (§FS-interfaces.4.3.2).
 
+use std::os::unix::fs::MetadataExt;
 use std::time::Duration;
 
+use akoe_model::Timestamp;
 use serde_json::json;
 
-use super::{ACCOUNT, Ran, Session, eventually, records};
+use super::{ACCOUNT, OWNER, Ran, SUPPLIER, Session, eventually, mail, mailbox, records};
 
 fn operation(s: &Session, which: &[&str]) -> Ran {
     let mut args = vec!["operation", "--account", ACCOUNT];
@@ -107,4 +110,46 @@ fn an_operation_still_in_flight_has_no_outcome_and_exits_6() {
         assert_eq!(sent.code, 0, "{sent:?}");
     });
     assert_eq!(operation(&s, &["--key", "lead-8"]).code, 0);
+}
+
+#[test]
+fn a_finding_is_printed_with_when_and_by_whom_and_the_evidence_once_a_read_correlates_it() {
+    // §FS-interfaces.4.3.2: `finding`, `found_at`, `found_by_uid`; `evidence` once there is some.
+    let s = Session::new().started();
+    s.command(json!({"do": "unknown", "why": "the connection reset"}));
+    assert_eq!(s.send_lead("lead-12", "Two sacks of Agria.").code, 6);
+    let before = operation(&s, &["1"]).json();
+    for absent in ["finding", "found_at", "found_by_uid", "evidence"] {
+        assert!(before.get(absent).is_none(), "{absent}: {before}");
+    }
+    assert_eq!(s.akoe(&["resolve", ACCOUNT, "1", "sent"]).code, 0);
+    let op = operation(&s, &["1"]);
+    assert_eq!(op.code, 0, "found sent: {op:?}");
+    let view = op.json();
+    assert_eq!(view["outcome"], json!("unknown"), "{view}");
+    assert_eq!(view["finding"], json!("sent"), "{view}");
+    let at = view["found_at"].as_str().unwrap_or_default();
+    assert!(at.parse::<Timestamp>().is_ok(), "RFC 3339: {view}");
+    let me = std::fs::metadata(s.d.home()).unwrap().uid();
+    assert_eq!(
+        view["found_by_uid"],
+        json!(me),
+        "the resolver's uid: {view}"
+    );
+    assert!(
+        view.get("evidence").is_none(),
+        "no read has seen it: {view}"
+    );
+    // The Sent copy is read: its Message-ID is the evidence, the finding unchanged.
+    let sent = s.submitted_ids()[0].clone();
+    let mut own = mail(&sent, OWNER, SUPPLIER, "2026-12-01T09:00:00Z", "");
+    own["words"] = json!("Two sacks of Agria.");
+    s.command(mailbox(&[&sent], vec![own]));
+    let poll = s.akoe(&["wait", "--account", ACCOUNT, "--after", ""]);
+    assert_eq!(poll.code, 0, "{poll:?}");
+    let after = operation(&s, &["1"]).json();
+    assert_eq!(after["evidence"], json!([sent]), "{after}");
+    for kept in ["finding", "found_at", "found_by_uid"] {
+        assert_eq!(after[kept], view[kept], "{kept}: {after}");
+    }
 }

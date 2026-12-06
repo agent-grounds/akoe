@@ -1,8 +1,8 @@
 //! `akoe backup`, `akoe restore` and `akoe release-restore` against the built
 //! `akoed`: the example of §FS-record.2.3, played through `akoe-forge` as
 //! ephor's `p` and through `akoe` as crop-warden's program states, with the
-//! answers §FS-interfaces.4.1.1, §FS-interfaces.4.3 and §FS-interfaces.4.4
-//! give a restored account.
+//! answers §FS-interfaces.4.1.1, §FS-interfaces.4.3, §FS-interfaces.4.3.2 and
+//! §FS-interfaces.4.4 give a restored account.
 
 use serde_json::{Value, json};
 
@@ -128,7 +128,15 @@ fn a_restored_account_answers_what_its_copy_holds_and_holds_the_rest_until_relea
         assert_eq!(op.code, 6, "never 5: {op:?}");
         let view = op.json();
         assert_eq!(view["operation"], json!(null), "{view}");
-        assert!(view["note"].as_str().unwrap().contains(&date), "{view}");
+        // §FS-interfaces.4.3.2: the operation's note, never the reply's.
+        assert_eq!(
+            view["note"],
+            json!(format!(
+                "restored from a copy of {date}; this operation may have been admitted after \
+                 the copy; check what was sent since and run akoe release-restore mail-sourcing"
+            )),
+            "{view}"
+        );
     }
     let wait = s.akoe(&["wait", "--account", ACCOUNT, "--after", &cursor]);
     assert_eq!(wait.code, 0, "a cursor from before the restore: {wait:?}");
