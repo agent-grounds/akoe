@@ -85,7 +85,15 @@ impl Tx<'_> {
             });
         }
         let generation = Generation::merged(self.generation(ca)?, self.generation(cb)?);
-        let canonical = ca.min(cb);
+        let (canonical, joining) = (ca.min(cb), ca.max(cb));
+        // A mail thread's room lives on its set's canonical row: the set keeps
+        // the canonical's, or takes the joining set's (§AR-store.2.2).
+        self.conn().execute(
+            "UPDATE conversation
+             SET room = (SELECT room FROM conversation WHERE key = ?2 AND native IS NULL)
+             WHERE key = ?1 AND room IS NULL AND native IS NULL",
+            params![i(canonical.0), i(joining.0)],
+        )?;
         self.conn().execute(
             "UPDATE conversation SET canonical = ?1 WHERE canonical IN (?2, ?3)",
             params![i(canonical.0), i(ca.0), i(cb.0)],

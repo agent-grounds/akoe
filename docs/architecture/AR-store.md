@@ -219,6 +219,10 @@ Source: reading 2026-12-05; [§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-sou
 - **Label room.** A mail thread's room is written once, on its set's canonical
   conversation, when the actor records the first operation with a label
   `accepted` or found `sent` ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)).
+  Every row of the set reports that room. A merge keeps the canonical's room,
+  or carries the joining set's onto the canonical where it has none; where
+  both have one, the canonical's stays, since the store keeps no time a room
+  was set (reading 2026-12-06).
 - **Scope version.** The version a thread was selected under is a 32-bit FNV-1a
   digest of the scope's choices, its start date and its network's choices, not
   its name and not the owner's identities, encoded by hand so it stays the same

@@ -79,3 +79,42 @@ fn the_account_keeps_the_grant_s_expiry() {
     tx.set_grant_expiry(None).unwrap();
     assert_eq!(tx.account().unwrap().grant_expires_at, None);
 }
+
+#[test]
+fn every_row_of_a_merged_mail_thread_reports_its_one_label_room() {
+    // §AR-store.2.2: a mail thread's room is written once, on its set's canonical conversation,
+    // and every row of the set reports it (§AR-store.2).
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let room = |label: &str| -> Room { p(&format!("mail:owner@example.org/label/{label}")) };
+    let rooms = |keys: &[_]| -> Vec<Option<Room>> {
+        keys.iter()
+            .map(|k| tx.conversation_known(*k).unwrap().room)
+            .collect()
+    };
+    // Labelled through the row that joined, after the merge.
+    let (a, _) = mail_thread(&tx, "2026-11-01T08:00:00Z");
+    let (b, _) = mail_thread(&tx, "2026-11-01T09:00:00Z");
+    tx.merge(a, b, at("2026-11-01T10:00:00Z")).unwrap();
+    assert!(tx.set_label_room(b, &room("Billing")).unwrap());
+    assert_eq!(
+        rooms(&[a, b]),
+        [Some(room("Billing")), Some(room("Billing"))]
+    );
+    // Labelled before the merge, on the row that joins: the set keeps that room.
+    let (c, _) = mail_thread(&tx, "2026-11-02T08:00:00Z");
+    let (d, _) = mail_thread(&tx, "2026-11-02T09:00:00Z");
+    assert!(tx.set_label_room(d, &room("Orders")).unwrap());
+    tx.merge(c, d, at("2026-11-02T10:00:00Z")).unwrap();
+    assert!(!tx.set_label_room(c, &room("Other")).unwrap());
+    assert_eq!(rooms(&[c, d]), [Some(room("Orders")), Some(room("Orders"))]);
+    // Both labelled before the merge: the canonical's stays.
+    let (e, _) = mail_thread(&tx, "2026-11-03T08:00:00Z");
+    let (f, _) = mail_thread(&tx, "2026-11-03T09:00:00Z");
+    assert!(tx.set_label_room(e, &room("Deals")).unwrap());
+    assert!(tx.set_label_room(f, &room("Leads")).unwrap());
+    tx.merge(e, f, at("2026-11-03T10:00:00Z")).unwrap();
+    assert_eq!(rooms(&[e, f]), [Some(room("Deals")), Some(room("Deals"))]);
+    let seen: Vec<Room> = tx.rooms_seen().unwrap().into_iter().map(|r| r.0).collect();
+    assert_eq!(seen, [room("Billing"), room("Deals"), room("Orders")]);
+}
