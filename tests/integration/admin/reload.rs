@@ -1,13 +1,20 @@
 //! `reload` through `akoed`: the accounts a changed configuration adds are
 //! started, the ones it drops stopped and the ones whose file changed
 //! restarted, and every other account's actor runs on; a configuration that
-//! does not load changes nothing (§AR-rpc.2, §AR-overview.3, §AR-overview.5).
+//! does not load changes nothing; a pairing waiting on its person holds no
+//! account, so a reload meanwhile restarts it at once (§AR-rpc.2,
+//! §AR-overview.3, §AR-overview.5, §AR-overview.5.1).
 
-use akoe_rpc::request::StatusRequest;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use akoe_rpc::answer_admin::{PairProgress, PairReply};
+use akoe_rpc::request::{PairRequest, ReloadRequest, StatusRequest};
+use akoe_rpc::{ClientError, ErrorCode};
 use akoe_testkit::Akoed;
 use serde_json::json;
 
-use super::{MAIL_ME, json, lines, ran};
+use super::{MAIL_ME, daemon, json, lines, ran};
 
 fn mail(name: &str, folder: &str) -> String {
     format!(
@@ -116,4 +123,51 @@ fn a_configuration_that_does_not_load_is_refused_whole() {
     );
     assert_eq!(names(&d), ["mail-me"]);
     assert_eq!(lines(&d, "actor stopped", "mail-me"), 0);
+}
+
+#[test]
+fn a_pairing_at_its_prompt_holds_no_account_and_a_reload_restarts_it_at_once() {
+    // §AR-overview.5.1: pair takes the account again once the person confirms.
+    let mut d = daemon();
+    d.start().unwrap();
+    let (asked, go) = (mpsc::channel(), mpsc::channel::<()>());
+    let (asked_tx, asked_rx) = asked;
+    let (go_tx, go_rx) = go;
+    let pairing = {
+        let c = d.client();
+        std::thread::spawn(move || {
+            let request = PairRequest {
+                account: "mail-me".parse().unwrap(),
+            };
+            c.pair(request, |p| match p {
+                PairProgress::Prompt { secret: true, .. } => {
+                    asked_tx.send(()).unwrap();
+                    go_rx.recv().unwrap();
+                    Some(PairReply::Text {
+                        text: String::new(),
+                    })
+                }
+                _ => None,
+            })
+        })
+    };
+    asked_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the password prompt");
+    // mail-me's file changes while the person has not answered.
+    let edited = MAIL_ME.replace("archive = \"Archive\"", "archive = \"Old\"");
+    d.write_config(super::MAIN, &[("mail-me", &edited)])
+        .unwrap();
+    let reloaded = d
+        .client()
+        .with_timeout(Duration::from_secs(10))
+        .call(ReloadRequest {});
+    go_tx.send(()).unwrap();
+    let reloaded = reloaded.expect("the reload does not wait on the pairing");
+    assert_eq!(reloaded.changed, ["mail-me".parse().unwrap()]);
+    match pairing.join().unwrap() {
+        Err(ClientError::Rpc(e)) => assert_eq!(e.code, ErrorCode::Refused, "{}", e.message),
+        other => panic!("an empty password is refused: {other:?}"),
+    }
+    assert_eq!(names(&d), ["mail-me"]);
 }

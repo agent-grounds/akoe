@@ -31,7 +31,6 @@ use crate::server::{Ctx, PairIo};
 /// Pairs the mail account `account`, as the files on disk declare it.
 pub(super) async fn pair(
     ctx: &Ctx,
-    handle: &AccountHandle,
     disk: &Config,
     account: akoe_config::Account,
     io: &mut PairIo<'_>,
@@ -61,7 +60,7 @@ pub(super) async fn pair(
         .count("folders", listed.len() as u64)
         .info();
     let identity = address(&account)?;
-    check_identity(handle, &identity).await?;
+    check_identity(&ctx.daemon.account(&name)?, &identity).await?;
     let today = ctx.daemon.clock().now().date();
     let picked = choices::ask(io, &listed, existing.as_ref().map(|s| &s.scope), today).await?;
     let scope_name: ScopeName = match &existing {
@@ -99,12 +98,14 @@ pub(super) async fn pair(
         _ => return Err(off_script()),
     }
     let _reshaping = RESHAPE.lock().await;
+    // The account as it runs now: a reload meanwhile may have restarted it.
+    let handle = ctx.daemon.account(&name)?;
     let layout = ctx.daemon.layout();
     let written = write::account_file(layout, &activated)?;
     write::secret(layout, &name, &password)
         .map_err(|e| RpcError::internal(format!("the secret was not written: {e}")))?;
-    record_identity(handle, identity.clone()).await?;
-    take_in_place(ctx, handle, &written, &name).await?;
+    record_identity(&handle, identity.clone()).await?;
+    take_in_place(ctx, &handle, &written, &name).await?;
     Line::new("paired").account(&name).info();
     Ok(PairAnswer {
         account: name,

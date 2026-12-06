@@ -885,6 +885,17 @@ Source: V-A07, V-A16, V-A21, matters V-A03, matters V-A05, matters V-A14, matter
   finish; every other account runs on, told the owner's identities anew. An
   account that does not open is answered last, as a defect naming it, once the
   rest is applied.
+- The wait for what an account's actor holds is bounded (reading 2026-12-06):
+  an account still busy after 60 seconds, such as one whose attempt has not
+  ended, runs on as it was, and `akoe reload` or `akoe restore` answers it last
+  as a defect, `<account>: its actor was still busy after 60 seconds; it runs
+  on as it was, not restarted` (or `not restored`), so the command can be run
+  again; a restore leaves that account's store untouched. While an account is
+  out for its restart, a request for it is answered `cannot-vouch`, `cannot
+  vouch: the account is restarting; ask again`, never `no such account`, and
+  `akoe backup` waits for the restart to end rather than leave the account
+  out of the copy. A person answering `akoe pair`'s questions holds up no
+  `reload`, `restore` or `backup`.
 - `akoe status` says a keeper vouches while it holds its lease and no gap is
   unacknowledged. A reader vouches only by a read that completes during a
   request ([§FS-record.1.2](FS-record.md#12-the-read-is-the-observation)), which `akoe status` does not make, so it says a

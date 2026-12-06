@@ -36,12 +36,17 @@ pub(crate) fn soon(ctx: &AccountCtx) {
 }
 
 /// Starts the timer: a pass over every account now, and again every period.
+/// It holds only the account it is passing over, so a restart of another
+/// never waits on it (§AR-overview.5.1).
 pub fn spawn_timer(daemon: Daemon) -> JoinHandle<()> {
     let every = period();
     tokio::spawn(async move {
         loop {
-            for account in daemon.accounts() {
-                pass(&account).await;
+            let accounts: Vec<_> = daemon.accounts().iter().map(|a| a.downgrade()).collect();
+            for weak in accounts {
+                if let Some(account) = weak.upgrade() {
+                    pass(&account).await;
+                }
             }
             tokio::time::sleep(every).await;
         }

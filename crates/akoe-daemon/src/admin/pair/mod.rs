@@ -8,7 +8,10 @@
 //! the person confirms ([`write`]). Pairing by OAuth, and pairing any chat
 //! network, is refused as not in this build, before anything is asked. The
 //! account is paired as the files on disk declare it now, so an edit made
-//! with `sudoedit` before pairing, such as a `ca_file`, counts.
+//! with `sudoedit` before pairing, such as a `ca_file`, counts. A pairing
+//! holds no account's actor while it waits on its person: it reaches the
+//! account by name for each visit, so a `reload` or `restore` meanwhile never
+//! waits on the person (§AR-overview.5.1).
 
 mod choices;
 mod mail;
@@ -21,14 +24,12 @@ use akoe_rpc::request::PairRequest;
 use akoe_rpc::{NotFoundOf, RpcError};
 
 use super::refused;
-use crate::actor::AccountHandle;
 use crate::server::{Ctx, PairIo};
 
 /// `pair`: pair and activate an account, a person's act (§FS-privacy.1,
 /// §FS-record.7, §AR-rpc.1.1).
 pub async fn pair(
     ctx: &Ctx,
-    account: &AccountHandle,
     req: PairRequest,
     io: &mut PairIo<'_>,
 ) -> Result<PairAnswer, RpcError> {
@@ -44,7 +45,7 @@ pub async fn pair(
         .ok_or_else(|| RpcError::not_found(NotFoundOf::Account, &req.account))?;
     match declared.network {
         Network::Mail => match declared.mail.as_ref().map(|m| m.auth) {
-            Some(MailAuth::AppPassword) => mail::pair(ctx, account, &disk, declared, io).await,
+            Some(MailAuth::AppPassword) => mail::pair(ctx, &disk, declared, io).await,
             Some(MailAuth::OAuth) => Err(not_in_this_build("pairing by OAuth")),
             None => Err(refused("the account has no [mail] table; nothing written")),
         },

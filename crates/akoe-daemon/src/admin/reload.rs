@@ -10,7 +10,11 @@
 //! moved them (§FS-names.4.2). A changed account's actor finishes
 //! what it holds before its store is opened again, so an attempt in flight
 //! records its outcome and recovery never sees it half done (§AR-ledger.4);
-//! each account opened runs recovery as at start (§AR-overview.5).
+//! each account opened runs recovery as at start (§AR-overview.5). The wait
+//! is bounded: an actor still busy after it is put back running as it was,
+//! its old entry kept in the configuration so the next `reload` sees the file
+//! changed again, and it is answered last as not restarted
+//! (§AR-overview.5.1).
 
 use akoe_config::Config;
 use akoe_model::AccountName;
@@ -18,7 +22,7 @@ use akoe_rpc::RpcError;
 use akoe_rpc::answer_admin::ReloadAnswer;
 use akoe_rpc::request::ReloadRequest;
 
-use super::{RESHAPE, refused};
+use super::{RESHAPE, refused, restart_wait, still_busy};
 use crate::actor;
 use crate::daemon::Daemon;
 use crate::log::Line;
@@ -71,12 +75,17 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
         .chain(&answer.changed)
         .cloned()
         .collect();
-    for actor in daemon.take(&out) {
-        actor.stop().await;
-    }
     let (mut started, mut failed) = (Vec::new(), Vec::new());
+    let mut busy: Vec<AccountName> = Vec::new();
+    for actor in daemon.take(&out) {
+        if let Err(running) = actor.stop_within(restart_wait()).await {
+            busy.push(running.handle.name().clone());
+            failed.push(still_busy(running.handle.name(), "restarted"));
+            started.push(running);
+        }
+    }
     for name in answer.started.iter().chain(&answer.changed) {
-        let Some(account) = new.account(name) else {
+        let Some(account) = new.account(name).filter(|_| !busy.contains(name)) else {
             continue;
         };
         match startup::open_account(
@@ -96,7 +105,18 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
         .filter(|a| !answer.started.contains(&a.name) && !answer.changed.contains(&a.name))
         .map(|a| (a.clone(), new.owner_identities(a.network)))
         .collect();
-    for left in daemon.install(new, started) {
+    // A busy actor runs on with the entry it was started with.
+    let mut installed = new;
+    for name in &busy {
+        let Some(before) = old.account(name) else {
+            continue;
+        };
+        match installed.accounts.iter_mut().find(|a| &a.name == name) {
+            Some(entry) => *entry = before.clone(),
+            None => installed.accounts.push(before.clone()),
+        }
+    }
+    for left in daemon.install(installed, started) {
         left.stop().await;
     }
     for handle in daemon.accounts() {

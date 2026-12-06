@@ -9,6 +9,10 @@
 //! the store marks it restored, so it admits nothing new until a person runs
 //! `release-restore` (§AR-ledger.2). Every other account keeps answering. The
 //! directory is the person's, made absolute by `akoe` (§FS-interfaces.7.1).
+//! A backup waits for a `reload`, `restore` or pairing under way, so it never
+//! misses an account out for a restart; a restore whose account's actor is
+//! still busy after the bounded wait leaves that account running as it was,
+//! its store untouched, and answers it as not restored (§AR-overview.5.1).
 
 use std::path::{Path, PathBuf};
 
@@ -18,7 +22,7 @@ use akoe_rpc::answer_admin::FilesAnswer;
 use akoe_rpc::request::{BackupRequest, RestoreRequest};
 use akoe_store::{STORE_FILE, Store};
 
-use super::{RESHAPE, refused};
+use super::{RESHAPE, refused, restart_wait, still_busy};
 use crate::actor;
 use crate::log::Line;
 use crate::server::Ctx;
@@ -33,6 +37,8 @@ pub fn copy_path(dir: &Path, account: &AccountName) -> PathBuf {
 /// `backup`: copy every account's record (§FS-record.2.3).
 pub async fn backup(ctx: &Ctx, req: BackupRequest) -> Result<FilesAnswer, RpcError> {
     let dir = absolute(&req.directory)?;
+    // Every account is in place: none is out for a restart while this holds.
+    let _reshaping = RESHAPE.lock().await;
     let accounts = ctx.daemon.accounts();
     let files: Vec<PathBuf> = accounts.iter().map(|a| copy_path(&dir, a.name())).collect();
     if let Some(taken) = files.iter().find(|f| f.exists()) {
@@ -74,13 +80,19 @@ pub async fn restore(ctx: &Ctx, req: RestoreRequest) -> Result<FilesAnswer, RpcE
         )));
     }
     let names: Vec<AccountName> = copies.iter().map(|(a, _)| a.name.clone()).collect();
+    let (mut files, mut started, mut failed) = (Vec::new(), Vec::new(), Vec::new());
+    let mut busy: Vec<AccountName> = Vec::new();
     for running in daemon.take(&names) {
-        running.stop().await;
+        if let Err(running) = running.stop_within(restart_wait()).await {
+            // Its store is still open: the copy is not put under it.
+            busy.push(running.handle.name().clone());
+            failed.push(still_busy(running.handle.name(), "restored"));
+            started.push(running);
+        }
     }
     let layout = daemon.layout();
     let now = daemon.clock().now();
-    let (mut files, mut started, mut failed) = (Vec::new(), Vec::new(), Vec::new());
-    for (account, copy) in &copies {
+    for (account, copy) in copies.iter().filter(|(a, _)| !busy.contains(&a.name)) {
         let path = layout.record_dir(&account.name).join(STORE_FILE);
         match Store::restore(copy, &path, now) {
             Ok(_) => {

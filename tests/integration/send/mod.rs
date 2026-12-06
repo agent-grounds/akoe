@@ -16,6 +16,7 @@ mod mail;
 mod operation;
 mod reply;
 mod reply_to;
+mod restart;
 mod restore;
 mod second;
 mod send_key;
