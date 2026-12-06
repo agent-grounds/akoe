@@ -452,6 +452,11 @@ all four messages.
   before it: a refused fetch is no message gone, a refused search no empty
   folder and no copy missing from Sent, a refused label `STORE` no label set,
   and a refused `CAPABILITY` no server without `MOVE` (reading 2026-12-06).
+  The other way round, an untagged `NO` or `BAD` refuses nothing: it is a
+  warning (RFC 3501 7.1.2), such as the quota alert a server sends as
+  `EXAMINE` or `SELECT` opens a folder, and a command it came during
+  finishes on its tagged `OK`, so a read, settle or Sent filing is not failed
+  for as long as the warning lasts (reading 2026-12-07).
 - **Copies** (step 6). A message listed in more than one place, delivered
   twice or in both INBOX and the archive, has its body read from its first
   present copy in reading order. Where that copy's `BODY.PEEK` returns

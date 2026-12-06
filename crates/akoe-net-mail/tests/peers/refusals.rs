@@ -153,6 +153,43 @@ async fn a_refused_search_or_label_store_leaves_the_follow_up_owed() {
     }
 }
 
+/// An untagged `NO` or `BAD` while a folder opens is a warning, such as the
+/// quota alert Cyrus sends on `SELECT` and `EXAMINE` (RFC 3501 7.1.2), and
+/// only the tagged `OK` decides the step: the read, settle and the Sent
+/// filing each go on as without it (§AR-networks.4.1).
+#[tokio::test]
+async fn an_untagged_warning_while_a_folder_opens_refuses_nothing() {
+    let warnings = [
+        "* NO [ALERT] Mailbox is at 92% of quota",
+        "* BAD Line too long, ignored",
+    ];
+    for line in warnings {
+        let warn = || Action::Unsolicited(line.to_owned());
+        let w = World::new().await;
+        question_and_answer(&w);
+        w.imap.fault(Fault::new("EXAMINE", warn()));
+        let filtered = scope(Some("2026-11-05"), MailSelection::Filtered);
+        let o = observe_fresh(&w, &filtered).await.expect(line);
+        assert_eq!(o.conversations[0].messages.len(), 2, "{line}");
+        let w = World::new().await;
+        k12(&w);
+        let mut settler = w.adapter().settler;
+        w.imap.fault(Fault::new("SELECT", warn()));
+        assert_eq!(
+            settler.settle(&thread(vec![])).await,
+            Settle::Settled,
+            "{line}"
+        );
+        assert_eq!(w.imap.folder("Archive").unwrap().messages.len(), 2);
+        let w = World::new().await;
+        let f = frozen(&w, 7);
+        w.imap.fault(Fault::new("EXAMINE \"Sent\"", warn()));
+        let mut sender = w.adapter().sender;
+        sender.follow_up(&filing(&f)).await.expect(line);
+        assert_eq!(w.imap.folder("Sent").unwrap().messages.len(), 1, "{line}");
+    }
+}
+
 /// A `LIST` the server answers `NO` or `BAD` did not finish, so pairing
 /// fails rather than offer no folder to choose from (§AR-networks.4.1).
 #[tokio::test]
