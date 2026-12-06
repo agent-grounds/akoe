@@ -26,7 +26,7 @@ fn bo_copied() -> Vec<u8> {
         .from("Bo <bo@supplier.example.org>")
         .to("owner@example.org")
         .cc("\"Sales\" <sales>, \"john doe\"@supplier.example.org, \
-             bo@example..org, Cy <cy@example.org>, Dee <\"dee smith\"@supplier.example.org>")
+             bo@supplier..example.org, Cy <cy@example.org>, Dee <\"dee smith\"@supplier.example.org>")
         .subject("Order 7")
         .date("Tue, 10 Nov 2026 09:14:00 +0000")
         .text("Ready on Friday.")
@@ -125,7 +125,7 @@ async fn every_recipient_the_frozen_headers_name_is_an_envelope_recipient() {
     );
     let unaddressable = Frozen {
         bytes: b"From: owner@example.org\r\nTo: orders@supplier.example.org\r\n\
-            Cc: bo@example..org\r\nSubject: x\r\n\r\nhi\r\n"
+            Cc: bo@supplier..example.org\r\nSubject: x\r\n\r\nhi\r\n"
             .to_vec(),
         native_id: None,
     };
