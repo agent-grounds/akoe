@@ -16,7 +16,7 @@ use futures::TryStreamExt;
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
 
-use akoe_model::Timestamp;
+use akoe_model::{NativeId, Timestamp};
 
 use crate::settings::{MailSettings, Secret, Security};
 use crate::tls::{self, TlsError};
@@ -118,9 +118,21 @@ pub(crate) fn uid_set(uids: &[u32]) -> String {
     out.join(",")
 }
 
-/// A string as an IMAP quoted string.
-pub(crate) fn quote(s: &str) -> String {
+fn escaped(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// A native id as an IMAP quoted string; a native id holds no control
+/// character, so it cannot end the command line it is written into.
+pub(crate) fn quote_id(id: &NativeId) -> String {
+    escaped(id.as_str())
+}
+
+/// Text as an IMAP quoted string, or `None` where it holds a control
+/// character: a quoted string carries no CR or LF (RFC 3501 section 9), and
+/// one written raw would end the command and start another.
+pub(crate) fn quote(s: &str) -> Option<String> {
+    (!s.chars().any(char::is_control)).then(|| escaped(s))
 }
 
 /// The answers of one `UID FETCH` with one entry per UID, in the order the
@@ -454,6 +466,23 @@ mod tests {
     fn uid_sets_are_compact() {
         assert_eq!(uid_set(&[4015, 4012, 4016, 4017]), "4012,4015:4017");
         assert_eq!(uid_set(&[7]), "7");
-        assert_eq!(quote("<a\"1@x>"), "\"<a\\\"1@x>\"");
+        assert_eq!(quote("<a\"1@x>").unwrap(), "\"<a\\\"1@x>\"");
+        let id: NativeId = "<a\"1@x>".parse().unwrap();
+        assert_eq!(quote_id(&id), "\"<a\\\"1@x>\"");
+    }
+
+    #[test]
+    fn no_quoted_string_carries_a_line_break() {
+        // §AR-networks.4.1: a label with CR LF would start a command of its own.
+        for s in [
+            "Leads\r\nA1 UID MOVE 1:* Trash",
+            "a\nb",
+            "a\rb",
+            "a\0b",
+            "a\tb",
+        ] {
+            assert_eq!(quote(s), None, "{s:?}");
+        }
+        assert_eq!(quote("Café \\ \"x\"").unwrap(), "\"Café \\\\ \\\"x\\\"\"");
     }
 }

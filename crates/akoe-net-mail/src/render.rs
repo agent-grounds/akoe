@@ -22,6 +22,7 @@ use akoe_model::payload::Payload;
 use akoe_net::send::{Admitted, Frozen, ReplyContext};
 
 use crate::headers::is_digest;
+use crate::imap::quote;
 use crate::settings::MailSettings;
 
 fn unrenderable(what: &str) -> Refusal {
@@ -172,6 +173,12 @@ fn draft<'a>(op: &'a Admitted, owner: &[String]) -> Result<Draft<'a>, Refusal> {
 
 /// Renders `op` into frozen bytes and its `Message-ID` (§AR-networks.4).
 pub(crate) fn render(_settings: &MailSettings, op: &Admitted) -> Result<Frozen, Refusal> {
+    if let Payload::Send(s) = &op.payload
+        && s.label.as_deref().is_some_and(|l| quote(l).is_none())
+    {
+        // A label is written into an IMAP command line on Gmail (§AR-networks.4.1).
+        return Err(unrenderable("the label holds a control character"));
+    }
     let owner: Vec<String> = op.owner.iter().map(|p| p.as_str().to_owned()).collect();
     let d = draft(op, &owner)?;
     if d.to.is_empty() && d.cc.is_empty() {

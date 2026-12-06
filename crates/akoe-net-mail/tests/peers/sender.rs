@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use akoe_model::diagnosis::Refusal;
 use akoe_model::mail::MailHeaders;
 use akoe_model::operation::OperationKind;
 use akoe_model::payload::{Payload, SendPayload};
@@ -112,6 +113,33 @@ async fn a_new_mail_takes_its_recipients_and_a_bad_one_is_refused() {
     let mut bare = reply(9);
     bare.context = None;
     assert!(sender.render(&bare).is_err());
+}
+
+/// A label is written into an IMAP command line on Gmail, which a line break
+/// would end; one holding a control character is refused at rendering, so
+/// nothing is admitted (§AR-networks.4, §AR-ledger.2 step 8).
+#[tokio::test]
+async fn a_label_holding_a_control_character_is_refused_at_rendering() {
+    let w = World::new().await;
+    let sender = w.adapter().sender;
+    for label in ["Leads\r\nA1 UID MOVE 1:* Trash\r\nX", "Leads\n", "Le\0ads"] {
+        let mut op = reply(10);
+        op.kind = OperationKind::Send;
+        op.context = None;
+        op.payload = Payload::Send(SendPayload {
+            to: vec!["orders@supplier.example.org".into()],
+            cc: vec![],
+            subject: Some("Seed potatoes".into()),
+            label: Some(label.into()),
+            body: "Do you have 40 kg?".into(),
+            reply_to: None,
+        });
+        assert_eq!(
+            sender.render(&op).unwrap_err(),
+            Refusal::Unrenderable("the label holds a control character".into()),
+            "{label:?}"
+        );
+    }
 }
 
 /// One attempt, one connection: the server's 250 to the final dot is
@@ -281,4 +309,36 @@ async fn gmail_files_its_own_copy_and_takes_a_label() {
     );
     let stored = w.imap.folder("Sent").unwrap();
     assert!(stored.messages[0].labels.contains("suppliers"));
+}
+
+/// A label already owed that holds a line break, as one admitted before
+/// rendering refused it, never reaches the command line: the follow-up does
+/// not finish, and no command but the reader's own reaches the server
+/// (§AR-networks.4, §FS-privacy.2.2).
+#[tokio::test]
+async fn a_label_with_a_line_break_never_reaches_the_imap_line() {
+    let w = World::with(
+        akoe_testkit::ImapConfig {
+            gmail: true,
+            ..Default::default()
+        },
+        Default::default(),
+    )
+    .await;
+    let f = frozen(&w, 7);
+    w.imap
+        .deliver("Sent", f.bytes.clone(), "2026-11-12T10:00:00Z");
+    let mut settings = w.settings();
+    settings.server = Server::Gmail;
+    let mut sender = akoe_net_mail::MailAdapter::new(settings).sender;
+    let label = FollowUp {
+        kind: FollowUpKind::Label {
+            label: "Leads\r\nA1 UID MOVE 1:* Trash\r\nX".into(),
+        },
+        ..filing(&f)
+    };
+    assert!(sender.follow_up(&label).await.is_err());
+    let log = w.log();
+    assert!(log.lines().is_empty(), "{:?}", log.lines());
+    assert_eq!(w.imap.folder("Sent").unwrap().messages.len(), 1);
 }

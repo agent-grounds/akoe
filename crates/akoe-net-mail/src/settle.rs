@@ -16,12 +16,13 @@
 
 use std::collections::BTreeSet;
 
+use akoe_model::NativeId;
 use akoe_model::diagnosis::SettleRefusal;
 use akoe_net::settle::{Settle, ThreadRef};
 
 use crate::MoveKnown;
 use crate::headers::is_digest;
-use crate::imap::{Imap, ImapError, quote};
+use crate::imap::{Imap, ImapError, quote_id};
 use crate::settings::{MailSettings, Server};
 
 /// How many ids one settle search names.
@@ -41,10 +42,10 @@ fn not_indexed() -> Settle {
 }
 
 /// `OR`ed `HEADER Message-ID` searches for `ids`.
-fn ids_query(ids: &[&str]) -> String {
+fn ids_query(ids: &[&NativeId]) -> String {
     let keys: Vec<String> = ids
         .iter()
-        .map(|id| format!("HEADER Message-ID {}", quote(id)))
+        .map(|id| format!("HEADER Message-ID {}", quote_id(id)))
         .collect();
     let mut q = keys.last().cloned().unwrap_or_default();
     for k in keys.iter().rev().skip(1) {
@@ -102,11 +103,10 @@ async fn run(
     if !offered {
         return Settle::Refused(SettleRefusal::NoMove);
     }
-    let searchable: Vec<&str> = thread
+    let searchable: Vec<&NativeId> = thread
         .message_ids
         .iter()
         .filter(|id| !is_digest(id))
-        .map(|id| id.as_str())
         .collect();
     // Only the index can find a message without a Message-ID: a row where
     // settle leaves messages, Sent or the archive, shows one already there.
@@ -169,8 +169,12 @@ mod tests {
 
     #[test]
     fn settle_searches_every_id_it_holds() {
+        let (a, b) = (
+            "<a@example.org>".parse().unwrap(),
+            "<b@example.org>".parse().unwrap(),
+        );
         assert_eq!(
-            ids_query(&["<a@example.org>", "<b@example.org>"]),
+            ids_query(&[&a, &b]),
             "OR HEADER Message-ID \"<a@example.org>\" HEADER Message-ID \"<b@example.org>\""
         );
     }

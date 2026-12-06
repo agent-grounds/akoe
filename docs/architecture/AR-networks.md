@@ -386,6 +386,10 @@ all four messages.
   nothing, the copy is gone from its folder and the next present copy is read,
   so a live thread leaves a message out only when none of its copies is left
   (reading 2026-12-06).
+- **Labels.** A Gmail label is written into the `UID STORE` command line as a
+  quoted string, which carries no CR or LF, so rendering refuses a label
+  holding any control character, and a label follow-up never writes one
+  (reading 2026-12-06).
 - **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
   SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 

@@ -15,7 +15,7 @@ use akoe_model::mail::MailHeaders;
 use akoe_net::observation::ReadFailure;
 
 use crate::headers::{self, is_digest};
-use crate::imap::{Imap, quote};
+use crate::imap::{Imap, quote_id};
 use crate::settings::MailSettings;
 
 /// The folders searched, in order, each with whether it is Sent.
@@ -35,7 +35,7 @@ fn folders(s: &MailSettings) -> Vec<(String, bool)> {
 /// The first folder holding `id`, whether it is Sent, and the message's UID;
 /// the folder is left open.
 async fn find(imap: &mut Imap, s: &MailSettings, id: &NativeId) -> Option<(bool, u32)> {
-    let query = format!("HEADER Message-ID {}", quote(id.as_str()));
+    let query = format!("HEADER Message-ID {}", quote_id(id));
     for (folder, sent) in folders(s) {
         imap.examine(&folder).await.ok()?;
         let found = imap.search(&query).await.ok()?;
