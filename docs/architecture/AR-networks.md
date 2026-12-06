@@ -296,6 +296,12 @@ rows it dropped that have no row left: it lists incoming before the archive,
 so a read cut between the two has dropped the row of a message the owner
 archived and not yet put its new one, and that message is not gone
 ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), [§FS-record.1.2](../functional-spec/FS-record.md#12-the-read-is-the-observation); reading 2026-12-07).
+A read marks any only where it listed every folder of the account's mail
+scopes, incoming, Sent and archives alike. On an account whose scopes read
+different incoming folders, one scope's read cannot see a message that moved
+into a folder only another reads, so it marks none, and a reply whose newest
+message then has no row searches every declared folder, finding the message or
+proving it gone (reading 2026-12-07).
 A search that finds no copy is not a fetch that does not finish: the actor
 marks the message gone and runs admission again, on the newest message still
 there. So a reply in a thread whose newest message was deleted answers the one

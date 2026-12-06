@@ -114,3 +114,79 @@ fn a_thread_settled_under_one_source_and_labelled_later_is_reported_whole_by_the
     assert_eq!(k1["room"], SUPPLIERS);
     assert_eq!(words(k1), ["How many?", "Ten."], "{k1:#}");
 }
+
+/// [`SPLIT`], with the label's source also reading `Suppliers`, where a server
+/// rule files the suppliers' mail; the direct source reads INBOX alone.
+const SPLIT_FOLDERS: &str = r#"name = "all"
+folders = ["INBOX"]
+sent = "Sent"
+archive = "Archive"
+selection = "all-delivered"
+labels = "none"
+
+[[scope]]
+provider = "mail-me-sourcing"
+name = "sourcing"
+folders = ["INBOX", "Suppliers"]
+sent = "Sent"
+archive = "Archive/Sourcing"
+selection = "all-delivered"
+labels = ["suppliers"]
+"#;
+
+#[test]
+fn a_mail_moved_into_a_folder_only_the_other_source_reads_is_still_the_one_a_reply_answers() {
+    // §FS-sending.11.1: "A mail moved to another folder the scope reads ... is not
+    // deleted", and the reply "still answers the newest message the last answer
+    // showed", though the direct source, which never reads Suppliers, read since.
+    let mut w = World::with(ImapConfig::default(), SPLIT_FOLDERS);
+    w.peers.imap.create("Archive/Sourcing", 10);
+    w.peers.imap.create("Suppliers", 11);
+    w.d.start().unwrap();
+    let sourcing = source_block("mail-me-sourcing", "akoe-forge", "mail-me", "sourcing", 60);
+    let lead = [
+        "--to",
+        SUPPLIER,
+        "--subject",
+        "Lead 12",
+        "--label",
+        "suppliers",
+    ];
+    let (code, sent) = w.send("lead-12", "Can you quote 40 crates?", &lead);
+    assert_eq!(code, 0, "{sent}");
+    let data = String::from_utf8_lossy(&w.peers.smtp.submissions()[0].data).into_owned();
+    let id = data
+        .lines()
+        .find_map(|l| l.strip_prefix("Message-ID: "))
+        .expect("the mail carries its Message-ID")
+        .trim()
+        .to_owned();
+    let bo = "Bo <bo@supplier.example.org>";
+    let quote = to_owner(
+        "<q1@supplier.example.org>",
+        bo,
+        "Re: Lead 12",
+        "Four euros.",
+    )
+    .in_reply_to(&id)
+    .references(&id);
+    let at = from_now(60);
+    let uid = w.deliver("INBOX", &quote, &at);
+    let rooms = w.messages_of(&sourcing).unwrap();
+    let k1 = find(&rooms, "k1");
+    assert_eq!(words(k1), ["Can you quote 40 crates?", "Four euros."]);
+    // A server rule files Bo's quote into Suppliers; the direct source reads next.
+    w.peers.imap.expunge("INBOX", uid);
+    w.deliver("Suppliers", &quote, &at);
+    assert_eq!(ids(&w.refresh()), Vec::<String>::new());
+    let target = descriptor(k1).to_string();
+    let (code, sent) = w.send("k1-reply", "Forty, then.", &["--reply-to", &target]);
+    assert_eq!(code, 0, "{sent}");
+    let data = String::from_utf8_lossy(&w.peers.smtp.submissions()[1].data).into_owned();
+    for line in [
+        "In-Reply-To: <q1@supplier.example.org>",
+        "To: bo@supplier.example.org",
+    ] {
+        assert!(data.contains(line), "no {line:?} in {data}");
+    }
+}
