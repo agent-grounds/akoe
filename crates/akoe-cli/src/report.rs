@@ -7,6 +7,7 @@
 //! connect exits 69 naming the socket; one the socket's permissions refused is
 //! told to run the same command as `sudo -u akoe` (§AR-overview.2).
 
+use std::borrow::Cow;
 use std::fmt;
 use std::io::{self, Write};
 
@@ -79,6 +80,28 @@ pub fn error_line(who: &Who, e: &ClientError, command: &str) -> (String, u8) {
         },
     };
     (text, e.exit_code())
+}
+
+/// `text` as the one line stderr carries (§FS-interfaces.4.5): a line break
+/// is written `\n`, and any other control character escaped, such as `\t` or
+/// `\u{1b}`, so words a diagnosis quotes end no line and reach no terminal.
+pub fn one_line(text: &str) -> Cow<'_, str> {
+    if !text.chars().any(char::is_control) {
+        return Cow::Borrowed(text);
+    }
+    let mut line = String::with_capacity(text.len() + 8);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\r' && chars.peek() == Some(&'\n') {
+            continue;
+        }
+        if c.is_control() {
+            line.extend(c.escape_debug());
+        } else {
+            line.push(c);
+        }
+    }
+    Cow::Owned(line)
 }
 
 fn refused_line_for(who: &Who, message: &str) -> String {
@@ -174,6 +197,16 @@ mod tests {
             error_line(&Who::Akoe, &denied, &typed).0,
             "akoe: /run/akoe/admin.sock: permission denied; run it as sudo -u akoe akoe retire \
              mail-me:k1"
+        );
+    }
+
+    #[test]
+    fn a_line_escapes_every_control_character_and_keeps_the_rest() {
+        // §FS-interfaces.4.5: one line, and no escape sequence reaches a terminal.
+        assert!(matches!(one_line("\"€1,000\" C:\\x"), Cow::Borrowed(_)));
+        assert_eq!(
+            one_line("a\r\nb\nc\rd\te\x1b]0;x\x07\u{85}\0"),
+            r"a\nb\nc\rd\te\u{1b}]0;x\u{7}\u{85}\0"
         );
     }
 

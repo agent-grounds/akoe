@@ -782,6 +782,12 @@ Source: reading 2026-12-05; [§FS-interfaces.4.4](FS-interfaces.md#44-akoe-wait)
 
 - The four program commands print their answer as one JSON line on stdout. A
   failure is one line on stderr.
+- A failure stays one line whatever it quotes, such as the newer message a
+  stale refusal names ([§FS-sending.5.7](FS-sending.md#57-what-a-refusal-says)): a line break in it is written `\n`,
+  and any other control character escaped, such as `\t` or `\u{1b}`, so an
+  outsider's words neither end the line nor send an escape sequence to the
+  terminal. `akoe-forge`'s note quotes them whole, as JSON escapes them
+  (reading 2026-12-07).
 - A refusal is `<account>: refused: <diagnosis>`, a network's rejection
   `<account>: rejected: <message>`, and a source that cannot vouch, something
   not found, or a defect in `akoed`, `<account>: <message>`. A command that
@@ -806,7 +812,7 @@ Source: reading 2026-12-05; [§FS-interfaces.4.4](FS-interfaces.md#44-akoe-wait)
   message: the label is empty`, and nothing is admitted or sent (reading
   2026-12-06).
 
-Source: reading 2026-12-05 and 2026-12-06; [§FS-interfaces.4](FS-interfaces.md#4-the-command-line-for-programs), [§FS-privacy.2.2](FS-privacy.md#22-akoes-own-unix-user).
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; [§FS-interfaces.4](FS-interfaces.md#4-the-command-line-for-programs), [§FS-privacy.2.2](FS-privacy.md#22-akoes-own-unix-user), [§FS-sending.5.7](FS-sending.md#57-what-a-refusal-says).
 
 ## 5. Labels are the sender's act
 

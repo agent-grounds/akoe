@@ -326,7 +326,9 @@ refused reply's note, a refusal says why:
 
 `<words>` are a message's words with the space around them trimmed: on mail,
 the whole text Akoe reads from the server for the newer message, and
-`at <time>` in their place when they cannot be read there. Where Akoe still
+`at <time>` in their place when they cannot be read there. On `akoe`'s line
+their line breaks and other control characters are escaped
+([§FS-interfaces.4.5](FS-interfaces.md#45-what-akoe-prints-when-it-fails), reading 2026-12-07). Where Akoe still
 holds an accepted operation's words, the refusal quotes them as well,
 `operation <n> was accepted: "<words>"`, as [§FS-sending.4](FS-sending.md#4-the-thread-generation)'s first example
 names "Can you deliver by Friday?". Since the blocked and stale tests run
@@ -336,7 +338,7 @@ different payload at the generation of an operation still being attempted
 is refused `blocked: operation <n> is being attempted`, as [§FS-sending.5.4](FS-sending.md#54-a-used-generation-refuses-a-different-payload)'s
 example is.
 
-Source: reading 2026-12-05 and 2026-12-06; [§FS-sending.5](FS-sending.md#5-admission), [§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes), [§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content), [§FS-sending.4](FS-sending.md#4-the-thread-generation), [§FS-sending.5.4](FS-sending.md#54-a-used-generation-refuses-a-different-payload).
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; [§FS-sending.5](FS-sending.md#5-admission), [§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes), [§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content), [§FS-sending.4](FS-sending.md#4-the-thread-generation), [§FS-sending.5.4](FS-sending.md#54-a-used-generation-refuses-a-different-payload), [§FS-interfaces.4.5](FS-interfaces.md#45-what-akoe-prints-when-it-fails).
 
 ## 6. The five cases
 
