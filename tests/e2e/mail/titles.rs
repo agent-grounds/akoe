@@ -47,8 +47,13 @@ fn the_title_is_the_subject_of_the_current_first_message() {
     assert_eq!(ids(&answer), ["k1"]);
     assert_eq!(find(&answer, "k1")["title"], "Crates");
     assert_eq!(words(find(&answer, "k1")), ["How many?", "Twelve."]);
+    // §FS-record.6.3: the deleted first message leaves the row k1 with a new first
+    // message and title, which ephor, recognising a thread by it, reads as a new thread.
     w.peers.imap.expunge("INBOX", uid);
-    assert_eq!(find(&w.refresh(), "k1")["title"], "Re: Crates");
+    let answer = w.refresh();
+    assert_eq!(ids(&answer), ["k1"]);
+    assert_eq!(find(&answer, "k1")["title"], "Re: Crates");
+    assert_eq!(words(find(&answer, "k1")), ["Twelve."]);
 }
 
 #[test]

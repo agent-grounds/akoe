@@ -35,6 +35,9 @@ pub async fn config_show(ctx: &Ctx, _req: ConfigShowRequest) -> Result<ConfigSho
 }
 
 fn show(ctx: &mut AccountCtx) -> Result<AccountConfig, RpcError> {
+    // The line is the network's, so an account not paired yet states it too
+    // (§FS-record.6.3).
+    let cannot = ctx.network_facts().as_ref().map(cannot_report);
     let tx = ctx.store.read().map_err(failed)?;
     let rooms_seen = tx
         .rooms_seen()
@@ -71,7 +74,7 @@ fn show(ctx: &mut AccountCtx) -> Result<AccountConfig, RpcError> {
         unsupported_threads,
         senders: ctx.config.senders.clone(),
         replies: ctx.config.replies,
-        cannot_report: ctx.facts.as_ref().map(cannot_report).unwrap_or_default(),
+        cannot_report: cannot.unwrap_or_default(),
         acknowledged_gaps,
     })
 }
