@@ -1,5 +1,6 @@
 # Every push and pull request: format, lints, every test layer that runs with
-# the fakes, and the gates (AR-testing.9). The toolchain comes from
+# the fakes, and the gates (AR-testing.9); the layers that need more run in
+# nightly.yml (AR-testing.9.2). The toolchain comes from
 # rust-toolchain.toml; grund and fissile are pinned, so a release of either
 # never moves a gate underneath work in flight.
 name: ci

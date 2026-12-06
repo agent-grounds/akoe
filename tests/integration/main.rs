@@ -5,9 +5,11 @@
 //! [`read_views`] drive the read path on the fake network, scripted through
 //! [`script`]; [`send`] drives its send path, on the fake network and the
 //! test mail servers; [`admin`] runs the person's commands on the admin
-//! socket; the rest lands with the parts they join.
+//! socket; [`ci`] holds the workflows to what they must run; the rest lands
+//! with the parts they join.
 
 mod admin;
+mod ci;
 mod daemon;
 mod ephor_schema;
 mod read_keeper;

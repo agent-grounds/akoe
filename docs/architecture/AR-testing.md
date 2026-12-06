@@ -454,6 +454,41 @@ pull request.
 
 Source: reading 2026-12-05; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-crates.3](AR-crates.md#3-the-toolchain).
 
+### 9.2 The nightly run
+
+`.github/workflows/nightly.yml` runs the layers a pull request skips. It runs
+every night on main's head, by hand (`workflow_dispatch`) on the commit a
+release is cut from, and from a release workflow that calls it
+(`workflow_call`); never on a push or a pull request. Each of its jobs sets the
+switch that makes its layer run:
+
+- `loop` fetches ephor at the commit `tests/ephor.pin` names, read from the
+  file so that moving the pin moves the job, into the runner's temporary
+  directory rather than the checkout, so the repository scan
+  ([§FS-privacy.3](../functional-spec/FS-privacy.md#3-the-repository-holds-nothing-personal)) never reads ephor's files. It sets `AKOE_EPHOR_SRC` to
+  that clone and `AKOE_EPHOR_REQUIRED=1` ([§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send)), so a loop that
+  cannot run fails instead of passing as skipped.
+- `network` sets `AKOE_NETWORK_TESTS=1` on a runner with podman and openssl.
+- `install` runs the install test of [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec) with `AKOE_INSTALL_TESTS=1`,
+  on a runner whose C library is no newer than the image's, since the binaries
+  it installs are the runner's build.
+
+Every job runs `cargo test --workspace --locked`, narrowed by a test-name
+filter after `--` and never by `--test`: `--test` builds none of the binaries
+the harness starts, which belong to other crates of the workspace.
+
+Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send).
+
+### 9.3 The docs name the gates CI runs
+
+`README.md` and `AGENTS.md` name each command `ci.yml` runs on a pull request,
+as the workflow writes it, and the grund and fissile versions it pins, and no
+other version of either. An integration test holds them to the workflow, so a
+gate or a pin that moves takes the docs with it, and a contributor who follows
+them runs what CI runs, with the grund that reads the managed block.
+
+Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-testing.9.1](AR-testing.md#91-the-gates-are-pinned).
+
 ## 10. The addressed-room proof
 
 A WhatsApp room read with `addressed` ([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)) is proved live in a
