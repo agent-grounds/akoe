@@ -536,6 +536,11 @@ Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply
   participant's header. Only the sender's own address refuses the reply,
   `cannot render the message: the sender's address does not parse`, since
   then there is no one to answer (reading 2026-12-07).
+- A newest message whose `Message-ID` holds a byte past 7-bit, as a sender
+  on an internationalized domain may write it, is not named in the reply's
+  `In-Reply-To` or `References`, where a 7-bit header could carry it only
+  mangled: the reply names the conversation's other ids, and stays in the
+  conversation in Akoe's record (reading 2026-12-07).
 - The newest message is the newest one the answer shows. A mail deleted from
   the server is no longer read ([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)) and is never the one a reply
   answers, so a reply in a thread whose newest message was deleted answers the

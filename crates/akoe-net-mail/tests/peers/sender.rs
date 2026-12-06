@@ -83,6 +83,32 @@ async fn a_reply_is_rendered_as_reply_all_with_its_message_id() {
     assert_eq!(m.body_text(0).unwrap().trim(), "Thanks, confirmed.");
 }
 
+/// A reply to a mail whose `Message-ID` is 8-bit, as a sender on an SMTPUTF8
+/// domain writes it, leaves that id out of `In-Reply-To` and `References`, as
+/// it leaves a digest out: written there it would go out as an RFC 2047
+/// encoded word, which no reader takes for an id, and the parent would be lost
+/// from the chain. The 7-bit ids stay, and the bytes stay 7-bit
+/// (§AR-networks.4.1, §FS-sending.11).
+#[tokio::test]
+async fn a_reply_to_an_eight_bit_id_leaves_it_out_of_the_threading_headers() {
+    let w = World::new().await;
+    let mut op = reply(11);
+    let Some(ReplyContext::Mail(h)) = &mut op.context else {
+        unreachable!()
+    };
+    h.message_id = Some("<1@m\u{fc}nchen.example.org>".parse().unwrap());
+    h.references = vec![
+        "<0@example.org>".parse().unwrap(),
+        "<\u{fffd}t\u{fffd}@spam.example.org>".parse().unwrap(),
+    ];
+    let f = w.adapter().sender.render(&op).unwrap();
+    let head = String::from_utf8_lossy(&f.bytes);
+    assert!(f.bytes.is_ascii() && !head.contains("=?"), "{head}");
+    let m = MessageParser::default().parse(&f.bytes).unwrap();
+    assert!(m.in_reply_to().is_empty(), "{:?}", m.in_reply_to());
+    assert_eq!(m.references().as_text(), Some("0@example.org"));
+}
+
 /// A new mail goes where `--to` and `--cc` say; one with no recipient, or
 /// a reply with no headers to answer, is refused before any byte is sent.
 #[tokio::test]

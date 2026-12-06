@@ -388,7 +388,13 @@ all four messages.
   carries 7-bit only (RFC 3501 section 9), and a server holding to that
   answers `BAD`, which would leave every read of the folder unfinished until
   the message left it. Such a message is found as a digest is, through the
-  listing and the index (reading 2026-12-07).
+  listing and the index (reading 2026-12-07). Nor is it written into a reply's
+  `In-Reply-To` or `References`, as a digest is not: a 7-bit header carries it
+  only as an RFC 2047 encoded word, which no reader takes for an id, so the
+  reply would start a new thread and drop the parent from the chain. The
+  reply carries the thread's 7-bit ids, and the record threads it by its own
+  `Message-ID`, which joins the conversation when it is admitted
+  (reading 2026-12-07).
 - **Akoe's own ids.** The `Message-ID` Akoe assigns is
   `<akoe.<operation>.<16 hex digits>@<domain>>`, the domain the from
   address's, written in ASCII: a domain past it, as `müller.example.org` is,

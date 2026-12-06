@@ -22,7 +22,7 @@ use akoe_model::mail::MailHeaders;
 use akoe_model::payload::Payload;
 use akoe_net::send::{Admitted, Frozen, ReplyContext};
 
-use crate::headers::is_digest;
+use crate::headers::searchable;
 use crate::imap::quote;
 use crate::settings::MailSettings;
 
@@ -87,8 +87,10 @@ pub(crate) fn reply_all(h: &MailHeaders, owner: &[String]) -> (Vec<String>, Vec<
     (to, cc)
 }
 
-/// The `References` of a reply: the newest message's, then its id, with any
-/// digest Akoe made left out, since no other client knows it.
+/// The `References` of a reply: the newest message's, then its id, less any
+/// digest Akoe made, since no other client knows it, and any 8-bit id, which
+/// lettre would write as an RFC 2047 encoded word that no reader takes for an
+/// id (§AR-networks.4.1).
 fn references(h: &MailHeaders) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let parent = h.message_id.iter();
@@ -97,7 +99,7 @@ fn references(h: &MailHeaders) -> Vec<String> {
     } else {
         h.references.iter().chain(parent)
     };
-    for id in ids.filter(|id| !is_digest(id)) {
+    for id in ids.filter(|id| searchable(id)) {
         if !out.iter().any(|o| o == id.as_str()) {
             out.push(id.as_str().to_owned());
         }
@@ -223,7 +225,7 @@ pub(crate) fn render(_settings: &MailSettings, op: &Admitted) -> Result<Frozen, 
         b = b.cc(mailbox(a)?);
     }
     if let Some(h) = d.parent {
-        if let Some(parent) = h.message_id.as_ref().filter(|id| !is_digest(id)) {
+        if let Some(parent) = h.message_id.as_ref().filter(|id| searchable(id)) {
             b = b.in_reply_to(parent.as_str().to_owned());
         }
         let refs = references(h);
