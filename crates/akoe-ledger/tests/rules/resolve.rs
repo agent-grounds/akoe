@@ -93,6 +93,27 @@ async fn a_finding_of_not_sent_frees_the_generation() {
     assert_eq!(h.attempts(), 2);
 }
 
+/// §AR-ledger.6 and §AR-ledger.3: a person's finding of `sent` on a mail sent
+/// with `--label` notes the label for the thread's room, as acceptance would
+/// (§FS-names.3.3); `unknown` notes nothing, and neither does `not-sent`.
+#[tokio::test]
+async fn a_finding_of_sent_notes_the_label_and_not_sent_does_not() {
+    for (finding, labels) in [
+        (Finding::Sent, vec!["suppliers".to_owned()]),
+        (Finding::NotSent, vec![]),
+    ] {
+        let mut h = Harness::mail(41);
+        h.next_unknown();
+        let lead = send("lead-12-outreach-1", "40 sacks");
+        assert_eq!(answered(h.press(&lead).await).outcome, Outcome::Unknown);
+        let k = h.store.op(41).conversation;
+        assert_eq!(h.store.state.conversations[&k].labels, Vec::<String>::new());
+        let at = t("2026-10-13T15:00:00Z");
+        resolve(&mut h.store, OperationNumber(41), finding, 0, at).unwrap();
+        assert_eq!(h.store.state.conversations[&k].labels, labels, "{finding}");
+    }
+}
+
 /// §FS-sending.7's example and §AR-store.3: a key whose newest operation is
 /// `unknown` answers `unknown`; once found `not-sent`, the same key and
 /// payload are tried again as a new operation in the same conversation.
