@@ -25,7 +25,7 @@ fn msg(id: &str, from: &str) -> Vec<u8> {
 
 /// §AR-networks.4's settle example: a supplier's two messages in INBOX and
 /// the owner's answer in Sent.
-fn k12(w: &World) -> (u32, u32) {
+pub(crate) fn k12(w: &World) -> (u32, u32) {
     let a = w.imap.deliver(
         "INBOX",
         msg("<s1@supplier.example.org>", "orders@supplier.example.org"),
@@ -45,7 +45,7 @@ fn k12(w: &World) -> (u32, u32) {
     (a, b)
 }
 
-fn thread(indexed: Vec<MailLocation>) -> ThreadRef {
+pub(crate) fn thread(indexed: Vec<MailLocation>) -> ThreadRef {
     ThreadRef {
         conversation: ConversationKey(12),
         message_ids: [

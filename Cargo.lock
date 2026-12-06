@@ -174,7 +174,6 @@ dependencies = [
  "akoe-testkit",
  "async-imap",
  "async-trait",
- "futures",
  "lettre",
  "mail-parser",
  "rcgen",

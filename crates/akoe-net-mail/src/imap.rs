@@ -3,23 +3,31 @@
 //!
 //! Nothing here retries: a step that does not finish is an error, and the
 //! caller fails the whole observation, the settle or the follow-up with it
-//! (§FS-record.1.2). No async-imap type leaves this module
-//! (§FS-interfaces.6).
+//! (§FS-record.1.2). A step finishes only on its own tagged `OK`: a `NO` or
+//! `BAD` refuses it, whatever untagged answers came first (§AR-networks.4.1).
+//! async-imap's helpers for `CAPABILITY`, `LIST`, `UID SEARCH`, `UID FETCH`
+//! and `UID STORE` end at the tagged answer without reading its status, so
+//! those commands are sent and their answers read here ([`Imap::run`]). No
+//! async-imap type leaves this module (§FS-interfaces.6).
 
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::time::Duration;
 
-use async_imap::types::Flag;
+use async_imap::imap_proto::{Capability, MailboxDatum, Response, Status};
 use async_imap::{Authenticator, Client, Session};
-use futures::TryStreamExt;
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
 
-use akoe_model::{NativeId, Timestamp};
+use akoe_model::NativeId;
 
 use crate::settings::{MailSettings, Secret, Security};
 use crate::tls::{self, TlsError};
+
+mod answers;
+
+pub(crate) use answers::Fetched;
+use answers::{attribute_text, fetched, merge, server_text};
 
 /// Why an IMAP step failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -34,7 +42,8 @@ pub(crate) enum ImapError {
     /// The server refused the login.
     #[error("the server refused the login")]
     Login,
-    /// The server answered `NO` or `BAD`.
+    /// The server answered `NO` or `BAD`; for a command [`Imap::run`] sends,
+    /// with the text after the status as the server sent it.
     #[error("the server refused: {0}")]
     Refused(String),
     /// The step did not finish: a timeout, a dropped connection, a reply
@@ -51,17 +60,6 @@ impl From<async_imap::error::Error> for ImapError {
             other => ImapError::Unfinished(other.to_string()),
         }
     }
-}
-
-/// What one `FETCH` answer carried.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Fetched {
-    pub(crate) uid: u32,
-    pub(crate) flags: Vec<String>,
-    pub(crate) internal_date: Option<Timestamp>,
-    pub(crate) size: Option<u32>,
-    pub(crate) header: Option<Vec<u8>>,
-    pub(crate) body: Option<Vec<u8>>,
 }
 
 type Stream = TlsStream<TcpStream>;
@@ -135,44 +133,6 @@ pub(crate) fn quote(s: &str) -> Option<String> {
     (!s.chars().any(char::is_control)).then(|| escaped(s))
 }
 
-/// The answers of one `UID FETCH` with one entry per UID, in the order the
-/// UIDs first came. A server may send another session's change to a message
-/// as an untagged `FETCH` of its own during the command (RFC 3501 7.4.2),
-/// carrying only `FLAGS`, so each item is taken from whichever answer carries
-/// it, and the flags from the last answer that carries any or nothing else.
-fn merge(fetched: Vec<Fetched>) -> Vec<Fetched> {
-    let mut out: Vec<Fetched> = Vec::with_capacity(fetched.len());
-    for f in fetched {
-        let Some(m) = out.iter_mut().find(|m| m.uid == f.uid) else {
-            out.push(f);
-            continue;
-        };
-        let bare =
-            f.header.is_none() && f.body.is_none() && f.internal_date.is_none() && f.size.is_none();
-        if !f.flags.is_empty() || bare {
-            m.flags = f.flags;
-        }
-        m.internal_date = m.internal_date.or(f.internal_date);
-        m.size = m.size.or(f.size);
-        m.header = m.header.take().or(f.header);
-        m.body = m.body.take().or(f.body);
-    }
-    out
-}
-
-fn flag_text(f: Flag<'_>) -> String {
-    match f {
-        Flag::Seen => "\\Seen".to_owned(),
-        Flag::Answered => "\\Answered".to_owned(),
-        Flag::Flagged => "\\Flagged".to_owned(),
-        Flag::Deleted => "\\Deleted".to_owned(),
-        Flag::Draft => "\\Draft".to_owned(),
-        Flag::Recent => "\\Recent".to_owned(),
-        Flag::MayCreate => "\\*".to_owned(),
-        Flag::Custom(c) => c.into_owned(),
-    }
-}
-
 impl Imap {
     /// Connects, secures and logs in; refuses before any credential where TLS
     /// does not verify (§FS-privacy.1).
@@ -230,58 +190,75 @@ impl Imap {
         })
     }
 
-    /// The server's capabilities, in upper case.
-    pub(crate) async fn capabilities(&mut self) -> Result<BTreeSet<String>, ImapError> {
+    /// Sends `command` and hands every answer before its own tagged one to
+    /// `each`. Only that tagged `OK` finishes the step: a `NO` or `BAD` is a
+    /// refusal carrying the server's text, whatever came before it, so a
+    /// refused search is never an empty one and a refused fetch never a
+    /// message gone (§AR-networks.4.1).
+    async fn run<F>(&mut self, command: &str, mut each: F) -> Result<(), ImapError>
+    where
+        F: FnMut(&Response<'_>) + Send,
+    {
         let s = &mut self.session;
         timed(self.timeout, async {
-            let caps = s.capabilities().await?;
-            Ok(caps
-                .iter()
-                .map(|c| match c {
-                    async_imap::types::Capability::Atom(a) => a.to_ascii_uppercase(),
-                    async_imap::types::Capability::Imap4rev1 => "IMAP4REV1".to_owned(),
-                    async_imap::types::Capability::Auth(a) => format!("AUTH={a}"),
-                })
-                .collect())
+            let id = s.run_command(command).await?;
+            loop {
+                let answer = s
+                    .read_response()
+                    .await
+                    .map_err(|e| ImapError::Unfinished(e.to_string()))?
+                    .ok_or_else(|| ImapError::Unfinished("the connection closed".to_owned()))?;
+                match answer.parsed() {
+                    Response::Done { tag, status, .. } if *tag == id => {
+                        return match status {
+                            Status::Ok => Ok(()),
+                            Status::No | Status::Bad => {
+                                Err(ImapError::Refused(server_text(answer.borrow_owner())))
+                            }
+                            other => Err(ImapError::Unfinished(format!("tagged {other:?}"))),
+                        };
+                    }
+                    other => each(other),
+                }
+            }
         })
         .await
+    }
+
+    /// The server's capabilities, in upper case.
+    pub(crate) async fn capabilities(&mut self) -> Result<BTreeSet<String>, ImapError> {
+        let mut caps = BTreeSet::new();
+        self.run("CAPABILITY", |r| {
+            if let Response::Capabilities(listed) = r {
+                caps.extend(listed.iter().map(|c| match c {
+                    Capability::Atom(a) => a.to_ascii_uppercase(),
+                    Capability::Imap4rev1 => "IMAP4REV1".to_owned(),
+                    Capability::Auth(a) => format!("AUTH={a}"),
+                }));
+            }
+        })
+        .await?;
+        Ok(caps)
     }
 
     /// Every folder the server lists, with the attributes it gives each, in
     /// upper case, such as `\SENT` (RFC 6154); pairing offers them
     /// (§FS-record.7).
     pub(crate) async fn list(&mut self) -> Result<Vec<(String, Vec<String>)>, ImapError> {
-        use async_imap::types::NameAttribute as A;
-        let s = &mut self.session;
-        timed(self.timeout, async {
-            let names: Vec<_> = s.list(Some(""), Some("*")).await?.try_collect().await?;
-            Ok(names
-                .iter()
-                .map(|n| {
-                    let attributes = n
-                        .attributes()
-                        .iter()
-                        .map(|a| match a {
-                            A::NoInferiors => "\\NOINFERIORS".to_owned(),
-                            A::NoSelect => "\\NOSELECT".to_owned(),
-                            A::Marked => "\\MARKED".to_owned(),
-                            A::Unmarked => "\\UNMARKED".to_owned(),
-                            A::All => "\\ALL".to_owned(),
-                            A::Archive => "\\ARCHIVE".to_owned(),
-                            A::Drafts => "\\DRAFTS".to_owned(),
-                            A::Flagged => "\\FLAGGED".to_owned(),
-                            A::Junk => "\\JUNK".to_owned(),
-                            A::Sent => "\\SENT".to_owned(),
-                            A::Trash => "\\TRASH".to_owned(),
-                            A::Extension(e) => e.to_ascii_uppercase(),
-                            _ => String::new(),
-                        })
-                        .collect();
-                    (n.name().to_owned(), attributes)
-                })
-                .collect())
+        let mut out = Vec::new();
+        self.run("LIST \"\" *", |r| {
+            if let Response::MailboxData(MailboxDatum::List {
+                name_attributes,
+                name,
+                ..
+            }) = r
+            {
+                let attributes = name_attributes.iter().map(attribute_text).collect();
+                out.push((name.to_string(), attributes));
+            }
         })
-        .await
+        .await?;
+        Ok(out)
     }
 
     /// Opens `folder` read-only with `EXAMINE` and returns its UIDVALIDITY.
@@ -318,11 +295,14 @@ impl Imap {
 
     /// `UID SEARCH <query>` in the open folder.
     pub(crate) async fn search(&mut self, query: &str) -> Result<BTreeSet<u32>, ImapError> {
-        let s = &mut self.session;
-        timed(self.timeout, async {
-            Ok(s.uid_search(query).await?.into_iter().collect())
+        let mut found = BTreeSet::new();
+        self.run(&format!("UID SEARCH {query}"), |r| {
+            if let Response::MailboxData(MailboxDatum::Search(uids)) = r {
+                found.extend(uids.iter().copied());
+            }
         })
-        .await
+        .await?;
+        Ok(found)
     }
 
     /// `UID FETCH <uids> <items>` in the open folder; answers for UIDs not
@@ -335,32 +315,15 @@ impl Imap {
         if uids.is_empty() {
             return Ok(Vec::new());
         }
-        let set = uid_set(uids);
-        let s = &mut self.session;
-        let fetches = timed(self.timeout, async {
-            let stream = s.uid_fetch(&set, items).await?;
-            Ok(stream.try_collect::<Vec<_>>().await?)
+        let mut out = Vec::new();
+        self.run(&format!("UID FETCH {} {items}", uid_set(uids)), |r| {
+            if let Response::Fetch(_, attributes) = r
+                && let Some(f) = fetched(attributes).filter(|f| uids.contains(&f.uid))
+            {
+                out.push(f);
+            }
         })
         .await?;
-        let mut out = Vec::new();
-        for f in fetches {
-            let Some(uid) = f.uid.filter(|u| uids.contains(u)) else {
-                continue;
-            };
-            let internal_date = f.internal_date().and_then(|d| {
-                let nanos = i128::from(d.timestamp()) * 1_000_000_000
-                    + i128::from(d.timestamp_subsec_nanos());
-                Timestamp::from_unix_nanos(nanos)
-            });
-            out.push(Fetched {
-                uid,
-                flags: f.flags().map(flag_text).collect(),
-                internal_date,
-                size: f.size,
-                header: f.header().map(<[u8]>::to_vec),
-                body: f.body().map(<[u8]>::to_vec),
-            });
-        }
         Ok(merge(out))
     }
 
@@ -373,14 +336,8 @@ impl Imap {
 
     /// `UID STORE <uids> <query>` in the open folder: a Gmail label only.
     pub(crate) async fn uid_store(&mut self, uids: &[u32], query: &str) -> Result<(), ImapError> {
-        let set = uid_set(uids);
-        let s = &mut self.session;
-        timed(self.timeout, async {
-            let stream = s.uid_store(&set, query).await?;
-            stream.try_collect::<Vec<_>>().await?;
-            Ok(())
-        })
-        .await
+        self.run(&format!("UID STORE {} {query}", uid_set(uids)), |_| {})
+            .await
     }
 
     /// `APPEND <folder> <flags> {bytes}`.
@@ -420,47 +377,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn answers_for_one_uid_are_merged_whichever_comes_first() {
-        // §AR-networks.4: a flags-only answer neither hides a header nor a body.
-        let full = Fetched {
-            uid: 4012,
-            flags: vec![],
-            internal_date: Some("2026-11-10T09:14:03Z".parse().unwrap()),
-            size: Some(900),
-            header: Some(b"Subject: Crates\r\n".to_vec()),
-            body: Some(b"Ten crates.".to_vec()),
-        };
-        let seen = Fetched {
-            uid: 4012,
-            flags: vec!["\\Seen".into()],
-            ..Fetched::default()
-        };
-        let other = Fetched {
-            uid: 4013,
-            ..full.clone()
-        };
-        for answers in [
-            vec![seen.clone(), full.clone(), other.clone()],
-            vec![full.clone(), seen.clone(), other.clone()],
-        ] {
-            let m = merge(answers);
-            assert_eq!(m.iter().map(|f| f.uid).collect::<Vec<_>>(), [4012, 4013]);
-            assert_eq!(m[0].header, full.header);
-            assert_eq!(m[0].body, full.body);
-            assert_eq!(m[0].internal_date, full.internal_date);
-            assert_eq!(m[0].size, Some(900));
-            assert_eq!(m[0].flags, ["\\Seen"]);
-        }
-        // A later answer that clears every flag is the newest word on them.
-        let unseen = Fetched {
-            uid: 4012,
-            ..Fetched::default()
-        };
-        let m = merge(vec![full.clone(), seen, unseen]);
-        assert!(m[0].flags.is_empty());
-    }
 
     #[test]
     fn uid_sets_are_compact() {

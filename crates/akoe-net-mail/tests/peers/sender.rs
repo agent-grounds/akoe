@@ -50,7 +50,7 @@ fn reply(number: u64) -> Admitted {
     }
 }
 
-fn frozen(w: &World, number: u64) -> Frozen {
+pub(crate) fn frozen(w: &World, number: u64) -> Frozen {
     w.adapter().sender.render(&reply(number)).unwrap()
 }
 
@@ -273,7 +273,7 @@ async fn a_server_offering_no_starttls_is_rejected_though_it_never_answers_quit(
     );
 }
 
-fn filing(f: &Frozen) -> FollowUp {
+pub(crate) fn filing(f: &Frozen) -> FollowUp {
     FollowUp {
         operation: OperationNumber(7),
         kind: FollowUpKind::SentFiling {
