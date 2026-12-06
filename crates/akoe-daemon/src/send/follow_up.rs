@@ -8,15 +8,23 @@
 //! it appends, so a filing whose `APPEND` may have been stored is not filed
 //! twice. One pass runs per account at a time. A pass runs right after an
 //! acceptance, once at start for what an earlier run left pending, and then on
-//! a timer over every account the daemon holds.
+//! a timer over every account the daemon holds, each account's pass on a task
+//! of its own, so a network that keeps one pass waiting holds back no other
+//! account's. A pass holds the account's actor only for its visits, never
+//! while a follow-up waits on the network, so a restart of the account never
+//! waits on it; it starts no follow-up once it has run a period, and goes
+//! round again for follow-ups owed meanwhile only after a round in which each
+//! one it tried finished (§AR-ledger.3.1, §AR-overview.5.1).
 
 use std::time::Duration;
 
 use akoe_ledger::follow_up::{self, Pending};
 use akoe_net::Sender;
+use akoe_rpc::RpcError;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
-use crate::actor::{AccountCtx, AccountHandle};
+use crate::actor::{AccountCtx, WeakHandle};
 use crate::daemon::Daemon;
 use crate::log::Line;
 
@@ -29,24 +37,22 @@ pub const EVERY_ENV: &str = "AKOE_FOLLOW_UP_EVERY_MS";
 
 /// Starts a pass on the account off the actor, as an acceptance does.
 pub(crate) fn soon(ctx: &AccountCtx) {
-    let Some(handle) = ctx.handle() else {
+    let Some(account) = ctx.inbox.clone() else {
         return;
     };
-    tokio::spawn(async move { pass(&handle).await });
+    tokio::spawn(async move { pass(&account).await });
 }
 
-/// Starts the timer: a pass over every account now, and again every period.
-/// It holds only the account it is passing over, so a restart of another
-/// never waits on it (§AR-overview.5.1).
+/// Starts the timer: a pass over every account now, and again every period,
+/// each account's on a task of its own, so one account's network that keeps
+/// its pass waiting delays no other's (§AR-ledger.3.1).
 pub fn spawn_timer(daemon: Daemon) -> JoinHandle<()> {
     let every = period();
     tokio::spawn(async move {
         loop {
-            let accounts: Vec<_> = daemon.accounts().iter().map(|a| a.downgrade()).collect();
-            for weak in accounts {
-                if let Some(account) = weak.upgrade() {
-                    pass(&account).await;
-                }
+            for account in daemon.accounts() {
+                let account = account.downgrade();
+                tokio::spawn(async move { pass(&account).await });
             }
             tokio::time::sleep(every).await;
         }
@@ -55,23 +61,26 @@ pub fn spawn_timer(daemon: Daemon) -> JoinHandle<()> {
 
 /// One pass over the account's pending follow-ups, after recording again
 /// any outcome whose record did not commit; one already running is told to
-/// go round again instead.
-pub async fn pass(account: &AccountHandle) {
-    let _ = account.run(super::attempt::record_unrecorded).await;
+/// go round again instead. It reaches the account at each visit and holds
+/// nothing of it between them (§AR-overview.5.1).
+pub async fn pass(account: &WeakHandle) {
+    let every = period();
+    let _ = visit(account, super::attempt::record_unrecorded).await;
     loop {
-        let Ok(Some((pending, mut sender))) = account.run(begin).await else {
+        let Ok(Some((pending, mut sender))) = visit(account, begin).await else {
             return;
         };
+        let began = Instant::now();
         let (mut done, mut left) = (0u64, 0u64);
         for p in pending {
-            if sender.follow_up(&p.follow_up).await.is_ok() {
+            // A round that ran a period leaves the rest to the next pass.
+            if began.elapsed() < every && sender.follow_up(&p.follow_up).await.is_ok() {
                 let id = p.id;
-                let marked = account
-                    .run(move |ctx| {
-                        let now = ctx.now();
-                        follow_up::done(&mut ctx.ledger(None), id, now)
-                    })
-                    .await;
+                let marked = visit(account, move |ctx| {
+                    let now = ctx.now();
+                    follow_up::done(&mut ctx.ledger(None), id, now)
+                })
+                .await;
                 if matches!(marked, Ok(Ok(()))) {
                     done += 1;
                     continue;
@@ -84,16 +93,31 @@ pub async fn pass(account: &AccountHandle) {
             .count("done", done)
             .count("pending", left)
             .info();
-        let again = account
-            .run(|ctx| {
-                ctx.send.following = false;
-                std::mem::take(&mut ctx.send.again)
-            })
-            .await;
-        if again != Ok(true) {
+        let again = visit(account, |ctx| {
+            ctx.send.following = false;
+            std::mem::take(&mut ctx.send.again)
+        })
+        .await;
+        // A round that left any pending leaves what was owed meanwhile to the timer.
+        if again != Ok(true) || left > 0 {
             return;
         }
     }
+}
+
+/// Runs `f` on the account's actor, while it runs.
+async fn visit<R, F>(account: &WeakHandle, f: F) -> Result<R, RpcError>
+where
+    F: FnOnce(&mut AccountCtx) -> R + Send + 'static,
+    R: Send + 'static,
+{
+    let Some(handle) = account.upgrade() else {
+        return Err(RpcError::internal(format!(
+            "{}: the account's actor has stopped",
+            account.name()
+        )));
+    };
+    handle.run(f).await
 }
 
 /// The pending follow-ups and a sender to do them with; none when nothing is

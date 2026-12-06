@@ -204,6 +204,33 @@ async fn a_follow_up_fails_once_when_told_and_never_submits() {
 }
 
 #[tokio::test]
+async fn a_held_follow_up_waits_for_its_release_and_then_goes_on() {
+    // §AR-ledger.3: a follow-up a server never answers holds only its own pass.
+    use akoe_net::send::{FollowUp, FollowUpKind};
+    let dir = tempfile::tempdir().unwrap();
+    let net = FakeNetwork::mail(now());
+    net.follow(dir.path());
+    send(dir.path(), Command::HangFollowUp);
+    let mut sender = net.adapter_set().sender.unwrap();
+    let filing = FollowUp {
+        operation: akoe_model::OperationNumber(7),
+        kind: FollowUpKind::SentFiling {
+            folder: "Sent".into(),
+        },
+        frozen: sender.render(&reply(7)).unwrap(),
+    };
+    let held = tokio::time::timeout(Duration::from_millis(100), sender.follow_up(&filing)).await;
+    assert!(held.is_err(), "it waits");
+    send(dir.path(), Command::HangFollowUp);
+    let waiting = tokio::spawn(async move { sender.follow_up(&filing).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!waiting.is_finished());
+    send(dir.path(), Command::ReleaseFollowUp);
+    send(dir.path(), Command::ReleaseFollowUp);
+    assert!(waiting.await.unwrap().is_ok());
+}
+
+#[tokio::test]
 async fn a_followed_keeper_catches_up_to_the_position_a_step_names() {
     // §AR-networks.3: the frontier is how far the session caught up, not the clock.
     let dir = tempfile::tempdir().unwrap();

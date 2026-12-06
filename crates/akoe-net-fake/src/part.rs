@@ -204,12 +204,18 @@ impl Sender for FakePart {
     }
 
     async fn follow_up(&mut self, follow_up: &FollowUp) -> Result<(), Transient> {
-        let mut s = self.synced();
-        s.record(Record::FollowUp {
-            operation: follow_up.operation,
-        });
-        s.followed_up.push(follow_up.clone());
-        s.follow_ups.pop_front().unwrap_or(Ok(()))
+        let hold = {
+            let mut s = self.synced();
+            s.record(Record::FollowUp {
+                operation: follow_up.operation,
+            });
+            s.followed_up.push(follow_up.clone());
+            s.follow_up_holds.pop_front()
+        };
+        if let Some(hold) = hold {
+            self.wait(hold).await;
+        }
+        self.synced().follow_ups.pop_front().unwrap_or(Ok(()))
     }
 
     fn share(&self) -> Option<Box<dyn Sender>> {

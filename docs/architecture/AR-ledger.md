@@ -269,7 +269,15 @@ again on its next pass. No second SMTP session opens.
 - A follow-up's next pass is one of three: right after an acceptance, once at
   `akoed`'s start for what an earlier run left pending, and every 60 seconds
   over every account. One pass runs per account at a time, with a shared
-  sender, off the actor.
+  sender, off the actor. The timer starts each account's pass on its own, so
+  an account whose network keeps its pass waiting, or whose actor is busy,
+  holds back no other account's (reading 2026-12-07). A pass holds the
+  account's actor only for its visits, never while a follow-up waits on the
+  network, so a `reload` or `restore` of the account never waits on it
+  ([§AR-overview.5.1](AR-overview.md#51-what-a-start-does-where-this-is-silent)). It starts no follow-up once it has run 60 seconds,
+  leaving the rest pending for the next pass, and goes round again for
+  follow-ups owed while it ran only after a round in which every follow-up it
+  tried finished; after any other round the timer comes for them.
 - A mark or a record whose transaction fails while `akoed` runs leaves no
   operation in flight that nothing finishes (reading 2026-12-06). An outcome
   whose record the store failed is kept and recorded again, when an identical
