@@ -6,17 +6,16 @@
 //! account's `ca_file` trusts, so Akoe verifies the server as it would a real
 //! one (§FS-privacy.1). Its users are the owner, `owner@example.org`, and the
 //! supplier, each logging in by address. The test plays the owner's other
-//! clients and the supplier with [`Plain`], a bare IMAP session on the plain
-//! port, and [`deliver`], one SMTP transaction on the plain port. Dropped,
-//! the container is removed. Every address is under example.org
+//! clients and the supplier on its plain ports with [`crate::plain`].
+//! Dropped, the container is removed. Every address is under example.org
 //! (§FS-privacy.3).
 
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+use crate::plain::ready;
 
 /// The image the layer runs, pinned.
 pub const IMAGE: &str = "docker.io/greenmail/standalone:2.1.3";
@@ -26,6 +25,9 @@ pub const OWNER_SECRET: &str = "app-password";
 
 /// The supplier's address and password.
 pub const SUPPLIER: (&str, &str) = ("orders@supplier.example.org", "supplier-password");
+
+/// The users the container is started with, each with its password.
+pub const USERS: [(&str, &str); 2] = [("owner@example.org", OWNER_SECRET), SUPPLIER];
 
 /// The keystore's password inside the container.
 const STORE_PASSWORD: &str = "changeit";
@@ -180,7 +182,7 @@ fn certificates(dir: &Path) -> PathBuf {
 
 impl GreenMail {
     /// Starts a container with its certificates made in `dir`, and waits
-    /// until its plain IMAP port greets.
+    /// until each of its users can log in on its plain IMAP port.
     pub fn start(dir: &Path) -> Self {
         let turn = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let store = certificates(dir);
@@ -218,7 +220,7 @@ impl GreenMail {
             id,
             _turn: turn,
         };
-        Plain::login(g.imap, "owner@example.org", OWNER_SECRET).logout();
+        ready(g.imap, &USERS);
         g
     }
 }
@@ -230,105 +232,4 @@ impl Drop for GreenMail {
             .args(["rm", "--force", &self.id])
             .output();
     }
-}
-
-/// A bare IMAP session on the plain port: another client of the owner's, or
-/// the supplier's.
-pub struct Plain {
-    read: BufReader<TcpStream>,
-    write: TcpStream,
-    tag: u32,
-}
-
-impl Plain {
-    /// Connects, retrying until the server greets, and logs in.
-    pub fn login(port: u16, user: &str, password: &str) -> Self {
-        let until = Instant::now() + Duration::from_secs(60);
-        loop {
-            if let Ok(tcp) = TcpStream::connect(("127.0.0.1", port)) {
-                tcp.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-                let mut read = BufReader::new(tcp.try_clone().unwrap());
-                let mut greeting = String::new();
-                if read.read_line(&mut greeting).is_ok_and(|n| n > 0) {
-                    let mut s = Self {
-                        read,
-                        write: tcp,
-                        tag: 0,
-                    };
-                    s.run(&format!("LOGIN {user} {password}"));
-                    return s;
-                }
-            }
-            assert!(Instant::now() < until, "GreenMail did not greet on {port}");
-            std::thread::sleep(Duration::from_millis(250));
-        }
-    }
-
-    /// Runs `command` and answers every line up to its tagged `OK`.
-    pub fn run(&mut self, command: &str) -> String {
-        self.tag += 1;
-        let tag = format!("t{}", self.tag);
-        write!(self.write, "{tag} {command}\r\n").unwrap();
-        let mut out = String::new();
-        loop {
-            let mut line = String::new();
-            assert!(
-                self.read.read_line(&mut line).unwrap() > 0,
-                "{command}: closed"
-            );
-            out.push_str(&line);
-            if let Some(rest) = line.strip_prefix(&format!("{tag} ")) {
-                assert!(rest.starts_with("OK"), "{command}: {rest}");
-                return out;
-            }
-        }
-    }
-
-    /// How many messages `folder` holds.
-    pub fn count(&mut self, folder: &str) -> usize {
-        let out = self.run(&format!("STATUS {folder} (MESSAGES)"));
-        let at = out.find("MESSAGES ").expect("a STATUS answer") + "MESSAGES ".len();
-        out[at..]
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect::<String>()
-            .parse()
-            .unwrap()
-    }
-
-    /// Logs out.
-    pub fn logout(mut self) {
-        self.run("LOGOUT");
-    }
-}
-
-/// Delivers `raw` from `from` to `to` through the plain SMTP port, as the
-/// supplier's server would.
-pub fn deliver(port: u16, from: &str, to: &str, raw: &str) {
-    let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    tcp.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    let mut read = BufReader::new(tcp.try_clone().unwrap());
-    let mut write = tcp;
-    let mut expect = |code: &str| loop {
-        let mut line = String::new();
-        read.read_line(&mut line).unwrap();
-        assert!(line.starts_with(code), "expected {code}, got {line:?}");
-        if line.as_bytes().get(3) != Some(&b'-') {
-            break;
-        }
-    };
-    expect("220");
-    for (line, code) in [
-        ("EHLO localhost".to_owned(), "250"),
-        (format!("MAIL FROM:<{from}>"), "250"),
-        (format!("RCPT TO:<{to}>"), "250"),
-        ("DATA".to_owned(), "354"),
-    ] {
-        write!(write, "{line}\r\n").unwrap();
-        expect(code);
-    }
-    let body = raw.replace("\r\n.", "\r\n..");
-    write!(write, "{body}\r\n.\r\n").unwrap();
-    expect("250");
-    write!(write, "QUIT\r\n").unwrap();
 }

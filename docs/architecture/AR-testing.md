@@ -486,6 +486,18 @@ the harness starts, which belong to other crates of the workspace.
 
 Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send).
 
+#### 9.2.1 A test server is ready when its users can log in
+
+The network layer uses a GreenMail container once each of the users it was
+started with has logged in on its plain IMAP port, never once the port only
+greets: GreenMail greets before it has created its users, and refuses a login
+in between with `NO`. A refused login is tried again every 250 ms for up to 60
+seconds from the start; past that, or on any other answer, the test fails,
+naming the user and the answer. A login after that wait must succeed, so a
+night's failure is the code under test's and not the container's start.
+
+Source: reading 2026-12-06; [§AR-testing.9.2](AR-testing.md#92-the-nightly-run), [§AR-testing.1](AR-testing.md#1-the-layers).
+
 ### 9.3 The docs name the gates CI runs
 
 `README.md` and `AGENTS.md` name each command `ci.yml` runs on a pull request,

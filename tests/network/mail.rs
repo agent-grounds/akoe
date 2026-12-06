@@ -8,7 +8,8 @@ use akoe_testkit::Akoed;
 use akoe_testkit::ephor::{self, source_block};
 use serde_json::Value;
 
-use crate::greenmail::{GreenMail, OWNER_SECRET, Plain, SUPPLIER, deliver};
+use crate::greenmail::{GreenMail, OWNER_SECRET, SUPPLIER};
+use crate::plain::{Plain, deliver};
 
 const OWNER: &str = "owner@example.org";
 
