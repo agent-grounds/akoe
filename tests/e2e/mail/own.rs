@@ -84,7 +84,7 @@ fn a_reply_sent_from_the_phone_is_reported_as_the_owners() {
 }
 
 /// Waits up to ten seconds for `done`.
-fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+pub(super) fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     let until = Instant::now() + Duration::from_secs(10);
     while !done() {
         assert!(Instant::now() < until, "timed out waiting for {what}");
@@ -93,7 +93,7 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
 }
 
 /// Each message as ephor recognises it: its author, `when` and words.
-fn identities(c: &Value) -> Vec<(Value, Value, Value)> {
+pub(super) fn identities(c: &Value) -> Vec<(Value, Value, Value)> {
     messages_of(c)
         .iter()
         .map(|m| (m["author"].clone(), m["when"].clone(), m["text"].clone()))

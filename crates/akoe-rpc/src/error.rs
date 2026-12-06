@@ -30,6 +30,10 @@ pub enum ErrorCode {
     Rejected,
     /// The source cannot vouch now.
     CannotVouch,
+    /// The account cannot answer now: it is out for a restart, or its store
+    /// did not open, so nothing was looked up, admitted or changed; asked
+    /// again once it is back, it answers (§AR-rpc.3).
+    Unavailable,
     /// No such source, account, conversation or operation, named by `of`.
     NotFound,
     /// This socket does not grant this method.
@@ -85,7 +89,7 @@ impl ErrorCode {
             ErrorCode::Refused => Some(exit::REFUSED),
             ErrorCode::Failed => None,
             ErrorCode::Rejected => Some(exit::REJECTED),
-            ErrorCode::CannotVouch => Some(exit::CANNOT_VOUCH),
+            ErrorCode::CannotVouch | ErrorCode::Unavailable => Some(exit::CANNOT_VOUCH),
             ErrorCode::NotFound => Some(exit::NOT_FOUND),
             ErrorCode::WrongSocket => Some(exit::WRONG_SOCKET),
             ErrorCode::Internal => Some(exit::INTERNAL),
@@ -187,6 +191,7 @@ mod tests {
             (ErrorCode::Failed, "failed", None),
             (ErrorCode::Rejected, "rejected", Some(3)),
             (ErrorCode::CannotVouch, "cannot-vouch", Some(4)),
+            (ErrorCode::Unavailable, "unavailable", Some(4)),
             (ErrorCode::NotFound, "not-found", Some(5)),
             (ErrorCode::WrongSocket, "wrong-socket", Some(77)),
             (ErrorCode::Internal, "internal", Some(70)),

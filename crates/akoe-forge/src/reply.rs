@@ -6,7 +6,8 @@
 //! nothing was sent, so they print `{"status": "refused", "note": …}`, the note
 //! built from the error's message (§AR-rpc.3). Every other error is a failure,
 //! which ephor holds as uncertain and keeps the send pending: Akoe could not
-//! answer at all.
+//! answer at all, as for an account `unavailable`, out for a restart or with
+//! no open store, where no lookup could run.
 
 use serde::Serialize;
 
@@ -77,7 +78,10 @@ fn means_nothing_sent(e: &RpcError) -> bool {
     match e.code {
         ErrorCode::Refused | ErrorCode::Rejected | ErrorCode::CannotVouch => true,
         ErrorCode::NotFound => e.of == Some(NotFoundOf::Conversation),
-        ErrorCode::Failed | ErrorCode::WrongSocket | ErrorCode::Internal => false,
+        ErrorCode::Unavailable
+        | ErrorCode::Failed
+        | ErrorCode::WrongSocket
+        | ErrorCode::Internal => false,
     }
 }
 
@@ -143,6 +147,14 @@ mod tests {
                 70,
             ),
             (RpcError::settle_failed("cut off"), 1),
+            // §AR-forge.3: an account out for its restart had no ledger to look in.
+            (
+                RpcError::new(
+                    ErrorCode::Unavailable,
+                    "cannot vouch: the account is restarting; ask again",
+                ),
+                1,
+            ),
         ] {
             let f = answer(&wa_me(), Err(ClientError::Rpc(e))).unwrap_err();
             assert_eq!(f.code, code, "{}", f.line);

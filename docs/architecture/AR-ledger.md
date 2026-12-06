@@ -275,7 +275,10 @@ again on its next pass. No second SMTP session opens.
   whose record the store failed is kept and recorded again, when an identical
   request finds the operation and at the start of each follow-up pass, since
   the record is no submission; the request waits on that record, not on an
-  attempt. An operation no attempt of this `akoed` will finish, as after a
+  attempt. The account's actor also records each one again as it stops, at a
+  `reload`, a `restore` or `akoed`'s stop, before its store closes (reading
+  2026-12-07), so a stop leaves recovery no known outcome to settle `unknown`;
+  only one whose record fails then too is left to recovery. An operation no attempt of this `akoed` will finish, as after a
   mark that did not commit, is settled as recovery settles it ([§AR-ledger.4](AR-ledger.md#4-recovery-after-a-crash)),
   `admitted` becoming `rejected` with "not attempted: its mark was not
   recorded" and `attempting` becoming `unknown` with "its outcome was not
@@ -290,7 +293,7 @@ again on its next pass. No second SMTP session opens.
   every other, so one such row holds up no other operation's follow-up
   (reading 2026-12-06).
 
-Source: reading 2026-12-05 and 2026-12-06; [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-store.3](AR-store.md#3-the-ledger-tables), [§AR-networks.2](AR-networks.md#2-the-adapter-traits), [§FS-sending.7](../functional-spec/FS-sending.md#7-new-outbound-mail-takes-a-caller-key), whose "next pass" names no period.
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-store.3](AR-store.md#3-the-ledger-tables), [§AR-networks.2](AR-networks.md#2-the-adapter-traits), [§FS-sending.7](../functional-spec/FS-sending.md#7-new-outbound-mail-takes-a-caller-key), whose "next pass" names no period.
 
 ## 4. Recovery after a crash
 

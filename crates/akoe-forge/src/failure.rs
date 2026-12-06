@@ -103,7 +103,7 @@ pub fn picked(code: ErrorCode, message: &str) -> String {
     }
     let word = match code {
         ErrorCode::Refused | ErrorCode::Rejected => "refused",
-        ErrorCode::CannotVouch => "cannot vouch",
+        ErrorCode::CannotVouch | ErrorCode::Unavailable => "cannot vouch",
         ErrorCode::Failed | ErrorCode::NotFound | ErrorCode::WrongSocket | ErrorCode::Internal => {
             "failed"
         }

@@ -165,6 +165,7 @@ fn code_word(code: ErrorCode) -> &'static str {
         ErrorCode::Failed => "failed",
         ErrorCode::Rejected => "rejected",
         ErrorCode::CannotVouch => "cannot-vouch",
+        ErrorCode::Unavailable => "unavailable",
         ErrorCode::NotFound => "not-found",
         ErrorCode::WrongSocket => "wrong-socket",
         ErrorCode::Internal => "internal",

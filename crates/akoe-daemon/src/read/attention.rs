@@ -6,8 +6,10 @@
 //! `unknown` operation with no finding, every gap no person has acknowledged,
 //! pairing and quota trouble, a restore no person has released, and an
 //! acknowledged gap's receipt for the period the person chose. An account
-//! whose store did not open is one item, since its record cannot be read
-//! (§AR-overview.5.1). A merge is
+//! whose store did not open is one item, since its record cannot be read; one
+//! out for its restart fails the whole answer, `unavailable`, naming it,
+//! since a list without its items would end the row, while a failure keeps it
+//! in ephor as last read (§AR-overview.5.1). A merge is
 //! never an item (ruling V-D03). An item names its account, when it began, the
 //! command that clears it and whether it asks for the person; none carries a
 //! message's words. A reply's row is the source holding the unit it answered,
@@ -15,15 +17,15 @@
 //! the merge, when Akoe cannot know which row its send was saved on.
 
 use akoe_model::OperationKind;
-use akoe_rpc::RpcError;
 use akoe_rpc::answer_read::{AttentionAnswer, AttentionItem, AttentionWhat};
 use akoe_rpc::request::AttentionRequest;
+use akoe_rpc::{ErrorCode, RpcError};
 use akoe_store::{ConversationVenue, OperationRecord, TroubleKind, Tx};
 
 use super::failed;
 use super::holding::{Held, held};
 use crate::actor::AccountCtx;
-use crate::daemon::{Seat, Unopened};
+use crate::daemon::{RESTARTING, Seat, Unopened};
 use crate::server::Ctx;
 
 /// `attention` (§AR-rpc.2.4).
@@ -34,6 +36,12 @@ pub async fn attention(ctx: &Ctx, _req: AttentionRequest) -> Result<AttentionAns
         let (mine, changed) = match seat {
             Seat::Open(account) => account.run(items_of).await??,
             Seat::Unopened(u) => (vec![unopened_item(&u)], Some(u.since)),
+            Seat::Out(account) => {
+                return Err(RpcError::new(
+                    ErrorCode::Unavailable,
+                    format!("{}: cannot vouch: {RESTARTING}", account.name),
+                ));
+            }
         };
         items.extend(mine);
         changed_at = changed_at.max(changed);

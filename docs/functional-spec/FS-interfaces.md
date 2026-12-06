@@ -345,9 +345,10 @@ field. Akoe admits the request as [§FS-sending.5](FS-sending.md#5-admission) sa
 | `rejected` by the network, or refused before any attempt: blocked by another operation, stale, a used generation, a keeper without its lease, a mail thread whose newest message's headers could not be read from the server, a full record quota, replies off, an account that cannot send, a descriptor of another account or of an `akoe` version Akoe does not know, or one naming no conversation of the account once no restore holds it | `{"status": "refused", "note": "<account>: <diagnosis naming the operation or what moved>; nothing sent"}` |
 
 Every outcome exits 0. A non-zero exit means only that Akoe could not answer at
-all: `akoed` unreachable, an unreadable store, an account Akoe does not know,
-which leaves it no ledger to look in, a malformed request. ephor holds that as
-uncertain, never as a refusal. An exact replay of an `unknown` operation answers
+all: `akoed` unreachable, an unreadable store, an account whose store did not
+open or that is out for its restart (reading 2026-12-07), an account Akoe does
+not know, which leaves it no ledger to look in, a malformed request. ephor
+holds that as uncertain, never as a refusal. An exact replay of an `unknown` operation answers
 `unknown`, never `refused`; only a different request that it blocks is refused. Before any
 refusal, a keeper's lost lease included ([§FS-sending.5.6](FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new)), Akoe looks up
 whether the request is an operation it already admitted ([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)).
@@ -373,7 +374,7 @@ exact replay of 10 answers `unknown`, and a new reply that matches neither
 answers `{"status": "refused", "note": "wa-me: cannot vouch it has seen the
 newest messages; nothing sent"}`. All three exit 0.
 
-Source: V-A08, V-A15, ruling V-D02, matters V-A12, matters V-A17; ephor's FS-001-forge-interface (typed reply outcomes, 2026-10-08) and FS-005-dispatch.13.3 (refused, 2026-10-17); settled 2026-10-13, amended 2026-12-05 because ephor's reply contract has since gained a typed refused, so a definite non-delivery answers it with exit 0; reading where matters is silent: a reply whose newest message's headers cannot be read, and one on a full record quota, are refused only after the lookup.
+Source: V-A08, V-A15, ruling V-D02, matters V-A12, matters V-A17; ephor's FS-001-forge-interface (typed reply outcomes, 2026-10-08) and FS-005-dispatch.13.3 (refused, 2026-10-17); settled 2026-10-13, amended 2026-12-05 because ephor's reply contract has since gained a typed refused, so a definite non-delivery answers it with exit 0; reading where matters is silent: a reply whose newest message's headers cannot be read, and one on a full record quota, are refused only after the lookup; reading 2026-12-07: an account whose store did not open, or one out for its restart, leaves no ledger to look in, so a reply to it exits non-zero rather than refused.
 
 ### 3.3 `settle`
 
@@ -913,8 +914,11 @@ Source: V-A07, V-A16, V-A21, matters V-A03, matters V-A05, matters V-A14, matter
   finish; every other account runs on, told the owner's identities anew. An
   account that does not open is answered last, as a defect naming it, once the
   rest is applied. It stays declared until a later `akoe reload` opens it
-  (reading 2026-12-06): a request for it is answered `cannot-vouch` naming
-  why, never `no such account`, `akoe status` and `akoe config show` still
+  (reading 2026-12-06): a request for it is answered as an account that
+  cannot vouch now, exit 4, naming why, never `no such account`, and a reply
+  to it through `akoe-forge` exits non-zero, never `refused`, since Akoe had
+  no ledger to look in ([§FS-interfaces.3.2](FS-interfaces.md#32-reply),
+  reading 2026-12-07); `akoe status` and `akoe config show` still
   report it, `akoe:attention` lists it, and `akoe backup` is refused, nothing
   written, rather than leave it out of the copy. An account that does not open
   after `akoe restore` stays declared the same way.
@@ -924,10 +928,15 @@ Source: V-A07, V-A16, V-A21, matters V-A03, matters V-A05, matters V-A14, matter
   as a defect, `<account>: its actor was still busy after 60 seconds; it runs
   on as it was, not restarted` (or `not restored`), so the command can be run
   again; a restore leaves that account's store untouched. While an account is
-  out for its restart, a request for it is answered `cannot-vouch`, `cannot
-  vouch: the account is restarting; ask again`, never `no such account`, and
+  out for its restart, a request for it is answered `cannot vouch: the
+  account is restarting; ask again`, exit 4, never `no such account`, and a
+  reply to it through `akoe-forge` exits non-zero, never `refused`
+  ([§FS-interfaces.3.2](FS-interfaces.md#32-reply), reading 2026-12-07), and
   `akoe backup` waits for the restart to end rather than leave the account
-  out of the copy. A person answering `akoe pair`'s questions holds up no
+  out of the copy. Meanwhile `akoe status` and `akoe config show` still
+  report it, `akoe status` saying it does not vouch, `the account is
+  restarting; ask again`, and `akoe attention` fails, naming it, rather than
+  leave its items out ([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), reading 2026-12-07). A person answering `akoe pair`'s questions holds up no
   `reload`, `restore` or `backup`.
 - `akoe status` says a keeper vouches while it holds its lease and no gap is
   unacknowledged. A reader vouches only by a read that completes during a
@@ -938,7 +947,7 @@ Source: V-A07, V-A16, V-A21, matters V-A03, matters V-A05, matters V-A14, matter
   JSON: the account's identity, its selection, archive folder and Sent, its
   start date where it has one, and what its network cannot report.
 
-Source: reading 2026-12-05 and 2026-12-06; [§FS-interfaces.7](FS-interfaces.md#7-commands-for-a-person), [§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act), [§FS-record.3.4](FS-record.md#34-gaps), [§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act), [§FS-names.4.3](FS-names.md#43-an-identity-reset), [§FS-loop.1.2](FS-loop.md#12-pairing-an-account-and-choosing-its-scope).
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; [§FS-interfaces.7](FS-interfaces.md#7-commands-for-a-person), [§FS-interfaces.3.2](FS-interfaces.md#32-reply), [§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act), [§FS-record.3.4](FS-record.md#34-gaps), [§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act), [§FS-names.4.3](FS-names.md#43-an-identity-reset), [§FS-loop.1.2](FS-loop.md#12-pairing-an-account-and-choosing-its-scope).
 
 ## 8. Akoe's own troubles reach the feed as one status row
 
@@ -987,6 +996,12 @@ names. It is `akoe`, not `akoe-forge`, which keeps its four subcommands
   diagnostics.
 - **Nothing listed, no row.** The answer then carries no matter, and ephor shows
   none. A later trouble brings the same key back, first seen anew.
+- **An account out for its restart.** While `akoe reload` or `akoe restore`
+  restarts an account, its items cannot be read, so `akoe attention` fails,
+  naming it, rather than answer a list without them, which would end the row
+  (reading 2026-12-07). ephor keeps the row through a failed refresh as it last
+  read it (its FS-006-project-interface.4), so the row neither leaves nor comes
+  back first seen anew.
 - **Time, title and state.** The matter's `time` changes only when an item joins
   or leaves the list, so a refresh with nothing new does not read as moved. Its
   title gives the count of what needs the person and the first such item's
@@ -1031,7 +1046,7 @@ else is listed, so the next refresh shows no row, and the merge is still in
 asks for the owner, and the `me` row's `fallback_sources` would not have placed
 it.
 
-Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A17, matters ruling V-D03; ephor's FS-006-project-interface.4 and FS-008-attribution.3 (2026-12-05); settled 2026-12-05; reading where matters is silent: a restore's hold is an active incident that blocks every send, so the row lists it, as V-C13 requires something to ask while a send is held.
+Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A17, matters ruling V-D03; ephor's FS-006-project-interface.4 and FS-008-attribution.3 (2026-12-05); settled 2026-12-05; reading where matters is silent: a restore's hold is an active incident that blocks every send, so the row lists it, as V-C13 requires something to ask while a send is held; reading 2026-12-07: an account out for its restart fails the answer rather than drop its items, since ephor keeps a row through a failed refresh.
 
 ### 8.1 The title's words, and a run at a terminal
 

@@ -68,7 +68,7 @@ fn still_declared(d: &Akoed) {
         Err(ClientError::Rpc(e)) => {
             assert_eq!(
                 e.code,
-                ErrorCode::CannotVouch,
+                ErrorCode::Unavailable,
                 "never no such account: {e:?}"
             );
             assert!(e.message.contains("cannot be used"), "{e:?}");

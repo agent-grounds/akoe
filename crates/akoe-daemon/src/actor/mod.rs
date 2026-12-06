@@ -135,7 +135,9 @@ impl WeakHandle {
 }
 
 /// A running actor: its handle, and its task, which ends once every handle is
-/// dropped and its inbox is empty.
+/// dropped and its inbox is empty, after recording again any outcome whose
+/// record did not commit, so a stop leaves recovery no known outcome to
+/// settle `unknown` (§AR-ledger.3.1).
 #[derive(Debug)]
 pub struct Running {
     /// The handle requests go through.
@@ -191,6 +193,8 @@ pub fn spawn(mut ctx: AccountCtx) -> Running {
             job(&mut ctx).await;
             ctx.note_quota();
         }
+        // An outcome held unrecorded is recorded before the store closes (§AR-ledger.3.1).
+        crate::send::record_unrecorded(&mut ctx);
     });
     if keeps {
         // The session starts without a lease and earns one (§AR-overview.5).

@@ -49,11 +49,13 @@ struct Shown {
     updated_at: Option<Timestamp>,
 }
 
-/// One member as shown: its view, and what reasons read of it.
+/// One member as shown: its view, what reasons read of it, and its place,
+/// a tie in its time broken by its native id (§AR-forge.2.1).
 struct Member {
     view: MessageView,
     addresses_owner: bool,
     order: Option<Timestamp>,
+    native: String,
 }
 
 /// The unit's members: for mail, those this read found plus Akoe's own
@@ -95,6 +97,7 @@ fn shown(
             view: view(a, &m, body),
             addresses_owner: addresses,
             order,
+            native: m.native_id.as_str().to_owned(),
         });
     }
     if read.is_some() {
@@ -121,7 +124,8 @@ fn names_owner(m: &ObservedMessage, owner: &[PersonId]) -> bool {
 }
 
 /// Akoe's own accepted mail no read has shown yet, as a read of its Sent copy
-/// will show it: its `Date` as `when` and its place, and its words decoded as
+/// will show it: its `Date` as `when` and its place, a tie broken by its
+/// `Message-ID` as by the copy's native id, and its words decoded as
 /// a read decodes them, from its frozen bytes; where they are no mail with a
 /// `Date`, its acceptance time and the words it was asked to send
 /// (§AR-forge.2.1, §FS-interfaces.3.4, §FS-interfaces.3.4.1).
@@ -165,9 +169,15 @@ fn own_unshown(
                 None
             },
         };
+        // A tie goes by the Message-ID its Sent copy will be read under (§AR-forge.2.1).
+        let native = op
+            .native_id
+            .as_ref()
+            .map(|n| n.as_str().to_owned())
+            .unwrap_or_default();
         let place = members
             .iter()
-            .position(|m| m.order.is_some_and(|o| o > at))
+            .position(|m| m.order.is_some_and(|o| (o, &m.native) > (at, &native)))
             .unwrap_or(members.len());
         members.insert(
             place,
@@ -175,6 +185,7 @@ fn own_unshown(
                 view,
                 addresses_owner: false,
                 order: Some(at),
+                native,
             },
         );
     }
