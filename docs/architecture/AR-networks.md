@@ -372,8 +372,10 @@ all four messages.
   read. A second settle before then moves those absent UIDs, which moves
   nothing, and answers `Settled`.
 - **Steps.** Each network step, a connection, a handshake, a command, may take
-  20 seconds before it counts as not finished. The adapter names itself
-  `localhost` in `EHLO`, a name that is no host of the owner's.
+  20 seconds before it counts as not finished; the `QUIT` or `LOGOUT` that
+  ends a session is a step too, and one unanswered changes no outcome
+  (reading 2026-12-06). The adapter names itself `localhost` in `EHLO`, a
+  name that is no host of the owner's.
 - **Untagged answers.** A server may tell of another session's change, such
   as a flag the owner set on the phone, by an untagged `FETCH` inside the
   reader's own `UID FETCH`. Every answer for one UID is taken together, each

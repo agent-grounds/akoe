@@ -218,6 +218,54 @@ async fn no_reply_to_the_final_dot_is_unknown() {
     assert!(matches!(a, Attempt::Unknown { .. }), "{a:?}");
 }
 
+/// A plain SMTP peer that offers no `STARTTLS`, as a stripping middlebox or
+/// a tarpit does, and never answers `QUIT`; answers its port.
+async fn tarpit() -> u16 {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let Ok((tcp, _)) = listener.accept().await else {
+            return;
+        };
+        let (read, mut write) = tcp.into_split();
+        let mut lines = BufReader::new(read).lines();
+        let _ = write.write_all(b"220 peer.example.org ESMTP\r\n").await;
+        while let Ok(Some(line)) = lines.next_line().await {
+            if line.to_ascii_uppercase().starts_with("EHLO") {
+                let _ = write
+                    .write_all(b"250-peer.example.org\r\n250 SIZE 1000000\r\n")
+                    .await;
+            }
+            // QUIT, and anything else, is never answered.
+        }
+    });
+    port
+}
+
+/// A STARTTLS account whose server offers none is `Rejected` within the
+/// step's timeout, even when the server never answers the `QUIT` that ends
+/// the session: sending it is a network step like any other (§AR-networks.4.1).
+#[tokio::test]
+async fn a_server_offering_no_starttls_is_rejected_though_it_never_answers_quit() {
+    let w = World::new().await;
+    let f = frozen(&w, 7);
+    let mut settings = w.settings();
+    settings.smtp.port = tarpit().await;
+    settings.smtp.security = akoe_net_mail::Security::StartTls;
+    settings.timeout = Duration::from_millis(300);
+    let mut sender = akoe_net_mail::MailAdapter::new(settings).sender;
+    let a = tokio::time::timeout(Duration::from_secs(5), sender.attempt(&f))
+        .await
+        .expect("the attempt ends within its steps' timeouts");
+    assert_eq!(
+        a,
+        Attempt::Rejected {
+            why: "the SMTP server offers no STARTTLS".into()
+        }
+    );
+}
+
 fn filing(f: &Frozen) -> FollowUp {
     FollowUp {
         operation: OperationNumber(7),

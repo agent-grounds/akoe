@@ -57,6 +57,13 @@ where
     }
 }
 
+/// Ends a session before the message: its `QUIT` is a step too, so a server
+/// that never answers it holds the attempt no longer than one step
+/// (§AR-networks.4.1).
+async fn abort(t: Duration, conn: &mut AsyncSmtpConnection) {
+    let _ = tokio::time::timeout(t, conn.abort()).await;
+}
+
 async fn connect(s: &MailSettings, id: &ClientId) -> Result<AsyncSmtpConnection, Attempt> {
     let host = s.smtp.host.as_str();
     let params = tls::smtp_parameters(&s.trust, host)
@@ -72,7 +79,7 @@ async fn connect(s: &MailSettings, id: &ClientId) -> Result<AsyncSmtpConnection,
             let conn = AsyncSmtpConnection::connect_tokio1(addr, Some(t), id, None, None);
             let mut conn = before(t, conn, "the SMTP server did not answer").await?;
             if !conn.can_starttls() {
-                conn.abort().await;
+                abort(t, &mut conn).await;
                 return Err(rejected("the SMTP server offers no STARTTLS"));
             }
             before(
@@ -94,7 +101,7 @@ async fn submit(s: &MailSettings, frozen: &Frozen) -> Result<(), Attempt> {
     let t = s.timeout;
     let mut conn = connect(s, &id).await?;
     if !conn.is_encrypted() {
-        conn.abort().await;
+        abort(t, &mut conn).await;
         return Err(rejected("the SMTP connection is not encrypted"));
     }
     let user = s.login.user.clone();
