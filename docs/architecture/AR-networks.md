@@ -449,7 +449,11 @@ all four messages.
   holding any control character, and a label follow-up never writes one
   (reading 2026-12-06). Rendering also refuses an empty label, which names no
   room ([§FS-interfaces.4.5](../functional-spec/FS-interfaces.md#45-what-akoe-prints-when-it-fails)), so no operation is admitted whose accepted
-  Record could not note its label (reading 2026-12-06).
+  Record could not note its label (reading 2026-12-06). A quoted string is
+  7-bit too, so the follow-up writes the name in IMAP's modified UTF-7 (RFC
+  3501 section 5.1.3), `Suppliers/Café` as `Suppliers/Caf&AOk-` ([§AR-networks.7](AR-networks.md#7-how-an-adapter-spells-a-room)),
+  and a server holding to that grammar takes it; the room keeps the label as
+  the operation gave it (reading 2026-12-07).
 - **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
   SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 

@@ -27,7 +27,7 @@ mod syntax;
 
 pub(crate) use answers::Fetched;
 use answers::{attribute_text, fetched, merge, server_text};
-pub(crate) use syntax::{quote, quote_id, uid_set};
+pub(crate) use syntax::{quote, quote_id, uid_set, utf7};
 
 /// Why an IMAP step failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

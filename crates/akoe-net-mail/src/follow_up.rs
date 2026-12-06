@@ -5,13 +5,14 @@
 //! `Message-ID` and appends the frozen bytes, marked `\Seen`, only where no
 //! copy is there, since an `APPEND` that timed out may have been stored. A
 //! server that files submitted mail itself, as Gmail does, owes none. A label
-//! is a Gmail label set by `UID STORE +X-GM-LABELS`; a server without labels
-//! owes nothing for it.
+//! is a Gmail label set by `UID STORE +X-GM-LABELS`, its name written in
+//! modified UTF-7 (§AR-networks.7); a server without labels owes nothing for
+//! it.
 
 use akoe_model::NativeId;
 use akoe_net::send::{FollowUp, FollowUpKind, Transient};
 
-use crate::imap::{Imap, ImapError, quote, quote_id};
+use crate::imap::{Imap, ImapError, quote, quote_id, utf7};
 use crate::settings::{MailSettings, Server};
 
 fn transient(what: &str) -> impl Fn(ImapError) -> Transient + '_ {
@@ -85,7 +86,8 @@ async fn labelled(
     id: &NativeId,
     label: &str,
 ) -> Result<(), Transient> {
-    let Some(label) = quote(label) else {
+    // A quoted string is 7-bit, so a name past ASCII goes in modified UTF-7 (§AR-networks.7).
+    let Some(label) = quote(&utf7(label)) else {
         return Err(Transient("the label cannot be quoted".to_owned()));
     };
     imap.select(folder)

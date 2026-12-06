@@ -1,7 +1,9 @@
-//! How a command's arguments are written: a compact UID set, and a quoted
-//! string that can never end the command line it is written into (RFC 3501
-//! section 9, §AR-networks.4.1). An id in a quoted string is 7-bit, since that
-//! grammar's `QUOTED-CHAR` is, and a server holding to it refuses the command.
+//! How a command's arguments are written: a compact UID set, a quoted string
+//! that can never end the command line it is written into (RFC 3501 section
+//! 9, §AR-networks.4.1), and a name in modified UTF-7 (RFC 3501 section
+//! 5.1.3), as a Gmail label is written (§AR-networks.7). An id in a quoted
+//! string is 7-bit, since that grammar's `QUOTED-CHAR` is, and a server
+//! holding to it refuses the command.
 
 use akoe_model::NativeId;
 
@@ -40,6 +42,50 @@ pub(crate) fn quote_id(id: &NativeId) -> Option<String> {
     id.as_str().is_ascii().then(|| escaped(id.as_str()))
 }
 
+/// Modified BASE64's alphabet: BASE64's with `,` for `/` (RFC 3501 section 5.1.3).
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+,";
+
+/// Writes `run`, UTF-16 code units, as `&`, their bytes in modified BASE64
+/// with no padding, and `-`, and empties it.
+fn shift(out: &mut String, run: &mut Vec<u16>) {
+    if run.is_empty() {
+        return;
+    }
+    let bytes: Vec<u8> = run.drain(..).flat_map(u16::to_be_bytes).collect();
+    out.push('&');
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for i in 0..=chunk.len() {
+            out.push(char::from(BASE64[(n >> (18 - 6 * i) & 63) as usize]));
+        }
+    }
+    out.push('-');
+}
+
+/// `s` in IMAP's modified UTF-7 (RFC 3501 section 5.1.3), which is 7-bit:
+/// printable ASCII as itself, `&` as `&-`, and each run of any other
+/// character as its UTF-16 in modified BASE64 between `&` and `-`.
+pub(crate) fn utf7(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut run: Vec<u16> = Vec::new();
+    for c in s.chars() {
+        if (' '..='~').contains(&c) {
+            shift(&mut out, &mut run);
+            match c {
+                '&' => out.push_str("&-"),
+                c => out.push(c),
+            }
+        } else {
+            run.extend_from_slice(c.encode_utf16(&mut [0; 2]));
+        }
+    }
+    shift(&mut out, &mut run);
+    out
+}
+
 /// Text as an IMAP quoted string, or `None` where it holds a control
 /// character: a quoted string carries no CR or LF (RFC 3501 section 9), and
 /// one written raw would end the command and start another.
@@ -75,5 +121,19 @@ mod tests {
             assert_eq!(quote(s), None, "{s:?}");
         }
         assert_eq!(quote("Café \\ \"x\"").unwrap(), "\"Café \\\\ \\\"x\\\"\"");
+    }
+
+    #[test]
+    fn a_name_past_ascii_is_written_in_modified_utf7() {
+        // §AR-networks.7's example: Suppliers/Café is written Suppliers/Caf&AOk-.
+        assert_eq!(utf7("Suppliers/Café"), "Suppliers/Caf&AOk-");
+        // RFC 3501 section 5.1.3: & as &-, a run past ASCII as one base64 run.
+        assert_eq!(utf7("Leads & Co"), "Leads &- Co");
+        assert_eq!(
+            utf7("~peter/mail/台北/日本語"),
+            "~peter/mail/&U,BTFw-/&ZeVnLIqe-"
+        );
+        assert_eq!(utf7("🎉"), "&2DzfiQ-");
+        assert_eq!(utf7("suppliers"), "suppliers");
     }
 }
