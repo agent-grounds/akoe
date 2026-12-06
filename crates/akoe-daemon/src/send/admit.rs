@@ -11,7 +11,12 @@
 //!   newest message still there; after a read that does not finish,
 //!   admission runs once more, the lookup first, since another request may
 //!   have been admitted meanwhile, and only one that would still be admitted
-//!   is refused `HeadersUnread`, nothing admitted (§AR-networks.4);
+//!   is refused `HeadersUnread`, nothing admitted (§AR-networks.4). The
+//!   request holds its read until its admission is over, and an identical
+//!   request that needs the headers too waits for that, then runs admission
+//!   again, the lookup first, so it joins what the first was admitted as; a
+//!   request whose read did not finish while an identical one waits behind it
+//!   is answered `unavailable` instead, since that one may yet be admitted;
 //! - a stale refusal on mail: the newer message's words are read with
 //!   `BODY.PEEK` to finish the diagnosis, which otherwise names its author
 //!   and time (§AR-store.4).
@@ -23,16 +28,22 @@ use akoe_ledger::{Admission, Refused, Request};
 use akoe_model::NativeId;
 use akoe_model::diagnosis::{Refusal, StaleCause};
 use akoe_net::Sender;
-use akoe_rpc::{NotFoundOf, RpcError};
+use akoe_rpc::{ErrorCode, NotFoundOf, RpcError};
 use akoe_store::NewestMail;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 use crate::actor::{AccountCtx, AccountHandle};
 use crate::ledger_store::LedgerDb;
 use crate::log::Line;
 
 use super::attempt;
-use super::state::{Reply, Waiter};
+use super::state::{Reply, Twin, Waiter};
+
+/// What a request whose header read did not finish is answered while an
+/// identical request waits to read them: that one may yet be admitted, so
+/// this one cannot say nothing was sent (§AR-networks.4).
+const READ_BEHIND: &str = "cannot vouch: the newest message's headers were not read, and an \
+                           identical request reads them now; ask again";
 
 /// What one visit to the actor left to do.
 enum Visit {
@@ -44,11 +55,16 @@ enum Visit {
     Lent(oneshot::Receiver<()>),
     /// What the request joined was settled; admission runs again.
     Again,
-    /// The mail index lacks the newest message's headers.
+    /// The mail index lacks the newest message's headers: the request reads
+    /// them, holding `reading` until its admission is over.
     Headers {
         newest: Option<NativeId>,
         sender: Option<Box<dyn Sender>>,
+        reading: watch::Sender<()>,
     },
+    /// An identical request reads the headers; admission runs again once
+    /// that one's admission is over.
+    Behind(watch::Receiver<()>),
     /// A stale refusal whose words may be read from the server.
     Words {
         refused: Refused,
@@ -62,9 +78,14 @@ enum Visit {
 pub(crate) async fn press(account: &AccountHandle, mut request: Request) -> Reply {
     let mut gone: Vec<NativeId> = Vec::new();
     let mut unread = false;
+    let mut reading: Option<watch::Sender<()>> = None;
     loop {
         let asked = request.clone();
-        match account.run(move |ctx| visit(ctx, &asked)).await? {
+        let held = reading.take();
+        match account
+            .run(move |ctx| visit(ctx, &asked, held, unread))
+            .await?
+        {
             Visit::Done(reply) => return reply,
             Visit::Wait(rx) => {
                 return rx.await.unwrap_or_else(|_| {
@@ -77,11 +98,17 @@ pub(crate) async fn press(account: &AccountHandle, mut request: Request) -> Repl
                 let _ = rx.await;
             }
             Visit::Again => {}
-            Visit::Headers { newest, sender } => {
+            Visit::Behind(mut over) => {
+                let _ = over.changed().await;
+            }
+            Visit::Headers {
+                newest,
+                sender,
+                reading: held,
+            } => {
+                reading = Some(held);
                 let read = match (newest, sender, &request.headers) {
-                    (Some(id), Some(mut s), None) if !unread => {
-                        s.headers_of(&id).await.ok().map(|h| (id, h))
-                    }
+                    (Some(id), Some(mut s), None) => s.headers_of(&id).await.ok().map(|h| (id, h)),
                     _ => None,
                 };
                 match read {
@@ -93,14 +120,7 @@ pub(crate) async fn press(account: &AccountHandle, mut request: Request) -> Repl
                         gone.push(id);
                     }
                     // The first lookup is stale by now: admission runs again before any refusal.
-                    _ if !unread => unread = true,
-                    _ => {
-                        Line::new("refused")
-                            .account(account.name())
-                            .outcome("headers-unread")
-                            .info();
-                        return Err(RpcError::refusal(&Refusal::HeadersUnread));
-                    }
+                    _ => unread = true,
                 }
             }
             Visit::Words {
@@ -117,8 +137,14 @@ pub(crate) async fn press(account: &AccountHandle, mut request: Request) -> Repl
     }
 }
 
-/// One admission on the actor.
-fn visit(ctx: &mut AccountCtx, request: &Request) -> Visit {
+/// One admission on the actor; `held` is the request's header read, while it
+/// has one, and `unread` says that read did not finish.
+fn visit(
+    ctx: &mut AccountCtx,
+    request: &Request,
+    held: Option<watch::Sender<()>>,
+    unread: bool,
+) -> Visit {
     let account = match ctx.ledger_account() {
         Ok(a) => a,
         Err(e) => return Visit::Done(Err(e)),
@@ -139,6 +165,11 @@ fn visit(ctx: &mut AccountCtx, request: &Request) -> Visit {
         Ok(a) => a,
         Err(e) => return Visit::Done(Err(RpcError::internal(format!("admission failed: {e}")))),
     };
+    if held.is_some() && !matches!(admission, Admission::NeedsHeaders(_)) {
+        // Its admission is over: an identical request behind its read goes on once
+        // `held` is dropped, as this visit ends.
+        ctx.send.reading.remove(&Twin::of(&request.asked));
+    }
     match admission {
         Admission::Answered(answer) => Visit::Done(Ok(answer)),
         Admission::Join(number) => {
@@ -162,12 +193,61 @@ fn visit(ctx: &mut AccountCtx, request: &Request) -> Visit {
         Admission::NoConversation(key) => {
             Visit::Done(Err(RpcError::not_found(NotFoundOf::Conversation, key)))
         }
-        Admission::NeedsHeaders(key) => Visit::Headers {
-            newest: newest_message(ctx, key),
-            sender: shared(ctx),
-        },
+        Admission::NeedsHeaders(key) => headers(ctx, request, key, held, unread),
         Admission::Admitted { number, .. } => Visit::Wait(attempt::start(ctx, account, number)),
     }
+}
+
+/// A request that needs the newest message's headers of `key`: it reads them,
+/// or waits behind an identical request that reads them now; one whose own
+/// read did not finish is refused `HeadersUnread`, nothing admitted, unless
+/// an identical request waits behind it, which may yet be admitted, and it is
+/// then `unavailable` (§AR-networks.4).
+fn headers(
+    ctx: &mut AccountCtx,
+    request: &Request,
+    key: akoe_model::ConversationKey,
+    held: Option<watch::Sender<()>>,
+    unread: bool,
+) -> Visit {
+    let twin = Twin::of(&request.asked);
+    let reading = match held {
+        Some(reading) => reading,
+        None => {
+            // A read whose request went away without ending its admission holds no one.
+            if let Some(over) = ctx.send.reading.get(&twin)
+                && over.has_changed().is_ok()
+            {
+                return Visit::Behind(over.clone());
+            }
+            let (reading, over) = watch::channel(());
+            ctx.send.reading.retain(|_, o| o.has_changed().is_ok());
+            ctx.send.reading.insert(twin.clone(), over);
+            reading
+        }
+    };
+    if !unread {
+        return Visit::Headers {
+            newest: newest_message(ctx, key),
+            sender: shared(ctx),
+            reading,
+        };
+    }
+    ctx.send.reading.remove(&twin);
+    let behind = reading.receiver_count() > 0;
+    Line::new("refused")
+        .account(ctx.name())
+        .outcome(if behind {
+            "headers-unread-behind"
+        } else {
+            "headers-unread"
+        })
+        .info();
+    Visit::Done(Err(if behind {
+        RpcError::new(ErrorCode::Unavailable, READ_BEHIND)
+    } else {
+        RpcError::refusal(&Refusal::HeadersUnread)
+    }))
 }
 
 /// A handle on the sender for a read off the actor; none where it cannot be

@@ -174,8 +174,8 @@ fn a_header_read_that_does_not_finish_looks_up_again_and_joins_what_was_admitted
             records(&fake, "headers").len() == 1
         });
         let second = s.spawn(reply());
-        eventually("the second header read", || {
-            records(&fake, "headers").len() == 2
+        eventually("the second's admission", || {
+            d.log().matches("needs-headers").count() == 2
         });
         command(&fake, json!({"do": "release-headers", "finished": true}));
         eventually("the first's submission", || {
@@ -190,6 +190,54 @@ fn a_header_read_that_does_not_finish_looks_up_again_and_joins_what_was_admitted
             accepted,
             "never told nothing was sent"
         );
+    });
+    assert_eq!(fake.submissions().unwrap(), 1);
+}
+
+#[test]
+fn a_reply_identical_to_one_still_reading_headers_is_never_told_nothing_was_sent() {
+    // §AR-networks.4: the second waits for the first's header read rather than read and
+    // be refused beside it; the first's read does not finish, and with the second still
+    // to read it is told to ask again, never nothing sent, as the second is then sent.
+    let (mut d, fake) = daemon();
+    let t = thread(&d, &["<o1@supplier.example.org>"], false);
+    let o1 = mail(
+        "<o1@supplier.example.org>",
+        SUPPLIER,
+        "2026-12-01T09:00:00Z",
+        "Crates?",
+    );
+    command(&fake, mailbox(&["<o1@supplier.example.org>"], vec![o1]));
+    d.start().unwrap();
+    for c in ["hang-headers", "hang-headers", "hang"] {
+        command(&fake, json!({ "do": c }));
+    }
+    let text = "Ten crates, please.";
+    let reply = || {
+        let (d, target) = (&d, t.target());
+        move || forge_reply(d, target, text)
+    };
+    std::thread::scope(|s| {
+        let first = s.spawn(reply());
+        eventually("the first header read", || {
+            records(&fake, "headers").len() == 1
+        });
+        let second = s.spawn(reply());
+        eventually("the second's admission", || {
+            d.log().matches("needs-headers").count() == 2
+        });
+        command(&fake, json!({"do": "release-headers", "finished": false}));
+        let (code, out) = first.join().unwrap();
+        command(&fake, json!({"do": "release-headers", "finished": true}));
+        eventually("the submission", || fake.submissions().unwrap() == 1);
+        command(&fake, json!({"do": "release", "outcome": "accepted"}));
+        assert_eq!(second.join().unwrap(), (0, json!({"status": "accepted"})));
+        assert_ne!(
+            out["status"],
+            json!("refused"),
+            "told nothing was sent: {out}"
+        );
+        assert_ne!(code, 0, "ephor keeps the send pending: {out}");
     });
     assert_eq!(fake.submissions().unwrap(), 1);
 }

@@ -286,6 +286,18 @@ request identical to one admitted meanwhile joins it or is answered from the
 ledger, and one a step now refuses is refused as that step says. Only a request
 that would still be admitted is refused with `cannot-vouch`, "cannot read the
 newest message's headers; nothing sent", and nothing is admitted.
+A request holds its fetch until its admission is over, admitted, answered or
+refused, and a request identical to it, as the lookup finds requests identical,
+that needs the headers too does not fetch beside it: it waits for that
+admission to be over and then runs every step again, the lookup first, so it
+joins what the first was admitted as, and fetches for itself only where the
+first was not admitted (reading 2026-12-07). A request whose fetch did not
+finish while an identical one waits behind it says nothing sent of neither:
+the one behind may yet be admitted, so it is answered `unavailable`, "cannot
+vouch: the newest message's headers were not read, and an identical request
+reads them now; ask again", and `akoe-forge` exits non-zero, so ephor keeps
+the send pending and its replay reads what the other came to
+([§AR-overview.4.2](AR-overview.md#42-reply-and-send), [§AR-forge.3](AR-forge.md#3-reply)).
 
 A message gone from the server is never the newest, since no answer shows it
 ([§FS-record.6.3](../functional-spec/FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message)): the newest message is the last of those not
