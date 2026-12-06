@@ -3,14 +3,21 @@
 //! `BODY.PEEK`, keeps no body and holds no connection between refreshes
 //! (§FS-record.1.1, §FS-record.5); the read is the observation, so it finds
 //! mail read on the phone while Akoe was down, and a read that does not
-//! finish fails the source (§FS-record.1.2, §FS-record.1.2.1).
+//! finish fails the source (§FS-record.1.2, §FS-record.1.2.1). What it
+//! answers is ephor's conversation: one author's two mails at one second are
+//! told apart, no unit carries `terminal`, and a scope with no unit that is
+//! not retired answers `[]` (§FS-interfaces.3.1).
 
 use std::path::Path;
 
+use akoe_testkit::ephor;
 use akoe_testkit::imap::{Action, Fault};
 use akoe_testkit::{ImapConfig, Mail};
+use serde_json::Value;
 
-use super::world::{ALL_DELIVERED, OWNER, SUPPLIER, World, find, ids, to_owner, words};
+use super::world::{
+    ALL_DELIVERED, OWNER, SUPPLIER, World, block, find, ids, messages_of, to_owner, words,
+};
 
 /// The supplier's question, which asks for a read receipt.
 fn question() -> Mail {
@@ -143,4 +150,73 @@ fn a_read_cut_before_sent_fails_the_source_rather_than_hide_the_reply() {
         .map(|m| m["mine"].as_bool().unwrap())
         .collect();
     assert_eq!(mine, [false, true]);
+}
+
+/// Each message's `when`, in order.
+fn whens(conversation: &Value) -> Vec<&str> {
+    messages_of(conversation)
+        .iter()
+        .map(|m| m["when"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn one_author_s_two_mails_at_one_second_are_told_apart_the_same_every_refresh() {
+    // §FS-interfaces.3.1: no author has two messages at the same instant in one unit.
+    let w = World::started();
+    let first = to_owner(
+        "<o12@supplier.example.org>",
+        SUPPLIER,
+        "Order 12",
+        "Can you confirm order 12?",
+    );
+    let second = to_owner(
+        "<o13@supplier.example.org>",
+        SUPPLIER,
+        "Re: Order 12",
+        "And order 13?",
+    )
+    .in_reply_to("<o12@supplier.example.org>");
+    w.deliver("INBOX", &first, "2026-12-01T09:00:00Z");
+    w.deliver("INBOX", &second, "2026-12-01T09:00:00Z");
+    let answer = w.refresh();
+    assert_eq!(ids(&answer), ["k1"]);
+    let k1 = find(&answer, "k1");
+    assert_eq!(words(k1), ["Can you confirm order 12?", "And order 13?"]);
+    let told_apart = ["2026-12-01T09:00:00Z", "2026-12-01T09:00:01Z"];
+    assert_eq!(whens(k1), told_apart, "{k1:#}");
+    assert_eq!(
+        whens(find(&w.refresh(), "k1")),
+        told_apart,
+        "the same again"
+    );
+    // §FS-interfaces.3.1: ephor reads `terminal` only from a matter, never a conversation.
+    assert!(k1.get("terminal").is_none(), "{k1:#}");
+    for m in messages_of(k1) {
+        assert!(m.get("terminal").is_none(), "{m:#}");
+    }
+}
+
+#[test]
+fn a_scope_with_no_unit_that_is_not_retired_answers_an_empty_list() {
+    // §FS-interfaces.3.1: `[]` only when the scope holds no unit that is not retired.
+    let w = World::started();
+    let empty = || {
+        let request = ephor::messages(&block(), "").to_string();
+        let out = w.d.forge(&["messages"], &request).unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
+    };
+    assert_eq!(empty(), "[]", "an empty INBOX");
+    let order = to_owner(
+        "<o12@supplier.example.org>",
+        SUPPLIER,
+        "Order 12",
+        "Can you confirm order 12?",
+    );
+    w.deliver("INBOX", &order, "2026-12-01T09:00:00Z");
+    assert_eq!(ids(&w.refresh()), ["k1"]);
+    let (code, out, err) = w.akoe(&["retire", "mail-me:k1"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(empty(), "[]", "its only thread retired");
 }
