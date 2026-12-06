@@ -283,8 +283,10 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
   without them would end the row ([§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)). Nothing
   holds an account's actor while it waits on a person or on another account:
   `pair` reaches the account by name for each visit, and takes it again under
-  that lock once the person confirms; the follow-up timer holds only the
-  account it is passing over; and `status`, `attention`, `config-show`,
+  that lock once the person confirms, and is answered `akoed is stopping;
+  nothing changed` at either visit once the stop has begun (reading
+  2026-12-07); the follow-up timer holds only the account it is passing
+  over; and `status`, `attention`, `config-show`,
   `config-sources` and `reload`'s word to each account it keeps reach each
   account by name at its own visit (reading 2026-12-07), so a view waiting
   behind one account's read never keeps another from its restart.

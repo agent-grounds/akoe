@@ -60,7 +60,7 @@ pub(super) async fn pair(
         .count("folders", listed.len() as u64)
         .info();
     let identity = address(&account)?;
-    check_identity(&ctx.daemon.account(&name)?, &identity).await?;
+    check_identity(&ctx.daemon.to_change(&name)?, &identity).await?;
     let today = ctx.daemon.clock().now().date();
     let picked = choices::ask(io, &listed, existing.as_ref().map(|s| &s.scope), today).await?;
     let scope_name: ScopeName = match &existing {
@@ -98,8 +98,9 @@ pub(super) async fn pair(
         _ => return Err(off_script()),
     }
     let _reshaping = RESHAPE.lock().await;
-    // The account as it runs now: a reload meanwhile may have restarted it.
-    let handle = ctx.daemon.account(&name)?;
+    // The account as it runs now: a reload meanwhile may have restarted it,
+    // and a stop begun meanwhile changes nothing (§AR-overview.5.1).
+    let handle = ctx.daemon.to_change(&name)?;
     let layout = ctx.daemon.layout();
     let written = write::account_file(layout, &activated)?;
     write::secret(layout, &name, &password)
