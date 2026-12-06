@@ -528,7 +528,15 @@ Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply
 - `akoe send --reply-to` is addressed and given its subject in exactly this
   way, never from its own arguments. A mail reply whose newest message's
   headers Akoe cannot read is refused
-  `cannot read the newest message's headers`.
+  `cannot read the newest message's headers`, unless a request identical to
+  it ([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)) waits to read them: that one may yet be sent, so this
+  one cannot say nothing was sent. It is answered `cannot vouch: the newest
+  message's headers were not read, and an identical request reads them now;
+  ask again`, and nothing is admitted for it. Through `akoe-forge` it exits
+  non-zero, never `refused`, so ephor keeps the send pending
+  ([§FS-interfaces.3.2](FS-interfaces.md#32-reply)); `akoe send` exits 4. Asked again, it is answered with
+  what the other was admitted as, or, where the other was not admitted, reads
+  the headers itself (reading 2026-12-07).
 - A recipient of the newest message other than its sender that no mail can
   be addressed to, such as a local-only `sales` that internal mail carries or
   `bo@supplier..example.org`, is left out of the reply, as a mail client

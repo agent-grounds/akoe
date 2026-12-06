@@ -297,7 +297,7 @@ the one behind may yet be admitted, so it is answered `unavailable`, "cannot
 vouch: the newest message's headers were not read, and an identical request
 reads them now; ask again", and `akoe-forge` exits non-zero, so ephor keeps
 the send pending and its replay reads what the other came to
-([§AR-overview.4.2](AR-overview.md#42-reply-and-send), [§AR-forge.3](AR-forge.md#3-reply)).
+([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), [§AR-overview.4.2](AR-overview.md#42-reply-and-send), [§AR-forge.3](AR-forge.md#3-reply)).
 
 A message gone from the server is never the newest, since no answer shows it
 ([§FS-record.6.3](../functional-spec/FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message)): the newest message is the last of those not

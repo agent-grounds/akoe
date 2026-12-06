@@ -2,11 +2,13 @@
 //! typed answer that exits 0 and is a `reply_response` of ephor's vendored
 //! schema, `refused` naming the account and ending `; nothing sent`; and a
 //! non-zero exit only where Akoe could not answer at all, printing no answer,
-//! so ephor holds the send as uncertain.
+//! so ephor holds the send as uncertain, or could not answer yet, as for a
+//! reply whose header read did not finish while an identical one waits to
+//! read them (§FS-sending.11.1).
 
 use serde_json::{Value, json};
 
-use crate::sending::{MAIL_ME, World, account, supplier, supplier_thread, text};
+use crate::sending::{MAIL_ME, World, account, eventually, supplier, supplier_thread, text};
 
 fn refused(note: &str) -> Value {
     json!({"status": "refused", "note": note})
@@ -181,4 +183,83 @@ fn only_a_request_akoe_cannot_answer_exits_non_zero() {
         "mail-me: ",
     );
     assert_eq!(w.submissions(), 0);
+}
+
+/// What a request whose header read did not finish says while an identical
+/// one waits to read them (§FS-sending.11.1).
+const ASK_AGAIN: &str = "cannot vouch: the newest message's headers were not read, and an \
+                         identical request reads them now; ask again";
+
+/// Two identical requests `run` makes on [`supplier_thread`], whose newest
+/// message's headers Akoe reads from the server: the first's read does not
+/// finish while the second waits to read them, then the second's does. The
+/// first's result and the second's.
+fn read_behind<T: Send>(w: &World, run: impl Fn() -> T + Sync) -> (T, T) {
+    w.script(json!({"do": "hang-headers"}));
+    w.script(json!({"do": "hang-headers"}));
+    std::thread::scope(|s| {
+        let first = s.spawn(&run);
+        eventually("the first header read", || w.records("headers").len() == 1);
+        let second = s.spawn(&run);
+        eventually("the second waits behind it", || {
+            w.d.log().matches("needs-headers").count() == 2
+        });
+        w.script(json!({"do": "release-headers", "finished": false}));
+        let first = first.join().unwrap();
+        w.script(json!({"do": "release-headers", "finished": true}));
+        (first, second.join().unwrap())
+    })
+}
+
+#[test]
+fn a_reply_whose_header_read_did_not_finish_while_its_twin_reads_them_is_never_refused() {
+    // §FS-sending.11.1: answered "ask again", nothing admitted for it, and `akoe-forge` exits
+    // non-zero, never `refused`, since the identical reply still to read them is then sent.
+    let w = World::new();
+    supplier_thread(&w);
+    let target = w.target("k1");
+    let request = w.reply_request(&target, "Thanks, confirmed.");
+    let (first, second) = read_behind(&w, || w.forge_reply(&request));
+    failed(&first, 1, &format!("mail-me: {ASK_AGAIN}\n"));
+    assert_eq!(second.status.code(), Some(0), "{}", text(&second));
+    assert_eq!(w.typed(&second), json!({"status": "accepted"}));
+    assert_eq!(w.submissions(), 1);
+    assert_eq!(
+        w.reply(&target, "Thanks, confirmed."),
+        json!({"status": "accepted"}),
+        "ephor's replay finds what the other came to"
+    );
+    assert_eq!(w.submissions(), 1);
+}
+
+#[test]
+fn an_akoe_send_reply_whose_header_read_did_not_finish_while_its_twin_reads_them_asks_again() {
+    // §FS-sending.11.1: `akoe send --reply-to` exits 4 saying "ask again", nothing admitted.
+    let w = World::new();
+    supplier_thread(&w);
+    let target = w.target("k1").to_string();
+    let file = w.body_file("reply.txt", b"Thanks, confirmed.");
+    let args = [
+        "send",
+        "--account",
+        MAIL_ME,
+        "--as",
+        "crop-warden",
+        "--key",
+        "lead-12-reply-1",
+        "--body-file",
+        &file,
+        "--reply-to",
+        &target,
+    ];
+    let ((code, out, err), second) = read_behind(&w, || w.akoe(&args));
+    assert_eq!((code, &out), (4, &Value::Null), "{err}");
+    assert_eq!(err.trim_end(), format!("mail-me: {ASK_AGAIN}"));
+    assert_eq!(
+        (second.0, &second.1["outcome"]),
+        (0, &json!("accepted")),
+        "{}",
+        second.2
+    );
+    assert_eq!(w.submissions(), 1);
 }
