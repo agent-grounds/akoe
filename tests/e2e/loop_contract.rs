@@ -6,8 +6,8 @@
 //!
 //! The world's wrappers keep each call as files sharing a stem: `.cmd` the
 //! subcommand, `.in` the request, `.out` the answer and `.err` what went to
-//! stderr; and each envelope as an `.answer`. A stem sorts by when the call
-//! began.
+//! stderr, with `.lost` where the answer never reached ephor; and each
+//! envelope as an `.answer`. A stem sorts by when the call began.
 
 use std::fs;
 use std::path::Path;
@@ -22,10 +22,14 @@ pub struct Call {
     pub cmd: String,
     /// The request on stdin.
     pub request: Value,
+    /// The request as ephor wrote it, byte for byte.
+    pub raw: String,
     /// The answer on stdout, if any was printed whole.
     pub answer: Option<Value>,
     /// What it wrote to stderr.
     pub err: String,
+    /// Whether the answer was kept from ephor, an acknowledgement lost.
+    pub lost: bool,
 }
 
 /// Every call so far, oldest first.
@@ -37,15 +41,17 @@ pub fn calls(log: &Path) -> Vec<Call> {
         .map(|stem| {
             let read = |ext: &str| fs::read_to_string(log.join(format!("{stem}{ext}")));
             let out = read(".out").unwrap_or_default();
+            let raw = read(".in").unwrap_or_default();
             Call {
                 cmd: read(".cmd").unwrap_or_default(),
-                request: serde_json::from_str(&read(".in").unwrap_or_default())
-                    .unwrap_or(Value::Null),
+                request: serde_json::from_str(&raw).unwrap_or(Value::Null),
+                raw,
                 answer: (!out.trim().is_empty()).then(|| {
                     serde_json::from_str(&out)
                         .unwrap_or_else(|e| panic!("akoe-forge printed {out:?}, not JSON: {e}"))
                 }),
                 err: read(".err").unwrap_or_default(),
+                lost: log.join(format!("{stem}.lost")).exists(),
             }
         })
         .collect()
