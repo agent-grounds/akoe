@@ -4,8 +4,8 @@
 //! A socket is bound under a hidden name, given its mode and group, and only
 //! then renamed into place, so no client meets it with looser permissions and
 //! a socket's path appearing means it is ready (§AR-overview.2.1). A socket
-//! left by a daemon that died is replaced; one a live daemon answers on stops
-//! the start.
+//! left by a daemon that died stays until this one replaces it here, last, so
+//! its path alone says nothing; one a live daemon answers on stops the start.
 
 use std::io;
 use std::os::unix::fs::PermissionsExt;

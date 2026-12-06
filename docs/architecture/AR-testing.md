@@ -538,10 +538,14 @@ with the built binaries in place of `target/debug/`, and `akoe status` must
 answer. `akoed &` returns before the sockets open, and they open last
 ([§AR-overview.5](AR-overview.md#5-startup-and-recovery)), so the test holds `akoed` back a moment before it starts, as
 a daemon with stores to recover is held, and a block that asks before
-`read.sock` appears fails every time rather than on a slow start
-([§AR-overview.2.1](AR-overview.md#21-how-the-sockets-and-the-service-are-installed)).
+`akoed` answers fails every time rather than on a slow start
+([§AR-overview.2.1](AR-overview.md#21-how-the-sockets-and-the-service-are-installed)). The block runs twice: once in a fresh directory, and once
+after an `akoed` on the same home and socket directory was killed with
+`SIGKILL`, which leaves its three sockets with nothing answering on them, so a
+block that waits for `read.sock`'s path rather than for an answer fails every
+time too (reading 2026-12-07).
 
-Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-overview.2.1](AR-overview.md#21-how-the-sockets-and-the-service-are-installed), [§AR-overview.5](AR-overview.md#5-startup-and-recovery).
+Source: reading 2026-12-06 and 2026-12-07; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-overview.2.1](AR-overview.md#21-how-the-sockets-and-the-service-are-installed), [§AR-overview.5](AR-overview.md#5-startup-and-recovery).
 
 ### 9.5 The docs name test files that exist
 

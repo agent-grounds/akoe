@@ -85,10 +85,14 @@ out `sudo -u akoe` would be refused the same way.
   socket keeps `akoed`'s own group, and nothing fails.
 - Each socket is bound under a hidden name, given its mode and group, and
   only then renamed into place, so no client meets it with looser permissions
-  and its path appearing means `akoed` answers on it (reading 2026-12-06).
-  The sockets open last ([§AR-overview.5](AR-overview.md#5-startup-and-recovery)), so a script that starts `akoed` in
-  the background waits for the path before its first client call, as
-  `README.md`'s Run block waits for `read.sock` ([§AR-testing.9.4](AR-testing.md#94-the-readmes-run-block-runs-as-written)).
+  and a path that appears while `akoed` runs means it answers there (reading
+  2026-12-06). Only a graceful stop removes the sockets: an `akoed` that was
+  killed or crashed leaves them, and the next one replaces each as it binds
+  it, last ([§AR-overview.5](AR-overview.md#5-startup-and-recovery)), so until then a path can be there with nothing
+  answering on it (reading 2026-12-07). A script that starts `akoed` in the
+  background therefore waits for a client call to succeed, not for the path,
+  as `README.md`'s Run block asks `akoe status` until it answers
+  ([§AR-testing.9.4](AR-testing.md#94-the-readmes-run-block-runs-as-written)).
 - tmpfiles.d cannot create a socket, so it makes `/run/akoe` `0755 akoe:akoe`
   and Akoe's home `0700`; the sockets' own modes and groups are what decide.
   sysusers.d makes the user `akoe`, the two groups, and `akoe` a member of
@@ -98,7 +102,7 @@ out `sudo -u akoe` would be refused the same way.
   because `akoe backup <dir>` has `akoed` write to a directory the person
   names.
 
-Source: reading 2026-12-06; [§AR-overview.2](AR-overview.md#2-users-groups-and-sockets), [§FS-loop.1.1](../functional-spec/FS-loop.md#11-installing-akoe), [§FS-privacy.2.2](../functional-spec/FS-privacy.md#22-akoes-own-unix-user), [§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act).
+Source: reading 2026-12-06 and 2026-12-07; [§AR-overview.2](AR-overview.md#2-users-groups-and-sockets), [§FS-loop.1.1](../functional-spec/FS-loop.md#11-installing-akoe), [§FS-privacy.2.2](../functional-spec/FS-privacy.md#22-akoes-own-unix-user), [§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act).
 
 ## 3. Account actors
 
