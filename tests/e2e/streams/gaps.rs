@@ -3,6 +3,10 @@
 //! acknowledged; the acknowledgement is kept for good, vouches for nothing
 //! now, and may leave a receipt that never asks (§FS-record.3.4,
 //! §FS-record.3.4.1, §FS-interfaces.8).
+//!
+//! A state proof: the fake reports the gap the test injects, so these show
+//! what an acknowledgement does to the declared coverage and the record, not
+//! that a keeper detects a gap, which only a live session shows.
 
 use std::time::Duration;
 

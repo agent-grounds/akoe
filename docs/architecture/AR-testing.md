@@ -17,7 +17,8 @@ gates below pass.
 | addressed-room proof | `tests/room-proof/` | [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange) | by hand, before a release and after a WhatsApp library bump; three test numbers ([§AR-testing.10](AR-testing.md#10-the-addressed-room-proof)) |
 
 The workspace's root package `akoe-acceptance` owns the `tests/` targets.
-Nothing in `tests/` holds a real name, address, number, message or session
+`tests/keeper-proof/` and `tests/room-proof/` land with the keepers they prove
+([§AR-crates.2](AR-crates.md#2-what-lands-first)), so the first slice, mail, has neither. Nothing in `tests/` holds a real name, address, number, message or session
 ([§FS-privacy.3](../functional-spec/FS-privacy.md#3-the-repository-holds-nothing-personal)).
 
 ## 2. Unit tests hold the rules
@@ -226,19 +227,28 @@ show that a keeper detects a gap, which only a test pair's live session shows
 Beside the tests that play each example, these hold rules a single example
 does not show whole:
 
-- `tests/e2e/settle.rs`, citing [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle): on the fake IMAP account,
-  `settle k1` answers `{}`, the scripted server logs the move on a connection
-  that is not an observe, the next `messages` reports `k1` unchanged, and a
+- `tests/e2e/mail/settle.rs`, citing [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle): on the synthetic IMAP
+  account, `settle k1` answers `{}`, the scripted server logs the move on a
+  connection no read used, the next `messages` reports `k1` unchanged, and a
   later reply filed in Archive still arrives. On a fake WhatsApp account settle
   exits non-zero with a diagnosis, and the store and the next answer are
-  unchanged.
-- `tests/e2e/reply_without_lease.rs`, citing [§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply): [§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules)'s
-  second example through `akoe-forge reply`, each answer typed, all with exit
-  0, and no `attempt` on the fake adapter.
-- `tests/e2e/origin.rs`, citing [§FS-names.3.4](../functional-spec/FS-names.md#34-origin-does-not-place): after `akoe send --as rhei` to
-  a fake WhatsApp contact, the next `messages` answer has that DM with no room,
-  `"reasons": []` and nothing naming rhei, and `akoe thread` shows `as: rhei`.
-- `tests/e2e/attention.rs`, citing [§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), plays its example.
+  unchanged; `tests/e2e/loop_settle.rs` plays that through the pinned ephor
+  ([§AR-testing.6](AR-testing.md#6-the-ephor-contract)), so it runs where the loop runs.
+- [§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules)'s second example through `akoe-forge reply`, citing
+  [§FS-sending.5.6](../functional-spec/FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new), on a fake WhatsApp keeper that has lost its lease, with no
+  new submission: `tests/e2e/kill/keeper.rs` replays an `unknown` reply and is
+  answered `unknown`, and is refused a new one, each a typed answer with exit
+  0; `tests/e2e/loop_lease.rs` replays an `accepted` one through the pinned
+  ephor and is answered `accepted`, and is refused a new one.
+- `tests/e2e/mail/rooms.rs`, citing [§FS-names.3.4](../functional-spec/FS-names.md#34-origin-does-not-place): after `akoe send --as
+  crop-warden --label suppliers`, the next `messages` answer places the thread
+  by its label alone and nothing in it names crop-warden, `akoe thread` shows
+  `as: crop-warden`, and a later send with another label does not move it.
+- `tests/e2e/streams/attention.rs`, citing [§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), on a fake
+  WhatsApp account: an `unknown` operation and a gap each ask for the person,
+  with the command that clears it, until cleared, a merge neither makes nor
+  keeps the row, and nothing listed is no row. The example's resolution in
+  ephor alone is `tests/e2e/loop_unknown.rs`'s, through the pinned ephor.
 - `tests/e2e/printer.rs`, citing [§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources), on the generated ten-source
   fixture: the proposed private sources are the personal sources plus each
   organization account's direct scope ([§FS-privacy.5.1](../functional-spec/FS-privacy.md#51-ownership-follows-the-source)), the proposed `me`
@@ -249,7 +259,7 @@ does not show whole:
 cases (a) to (e) with the exact JSON ephor sends, counting the fake network's
 submissions.
 
-**Example.** `tests/e2e/gap_acknowledged.rs`, a state proof, cites
+**Example.** `tests/e2e/streams/gaps.rs`, a state proof, cites
 [§FS-record.3.4](../functional-spec/FS-record.md#34-gaps). The fake keeper reports a gap from 2026-12-01T08:00Z, and
 `messages` fails. `akoe ack-gap` while the fake session produces no network
 evidence leaves `messages` failing as unable to vouch. Once the fake session
