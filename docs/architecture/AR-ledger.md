@@ -64,8 +64,10 @@ refuse a new one.
 
 1. **Lookup.** Find an operation with the same destination and identity (for a
    reply, conversation key, generation and text; for a send, the caller key,
-   whose newest operation is the one found). A key of two conversations a merge
-   joined matches an operation recorded under either ([§AR-store.2](AR-store.md#2-the-record-tables)).
+   whose newest operation is the one found). A reply matches an operation
+   recorded under its descriptor's key, and one recorded under another key of
+   its merge set only at a generation from the merge's on, since before the
+   merge the two counted apart ([§AR-store.2](AR-store.md#2-the-record-tables), reading 2026-12-06).
    A reply's conversation key and generation are its descriptor's
    ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)); on a stream the key is the stream's, so an operation is found
    through the descriptor it was drafted on even after a newer unit opened. The
@@ -171,9 +173,15 @@ units are one stream with one ledger.
   counters of their own. So the first fact after a draft's generation is looked
   for in the descriptor's own conversation, and in the rest of the set only
   from the merge's generation on: a draft from before the merge is refused
-  naming the merge, never the other row's earlier messages. The lookup and the
-  Blocked and Used-generation steps read every operation of the set, as
-  [§AR-store.2](AR-store.md#2-the-record-tables) says.
+  naming the merge, never the other row's earlier messages. The Blocked step
+  reads every operation of the set, as [§AR-store.2](AR-store.md#2-the-record-tables) says; the lookup and the
+  Used-generation step read the descriptor's counter as Stale does, an
+  operation of the rest of the set only from the merge's generation on
+  (reading 2026-12-06). So when rows `k17` and `k18` are each at generation 3,
+  and "Thanks!" is operation 7 on `k17`, `unknown`, and operation 8 on `k18`,
+  accepted, the replay of `k17`'s saved descriptor after their merge finds
+  operation 7 and is answered `unknown`, naming it, never with operation 8's
+  acceptance ([§FS-sending.5.1](../functional-spec/FS-sending.md#51-an-identical-request-returns-the-recorded-outcome), [§FS-sending.9](../functional-spec/FS-sending.md#9-what-akoe-never-does-when-sending)).
 - **A descriptor newer than its conversation**, which only a restore's counters
   going back can leave ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act)), is not stale, and the Used-generation
   step runs at the descriptor's generation.

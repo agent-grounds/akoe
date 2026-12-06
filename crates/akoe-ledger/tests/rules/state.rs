@@ -1,7 +1,8 @@
 //! The in-memory store's rows, and the reads that span them: a merge set and
-//! the first fact on a descriptor's counter (§AR-store.2, §AR-ledger.2).
+//! a descriptor's counter, which another conversation of the set joins at the
+//! merge's generation (§AR-store.2, §AR-ledger.2).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use akoe_ledger::{FollowUpRow, GenerationFact, ObservedRow, OperationRecord, OwnMessage};
 use akoe_model::mail::MailHeaders;
@@ -26,7 +27,8 @@ pub struct Conv {
 #[derive(Debug, Clone, Default)]
 pub struct State {
     pub conversations: BTreeMap<ConversationKey, Conv>,
-    pub merges: Vec<(ConversationKey, ConversationKey)>,
+    /// Each merge in order, with the generation it advanced the set to.
+    pub merges: Vec<(ConversationKey, ConversationKey, Generation)>,
     pub facts: Vec<(ConversationKey, Generation, GenerationFact)>,
     pub observed: BTreeMap<NativeId, ObservedRow>,
     pub own: Vec<OwnMessage>,
@@ -50,7 +52,7 @@ impl State {
         let mut set = vec![key];
         loop {
             let before = set.len();
-            for (a, b) in &self.merges {
+            for (a, b, _) in &self.merges {
                 for (x, y) in [(a, b), (b, a)] {
                     if set.contains(x) && !set.contains(y) {
                         set.push(*y);
@@ -79,6 +81,38 @@ impl State {
         key
     }
 
+    /// The generation at which each other conversation of `key`'s set joined
+    /// `key`'s counter: that of the merge that put it in `key`'s set, the
+    /// merges replayed in order.
+    pub fn joined(&self, key: ConversationKey) -> BTreeMap<ConversationKey, Generation> {
+        let mut sets: BTreeMap<ConversationKey, BTreeSet<ConversationKey>> = BTreeMap::new();
+        let mut joined = BTreeMap::new();
+        for &(a, b, g) in &self.merges {
+            let of = |k| sets.get(&k).cloned().unwrap_or_else(|| BTreeSet::from([k]));
+            let (sa, sb) = (of(a), of(b));
+            if sa.contains(&b) {
+                continue;
+            }
+            let theirs = [(&sa, &sb), (&sb, &sa)]
+                .into_iter()
+                .find_map(|(ours, theirs)| ours.contains(&key).then_some(theirs));
+            for k in theirs.into_iter().flatten() {
+                joined.insert(*k, g);
+            }
+            let union: BTreeSet<_> = sa.union(&sb).copied().collect();
+            for k in &union {
+                sets.insert(*k, union.clone());
+            }
+        }
+        joined
+    }
+
+    /// Whether a generation `g` of conversation `c` is on `key`'s counter:
+    /// all of `key`'s own, and another's from the merge that joined it on.
+    pub fn on_counter(&self, key: ConversationKey, c: ConversationKey, g: Generation) -> bool {
+        c == key || self.joined(key).get(&c).is_some_and(|at| g >= *at)
+    }
+
     /// The first fact above `after` on `key`'s counter: its own facts, and
     /// the rest of its merge set's from the merge's generation on.
     pub fn first_fact_after(
@@ -87,15 +121,7 @@ impl State {
         after: Generation,
     ) -> Option<GenerationFact> {
         let set = self.set_of(key);
-        // Another conversation's facts count from the merge's generation on.
-        let merged_at = self
-            .facts
-            .iter()
-            .filter(|(c, _, f)| set.contains(c) && matches!(f, GenerationFact::Merge { .. }))
-            .map(|(_, g, _)| *g)
-            .min()
-            .unwrap_or(Generation(u64::MAX));
-        let counts = |c: ConversationKey, g: Generation| g > after && (c == key || g >= merged_at);
+        let counts = |c: ConversationKey, g: Generation| g > after && self.on_counter(key, c, g);
         let facts = self
             .facts
             .iter()

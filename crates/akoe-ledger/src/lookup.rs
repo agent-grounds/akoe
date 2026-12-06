@@ -2,11 +2,14 @@
 //! lease, runs on a restored account too, and comes before every refusal
 //! (§AR-ledger.2 step 1, §FS-sending.5.1).
 //!
-//! A reply is found by its descriptor's conversation, any key of its merge
-//! set, its generation and its trimmed text; on a stream the conversation is
-//! the whole stream, so a descriptor an older unit carried still finds what
-//! was admitted through it. A send is found by its caller key, whose newest
-//! operation is the one found (§AR-store.3).
+//! A reply is found by its descriptor's generation, on the counter the
+//! descriptor was issued on, and its trimmed text: an operation of the
+//! descriptor's conversation, or of another key of its merge set only from the
+//! merge's generation on, since before it the two counted apart
+//! (§AR-store.2); on a stream the conversation is the whole stream, so a
+//! descriptor an older unit carried still finds what was admitted through it.
+//! A send is found by its caller key, whose newest operation is the one found
+//! (§AR-store.3).
 
 use akoe_model::diagnosis::Refusal;
 use akoe_model::operation::LookupVerdict;
@@ -42,7 +45,7 @@ pub(crate) fn reply<T: LedgerTx>(
     };
     let hash = identity.hash();
     let found = tx
-        .operations_at(&conversation.set, generation)?
+        .operations_at(conversation.key, generation)?
         .into_iter()
         .filter(|op| op.kind == OperationKind::Reply && op.identity == hash)
         .max_by_key(|op| op.number);

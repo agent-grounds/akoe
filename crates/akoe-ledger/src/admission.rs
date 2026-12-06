@@ -255,7 +255,7 @@ fn gates<T: LedgerTx>(
             }
             let hash = identity.hash();
             let used = tx
-                .operations_at(&conversation.set, generation)?
+                .operations_at(conversation.key, generation)?
                 .into_iter()
                 .filter(|op| op.uses_generation() && op.identity != hash)
                 .min_by_key(|op| op.number);
