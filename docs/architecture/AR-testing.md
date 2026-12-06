@@ -18,7 +18,8 @@ gates below pass.
 
 The workspace's root package `akoe-acceptance` owns the `tests/` targets.
 `tests/keeper-proof/` and `tests/room-proof/` land with the keepers they prove
-([§AR-crates.2](AR-crates.md#2-what-lands-first)), so the first slice, mail, has neither. Nothing in `tests/` holds a real name, address, number, message or session
+([§AR-crates.2](AR-crates.md#2-what-lands-first)), so the first slice, mail, has neither. Nothing in `tests/`
+holds a real name, address, number, message or session
 ([§FS-privacy.3](../functional-spec/FS-privacy.md#3-the-repository-holds-nothing-personal)).
 
 ## 2. Unit tests hold the rules
@@ -236,10 +237,10 @@ does not show whole:
   ([§AR-testing.6](AR-testing.md#6-the-ephor-contract)), so it runs where the loop runs.
 - [§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules)'s second example through `akoe-forge reply`, citing
   [§FS-sending.5.6](../functional-spec/FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new), on a fake WhatsApp keeper that has lost its lease, with no
-  new submission: `tests/e2e/kill/keeper.rs` replays an `unknown` reply and is
-  answered `unknown`, and is refused a new one, each a typed answer with exit
-  0; `tests/e2e/loop_lease.rs` replays an `accepted` one through the pinned
-  ephor and is answered `accepted`, and is refused a new one.
+  new submission. In `tests/e2e/kill/keeper.rs` a replay of an `unknown` reply
+  is answered `unknown` and a new reply is refused, each a typed answer with
+  exit 0; in `tests/e2e/loop_lease.rs`, through the pinned ephor, a replay of
+  an `accepted` reply is answered `accepted` and a new one is refused.
 - `tests/e2e/mail/rooms.rs`, citing [§FS-names.3.4](../functional-spec/FS-names.md#34-origin-does-not-place): after `akoe send --as
   crop-warden --label suppliers`, the next `messages` answer places the thread
   by its label alone and nothing in it names crop-warden, `akoe thread` shows
