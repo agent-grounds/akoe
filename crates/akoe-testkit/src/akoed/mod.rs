@@ -334,7 +334,12 @@ impl Akoed {
             .stderr(Stdio::piped());
         let mut child = cmd.spawn()?;
         if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
-            io::Write::write_all(&mut pipe, text.as_bytes())?;
+            // A program may exit before it reads its input, as on a usage error; what it
+            // printed and its exit are the answer, so a closed pipe is no harness failure.
+            match io::Write::write_all(&mut pipe, text.as_bytes()) {
+                Err(e) if e.kind() != io::ErrorKind::BrokenPipe => return Err(e),
+                _ => {}
+            }
         }
         child.wait_with_output()
     }
