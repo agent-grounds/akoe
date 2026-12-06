@@ -30,6 +30,25 @@ before any real account is read, and stated here.
 
 Source: V-A04, matters V-A04, matters V-A13; settled 2026-10-13, amended 2026-12-05 because a start date now selects whole threads and every read takes in the archive folder settle moves threads into.
 
+#### 1.1.1 What a read costs
+
+`tests/e2e/mail/cost.rs` measured a refresh through `akoe-forge messages`, as
+ephor runs it, in a release build, on synthetic mailboxes of threads of one to
+five messages with the owner's turns in Sent:
+
+| Messages | A cold read, its mail index empty | A warm read, nothing new |
+|---|---|---|
+| 10,000 | 2.3 s | 1.3 s |
+| 100,000 | 26.1 s | 14.0 s |
+
+The scripted IMAP server ran in the test's own process, over loopback, so the
+times bound Akoe's own side. A real server adds a round trip to each of the
+read's commands, about 5,000 for 100,000 messages: at 10 ms a round trip, that
+read passes the 60 seconds a mail block carries, so an account on such a server
+sets its own `timeout_seconds` ([§FS-interfaces.2.3.1](FS-interfaces.md#231-claims-timeouts-and-rooms-where-the-printer-is-silent)).
+
+Source: reading 2026-12-06; [§FS-record.1.1](FS-record.md#11-no-listener-and-no-body-store); measured on 2026-12-06 at 578563926e.
+
 ### 1.2 The read is the observation
 
 A complete read of the declared scopes, made without marking anything, is the
@@ -58,17 +77,31 @@ After the account's name ([§FS-interfaces.1.1.1](FS-interfaces.md#111-how-akoe-
 says why:
 
 - `cannot vouch: no network evidence for <n>s`, a lease past its maximum age
-  ([§FS-record.3.7](FS-record.md#37-a-lease-has-a-maximum-age));
+  ([§FS-record.3.7](FS-record.md#37-a-lease-has-a-maximum-age)), `<n>` being the evidence's age in whole seconds rounded
+  up, so it is always past the maximum;
 - `cannot vouch: the session has not caught up`, a keeper that holds no lease
-  yet;
+  yet: its session has not committed its frontier, or has and has given no
+  fresh evidence since, or a gap took its lease;
 - `cannot vouch: the session ended`;
 - `messages <interval> cannot be recovered`, a gap ([§FS-record.3.4](FS-record.md#34-gaps));
-- `<what> did not finish`, such as `read of Sent did not finish`;
+- `<what> did not finish`, such as `read of Sent did not finish`, or
+  `login to the IMAP server did not finish` for a login the server refused;
+- `cannot vouch: <what is missing>`, an account with no adapter, such as
+  `cannot vouch: not paired: no secret` ([§FS-privacy.1.1](FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)) or
+  `cannot vouch: no whatsapp adapter in this build`;
 - `record quota <bytes> bytes reached` ([§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source));
 - `cannot vouch: a native thread's parent room cannot be established, and this scope does not read every room with all`
   ([§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it)).
 
-Source: reading 2026-12-05; [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation), [§FS-record.3.2](FS-record.md#32-the-vouching-lease), [§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it).
+These are the diagnoses, which `akoe` and `akoe status` print as they stand;
+through `akoe-forge` one that carries none of ephor's words is led by
+`cannot vouch: ` ([§FS-interfaces.1.1.1](FS-interfaces.md#111-how-akoe-forge-is-named-and-how-it-fails)). So the refused login of
+[§FS-loop.2.1](FS-loop.md#21-when-a-source-cannot-vouch)'s example reaches ephor as `mail-me: cannot vouch: login to the
+IMAP server did not finish`, not as `read failed: authentication refused`, and
+the read of [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation)'s example as `mail-me: cannot vouch: read of Sent
+did not finish`.
+
+Source: reading 2026-12-05 and 2026-12-06; [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation), [§FS-record.3.2](FS-record.md#32-the-vouching-lease), [§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it), [§FS-loop.2.1](FS-loop.md#21-when-a-source-cannot-vouch), [§FS-interfaces.1.1.1](FS-interfaces.md#111-how-akoe-forge-is-named-and-how-it-fails).
 
 ## 2. The per-account record
 
@@ -330,9 +363,11 @@ Source: V-A05; settled 2026-10-13.
 #### 3.7.1 Where a maximum lease age is set
 
 The maximum lease age is `max_lease_age_seconds`, set on a keeper's account,
-WhatsApp or Signal. Any other account holds no lease, and refuses it.
+WhatsApp or Signal. Any other account holds no lease, and refuses it. An
+account that sets none takes twice the interval of a keeper's harmless
+exchange, which is 60 seconds on every keeper, so 120 seconds.
 
-Source: reading 2026-12-05; [§FS-record.3.7](FS-record.md#37-a-lease-has-a-maximum-age).
+Source: reading 2026-12-05 and 2026-12-06; [§FS-record.3.7](FS-record.md#37-a-lease-has-a-maximum-age), whose example's interval is taken for every keeper.
 
 ## 4. Retirement and quotas
 

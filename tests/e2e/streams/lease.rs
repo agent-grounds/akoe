@@ -68,7 +68,7 @@ fn a_lease_is_lost_once_its_newest_evidence_is_older_than_the_maximum_age() {
         .and_then(|s| s.strip_suffix('s'))
         .and_then(|s| s.parse().ok())
         .unwrap_or_else(|| panic!("{f:?}"));
-    assert!(seconds >= 3, "{f:?}");
+    assert!(seconds > 3, "rounded up past the maximum: {f:?}");
     assert_eq!(f.code, 1);
     let (_, status, _) = k.akoe(&["status"]);
     assert!(status.contains("no network evidence"), "{status}");

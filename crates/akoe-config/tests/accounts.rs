@@ -116,6 +116,20 @@ fn a_keepers_maximum_lease_age() {
 }
 
 #[test]
+fn a_chat_accounts_quiet() {
+    // §FS-names.1.5: 12 hours unless the account sets another.
+    let c = load(fixture::MAIN, &fixture::ACCOUNTS);
+    assert_eq!(account(&c, "wa-me").quiet(), None);
+    let set = fixture::WA_ME.replace("quota = ", "quiet_hours = 4\nquota = ");
+    let mut accounts = fixture::ACCOUNTS.to_vec();
+    accounts[1].1 = &set;
+    let c = load(fixture::MAIN, &accounts);
+    let wa = account(&c, "wa-me");
+    assert_eq!(wa.quiet(), Some(Duration::from_secs(4 * 3_600)));
+    assert!(wa.to_toml().contains("quiet_hours = 4\n"));
+}
+
+#[test]
 fn attention_per_room_and_exclusion_by_name() {
     // §FS-record.7.1's example: the family group at all, two groups at addressed, the
     // delivery bot's chat excluded by name; a room nobody chose for is read as all.

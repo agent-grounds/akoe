@@ -226,8 +226,15 @@ Source: reading 2026-12-05; [§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-sou
   judges selection again, with no counter to keep ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)).
 - **Trouble.** Its kinds are `session-lost`, `expiring`, `quota-warning` and
   `quota-full`, and each is open at most once at a time ([§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)).
+- **Mail aliases.** A mail thread is found by any of its ids: the aliases the
+  adapter names for it, and every `Message-ID` observed in it. Each is
+  recorded as an alias of the conversation, so a later message that names any
+  of them joins it, and two conversations found to hold the same id are
+  merged ([§FS-names.1.4](../functional-spec/FS-names.md#14-merged-threads-keep-both-ids), [§FS-names.2](../functional-spec/FS-names.md#2-threading-generic-mail)).
+- **A chat unit's link** is not stored: `url` is what the current read
+  supplies ([§FS-interfaces.3.4.1](../functional-spec/FS-interfaces.md#341-titles-links-and-words-where-the-list-is-silent)).
 
-Source: reading 2026-12-05; [§AR-store.2](AR-store.md#2-the-record-tables), [§FS-names.4.1](../functional-spec/FS-names.md#41-the-account-namespace), [§FS-names.4.3](../functional-spec/FS-names.md#43-an-identity-reset), [§AR-rpc.2](AR-rpc.md#2-methods), [§AR-ledger.5](AR-ledger.md#5-the-generation).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-store.2](AR-store.md#2-the-record-tables), [§FS-names.4.1](../functional-spec/FS-names.md#41-the-account-namespace), [§FS-names.4.3](../functional-spec/FS-names.md#43-an-identity-reset), [§AR-rpc.2](AR-rpc.md#2-methods), [§AR-ledger.5](AR-ledger.md#5-the-generation).
 
 ## 3. The ledger tables
 
@@ -368,5 +375,15 @@ including that message.
   the words its frozen bytes hold, for each operation whose unit is the purged
   unit or a thread unit merged with it, and keeps the identity's hash. A chat
   send's unit is the unit its message joined ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)).
+- **A copy's place.** `backup` writes `<dir>/<account>/store.sqlite` for every
+  running account, each with `VACUUM INTO` on its actor, after checking that
+  none of them exists; `restore` reads the same paths, for each configured
+  account that has one. `akoed` takes only an absolute `<dir>`, and `akoe`
+  resolves a relative one against the directory it runs in ([§FS-interfaces.7.1](../functional-spec/FS-interfaces.md#71-what-a-persons-command-prints)).
+- **Restore** copies the copy beside the store, under the store's name with
+  `.restoring` added, deletes the old store's `-wal` and `-shm` files, and
+  renames the copy over the store. A copy that cannot be read or written stops
+  before anything of the old store is touched, and the account starts again
+  on its old store.
 
-Source: reading 2026-12-05; [§AR-store.5](AR-store.md#5-quota-backup-and-purge), [§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-store.5](AR-store.md#5-quota-backup-and-purge), [§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source).

@@ -11,8 +11,8 @@
 
 use akoe_model::message::{Attachments, MESSAGE_DELETED};
 
-/// The title of a mail thread whose first message carries no subject; the
-/// spec names none, so this is the plainest one (§FS-interfaces.3.4).
+/// The title of a mail thread whose first message carries no subject
+/// (§FS-interfaces.3.4.1).
 pub const NO_SUBJECT: &str = "(no subject)";
 
 /// A mail thread's title: the subject of its current first message.

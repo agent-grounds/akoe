@@ -34,23 +34,30 @@ impl Store {
     /// Puts the copy at `copy` in place as the store at `path`, whose account
     /// is stopped, opens it, and marks it restored at `at` from the copy's
     /// date: when the copy was taken, or else the copy file's modification
-    /// date (§AR-store.5).
+    /// date (§AR-store.5). The copy is written beside the store first and
+    /// renamed over it, so a copy that cannot be read or written leaves the
+    /// old store as it was.
     pub fn restore(copy: &Path, path: &Path, at: Timestamp) -> Result<Store> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        for suffix in ["", "-wal", "-shm"] {
-            let p = path.with_file_name(format!(
-                "{}{suffix}",
-                path.file_name()
-                    .map(|n| n.to_string_lossy())
-                    .unwrap_or_default()
-            ));
+        let beside = |suffix: &str| {
+            let name = path.file_name().map(|n| n.to_string_lossy());
+            path.with_file_name(format!("{}{suffix}", name.unwrap_or_default()))
+        };
+        let incoming = beside(".restoring");
+        if let Err(e) = std::fs::copy(copy, &incoming) {
+            let _ = std::fs::remove_file(&incoming);
+            return Err(e.into());
+        }
+        // The old store's journal would be read into the copy: it goes first.
+        for suffix in ["-wal", "-shm"] {
+            let p = beside(suffix);
             if p.exists() {
                 std::fs::remove_file(&p)?;
             }
         }
-        std::fs::copy(copy, path)?;
+        std::fs::rename(&incoming, path)?;
         let modified = std::fs::metadata(copy)?
             .modified()
             .ok()

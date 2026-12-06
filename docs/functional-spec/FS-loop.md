@@ -251,6 +251,20 @@ draft on the thread posts normally.
 
 Source: V-A01, V-A08; matters V-C05, matters V-C13, matters ruling V-D03; ephor's FS-005-dispatch (`--resolve`, 2026-10-08) and FS-005-dispatch.13 (resolve at the forge first); settled 2026-10-13, amended 2026-12-05, because Akoe cannot see a resolution made only in ephor.
 
+### 4.1 The next reply after a resolution in ephor alone
+
+At the ephor Akoe is pinned to, ephor itself refuses another reply on a
+descriptor whose send it has confirmed: `The confirmed reply descriptor is
+unchanged; refresh before an intentional repeat`, with no call to
+`akoe-forge`. An `unknown`
+operation moves no descriptor, so after a resolution in ephor alone the next
+draft on `mail-me:k1` reaches Akoe only once the thread has moved, as with the
+supplier's next mail, and Akoe then refuses it with `mail-me: blocked:
+operation 10 may have been accepted; nothing sent`. Until then ephor's own
+refusal is what the person sees, and `akoe:attention` still asks.
+
+Source: reading 2026-12-06; [§FS-loop.4](FS-loop.md#4-when-a-send-is-unknown), [§FS-sending.5.2](FS-sending.md#52-a-blocked-thread-admits-nothing); ephor at 2a23f22a3a.
+
 ## 5. Other turns the loop can take
 
 | What happens | ephor | Akoe | The person |
@@ -276,6 +290,14 @@ the supplier's next reply brings it back. `s` on a delivery bot's chat on
 `wa-me-direct` is refused, naming the account, and `m` clears today's row.
 
 Source: V-A01, V-A08, V-A15, ruling V-D02; matters V-A12, matters V-A13, matters V-A16, matters V-A17, matters V-C04, matters V-C12; ephor's FS-001-forge-interface (reply reconciliation, 2026-10-08), DF-004-settle-at-the-source (2026-10-08) and FS-005-dispatch.13.3 (2026-10-17); settled 2026-10-13, amended 2026-12-05, because ephor now ends a send its carrier refused.
+
+### 5.1 Where a renamed provider's rows go
+
+No fallback claim names a renamed provider, so its rows that no room or author
+places are placed in no project: `ephor feed --unattributed` lists them, and no
+project's feed does, until the name is put back.
+
+Source: reading 2026-12-06; [§FS-loop.5](FS-loop.md#5-other-turns-the-loop-can-take), [§FS-interfaces.2.3](FS-interfaces.md#23-a-budget-of-about-ten-sources); ephor at 2a23f22a3a.
 
 ## 6. Programs go round without ephor
 

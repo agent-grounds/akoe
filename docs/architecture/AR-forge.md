@@ -157,8 +157,12 @@ that send as not sent, and its draft stays.
   `refused`, with its note, or `rejected by the network` when it has none.
 - An `unknown` with no note is given the operation's note, or
   `this reply may have reached the network` when no operation is named either.
+- `akoed`'s message for a reply the network rejected is
+  `operation <n> was rejected by the network: <why>`, or `no reason given` in
+  place of `<why>` where the network gave none, so the note names the
+  operation.
 
-Source: reading 2026-12-05; [§AR-forge.3](AR-forge.md#3-reply), [§AR-rpc.3](AR-rpc.md#3-error-codes), [§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-forge.3](AR-forge.md#3-reply), [§AR-rpc.3](AR-rpc.md#3-error-codes), [§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply).
 
 ## 4. The reply descriptor
 

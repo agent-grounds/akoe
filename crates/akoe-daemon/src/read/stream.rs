@@ -23,17 +23,22 @@ use crate::actor::AccountCtx;
 use crate::ledger_store::{Cutting, apply_cut, load_stream};
 
 /// How the account's configuration reads `stream` now: through the scope
-/// that holds it, or held by none (§FS-record.7, §FS-names.6).
+/// that holds it, or held by none (§FS-record.7, §FS-names.6), with the quiet
+/// the account sets (§FS-names.1.5.1).
 pub fn reading(account: &akoe_config::Account, stream: &StreamId, room: Option<&Room>) -> Reading {
     let venue = match room {
         Some(r) => VenueRef::Room(r),
         None => VenueRef::Direct(stream),
     };
     let split = account.sources.len() > 1;
-    match account.source_holding(venue) {
+    let mut reading = match account.source_holding(venue) {
         Some(source) => Reading::of_scope(&source.scope, split, stream, room),
         None => Reading::direct().unheld(),
+    };
+    if let Some(quiet) = account.quiet() {
+        reading.quiet = quiet;
     }
+    reading
 }
 
 /// How Akoe's own accepted message in `key` is cut, where `key` is a stream:

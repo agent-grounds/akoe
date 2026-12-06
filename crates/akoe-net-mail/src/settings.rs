@@ -4,7 +4,8 @@
 //!
 //! There is no plaintext choice: every mail connection is TLS, implicit or by
 //! `STARTTLS`, with the server's certificate verified (§FS-privacy.1). A test
-//! trusts its own CA by [`Trust::Roots`]; an account trusts the Mozilla roots.
+//! trusts its own CA by [`Trust::Roots`]; an account trusts the Mozilla roots,
+//! and those its `ca_file` adds to them by [`Trust::Added`].
 
 use std::fmt;
 use std::time::Duration;
@@ -75,6 +76,9 @@ pub enum Trust {
     WebPki,
     /// These roots alone, each in DER, such as a test CA's.
     Roots(Vec<Vec<u8>>),
+    /// The Mozilla roots and these, each in DER, such as a private server's
+    /// CA an account's `ca_file` adds (§FS-privacy.1.1).
+    Added(Vec<Vec<u8>>),
 }
 
 /// The kind of server, where it changes what the adapter may do.

@@ -13,8 +13,11 @@
 //! message's first observation, so the acceptance then advances nothing
 //! (§AR-ledger.5.1): either way it counts once. The functions here run inside
 //! the caller's transaction, which also writes the fact with the generation
-//! they return. This is the one place the rule lives: the store records the
-//! generation it is handed and decides none (§AR-crates.1).
+//! they return. The rule is the ledger's (§AR-crates.1). akoe-store's
+//! `record_revision`, `record_tombstone` and `merge` still advance the
+//! generation themselves, by the same rule as [`revision_observed`],
+//! [`tombstone_observed`] and [`merge_found`], and the daemon's read path
+//! relies on that (§AR-crates.1.1).
 
 use akoe_model::{ConversationKey, Generation, NativeId};
 

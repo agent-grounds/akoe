@@ -189,13 +189,15 @@ Source: matters V-A01, matters V-A02, matters V-A10, matters V-A13, matters V-A1
 - An edit or a deletion changes no membership and closes nothing: a deleted
   message stays a member, and a deleted last word of the owner's is still the
   last word.
+- The quiet is `quiet_hours`, a whole number of hours from 1, set on a chat
+  account; 12 unless set. A mail account has no stream to cut, and refuses it.
 
 **Example.** The owner answers Ana at 21:00 and nothing follows. Akoe next
 looks three days later, vouching for all of it: `~3` is sealed at 09:00 the
 next morning, when the quiet ended, and a message Ana sent at 09:00 exactly
 opened `~4`.
 
-Source: reading 2026-12-05; [§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes), [§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange), [§FS-names.6](FS-names.md#6-a-thread-that-changes-scope-changes-its-key), [§FS-record.6.2](FS-record.md#62-edits-are-revisions-deletions-are-tombstones).
+Source: reading 2026-12-05 and 2026-12-06; [§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes), [§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange), [§FS-names.6](FS-names.md#6-a-thread-that-changes-scope-changes-its-key), [§FS-record.6.2](FS-record.md#62-edits-are-revisions-deletions-are-tombstones).
 
 ### 1.6 In a room read with `addressed`, the unit is the exchange
 
@@ -613,5 +615,11 @@ Source: V-A06, V-A12; matters V-A02, matters V-A03, matters V-A17, matters V-C01
 - A forced seal is recorded as `scope` when the scope and the attention mode
   both changed, or the stream left every scope, and as `mode` only when the
   mode alone changed. `akoe thread` shows which.
+- A native thread whose parent room cannot be established ([§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it)) is
+  held by a scope that admits rooms and reads every room it admits with `all`.
+  A scope that admits no rooms does not hold it, and in any other scope it
+  fails that scope's source as an unsupported mapping. A native thread in a direct
+  conversation is held by the account's scope for direct chats, or, where
+  there is none, by its only scope.
 
-Source: reading 2026-12-05; [§FS-names.6](FS-names.md#6-a-thread-that-changes-scope-changes-its-key), [§FS-interfaces.2.2](FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation), [§FS-record.7.1](FS-record.md#71-attention-per-room-and-exclusion-by-name), [§FS-interfaces.4.2](FS-interfaces.md#42-akoe-thread).
+Source: reading 2026-12-05 and 2026-12-06; [§FS-names.6](FS-names.md#6-a-thread-that-changes-scope-changes-its-key), [§FS-interfaces.2.2](FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation), [§FS-record.7.1](FS-record.md#71-attention-per-room-and-exclusion-by-name), [§FS-interfaces.4.2](FS-interfaces.md#42-akoe-thread), [§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it).

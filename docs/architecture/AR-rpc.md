@@ -212,7 +212,11 @@ item. Once operation 10 has a finding the list is empty, and the row goes.
   shows, and its `outcome`, as [§FS-interfaces.4.3](../functional-spec/FS-interfaces.md#43-akoe-operation) shows; the outcome is null
   while the operation is `admitted` or `attempting`.
 - **`wait`** answers the cursor as a string no client reads into: `akoed` alone
-  spells and compares it. Beside `cursor` and `conversations` it answers
+  spells and compares it. It is `c:<n>`, the account's observation sequence,
+  followed on an account ever restored by `/r<n>`, the time of its latest
+  restore in nanoseconds since the Unix epoch. A cursor that is empty, does not read, is
+  ahead of the sequence, or names an earlier restore or none on an account
+  restored since cannot be compared. Beside `cursor` and `conversations` it answers
   `inbound`, whether a message from someone other than the owner was first
   observed after the cursor, and `incomparable`, whether the cursor was one
   Akoe can no longer compare. `akoe` exits 0 when either holds, and 75
@@ -232,8 +236,12 @@ item. Once operation 10 has a finding the list is empty, and the row goes.
 - **`attention`** items also carry `item`, naming what each is: `operation`,
   `gap`, `pairing`, `quota`, `restored` or `receipt`, beside the fields
   [§AR-forge.7](AR-forge.md#7-the-akoeattention-answer) shows, since `kind` already names an operation's kind.
+  A reply whose row recorded no unit, as one admitted on a thread may not, is
+  given the row of its conversation's newest unit, a thread's only one; a
+  reply on a stream with no unit recorded is given no row. Each item's
+  command is the one [§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal) lists.
 
-Source: reading 2026-12-05; [§AR-rpc.2](AR-rpc.md#2-methods)'s table and [§AR-rpc.4](AR-rpc.md#4-versions), under which a field is only ever added; [§FS-interfaces.4](../functional-spec/FS-interfaces.md#4-the-command-line-for-programs).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-rpc.2](AR-rpc.md#2-methods)'s table and [§AR-rpc.4](AR-rpc.md#4-versions), under which a field is only ever added; [§FS-interfaces.4](../functional-spec/FS-interfaces.md#4-the-command-line-for-programs), [§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows), [§FS-interfaces.4.4](../functional-spec/FS-interfaces.md#44-akoe-wait).
 
 ## 3. Error codes
 
@@ -284,8 +292,16 @@ answered `refused` too, and `akoe-forge` prints `{"status": "refused", "note":
   has, and a finding on an operation that is not `unknown`; both are `refused`.
   A number the ledger lacks is `not-found` of `operation`. The same finding
   again is done ([§AR-ledger.6.1](AR-ledger.md#61-a-finding-asked-for-again)).
+- `not-found` names no gap, so `ack-gap` on a gap the account lacks is
+  `refused`, `no gap <n> on this account; nothing acknowledged`, and on a gap
+  already acknowledged is `refused`, naming when.
+- A read on an account with no adapter is `cannot-vouch`, its message
+  `cannot vouch: <what is missing>`, since the account cannot vouch now
+  ([§FS-record.1.2.1](../functional-spec/FS-record.md#121-what-a-source-that-cannot-vouch-says)). A `settle` there is `internal`, naming what is missing: no
+  refusal says why such an account cannot settle, and the answer is about its
+  setup, not the server.
 
-Source: reading 2026-12-05; [§AR-rpc.3](AR-rpc.md#3-error-codes), [§AR-rpc.4](AR-rpc.md#4-versions), [§AR-ledger.6](AR-ledger.md#6-resolving-an-unknown).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-rpc.3](AR-rpc.md#3-error-codes), [§AR-rpc.4](AR-rpc.md#4-versions), [§AR-ledger.6](AR-ledger.md#6-resolving-an-unknown), [§FS-record.3.4](../functional-spec/FS-record.md#34-gaps).
 
 ## 4. Versions
 

@@ -51,6 +51,13 @@ impl Account {
             .map_or(exchange * 2, |s| Duration::from_secs(u64::from(s)))
     }
 
+    /// The quiet that closes an episode, where the account sets one; the
+    /// cutter's twelve hours otherwise (§FS-names.1.5.1).
+    pub fn quiet(&self) -> Option<Duration> {
+        self.quiet_hours
+            .map(|h| Duration::from_secs(u64::from(h) * 3_600))
+    }
+
     /// The `timeout_seconds` this account's blocks carry (§FS-interfaces.2.3).
     pub fn block_timeout_seconds(&self) -> u32 {
         self.timeout_seconds

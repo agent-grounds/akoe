@@ -32,19 +32,34 @@ pub(crate) enum TlsError {
     Handshake,
 }
 
+/// The Mozilla roots, where `trust` includes them, and the roots it names.
+fn parts(trust: &Trust) -> (bool, &[Vec<u8>]) {
+    match trust {
+        Trust::WebPki => (true, &[]),
+        Trust::Roots(ders) => (false, ders),
+        Trust::Added(ders) => (true, ders),
+    }
+}
+
+/// The roots `trust` names: a `ca_file`'s are added to the Mozilla roots,
+/// never put in their place (§FS-privacy.1.1).
+fn roots(trust: &Trust) -> Result<RootCertStore, TlsError> {
+    let mut roots = RootCertStore::empty();
+    let (webpki, ders) = parts(trust);
+    if webpki {
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    }
+    for der in ders {
+        roots
+            .add(CertificateDer::from(der.clone()))
+            .map_err(|_| TlsError::Roots)?;
+    }
+    Ok(roots)
+}
+
 /// A rustls client configuration that trusts `trust` alone.
 pub(crate) fn client_config(trust: &Trust) -> Result<Arc<ClientConfig>, TlsError> {
-    let mut roots = RootCertStore::empty();
-    match trust {
-        Trust::WebPki => roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()),
-        Trust::Roots(ders) => {
-            for der in ders {
-                roots
-                    .add(CertificateDer::from(der.clone()))
-                    .map_err(|_| TlsError::Roots)?;
-            }
-        }
-    }
+    let roots = roots(trust)?;
     // The provider comes from rustls's features: ring alone (no aws-lc).
     let config = ClientConfig::builder()
         .with_root_certificates(roots)
@@ -85,16 +100,15 @@ pub(crate) async fn handshake(
 
 /// lettre's TLS parameters for the SMTP server `host`, trusting `trust` alone.
 pub(crate) fn smtp_parameters(trust: &Trust, host: &str) -> Result<TlsParameters, TlsError> {
-    let mut b = TlsParameters::builder(host.to_owned());
-    match trust {
-        Trust::WebPki => b = b.certificate_store(CertificateStore::WebpkiRoots),
-        Trust::Roots(ders) => {
-            b = b.certificate_store(CertificateStore::None);
-            for der in ders {
-                let cert = Certificate::from_der(der.clone()).map_err(|_| TlsError::Roots)?;
-                b = b.add_root_certificate(cert);
-            }
-        }
+    let (webpki, ders) = parts(trust);
+    let mut b = TlsParameters::builder(host.to_owned()).certificate_store(if webpki {
+        CertificateStore::WebpkiRoots
+    } else {
+        CertificateStore::None
+    });
+    for der in ders {
+        let cert = Certificate::from_der(der.clone()).map_err(|_| TlsError::Roots)?;
+        b = b.add_root_certificate(cert);
     }
     b.build_rustls().map_err(|_| TlsError::Roots)
 }
@@ -102,6 +116,20 @@ pub(crate) fn smtp_parameters(trust: &Trust, host: &str) -> Result<TlsParameters
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ca_file_adds_its_roots_to_the_mozilla_ones() {
+        // §FS-privacy.1.1: a private server's CA is added, and a public server still verifies.
+        let ca = akoe_testkit::TestCa::new().root_der();
+        let mozilla = webpki_roots::TLS_SERVER_ROOTS.len();
+        assert_eq!(roots(&Trust::WebPki).unwrap().len(), mozilla);
+        assert_eq!(
+            roots(&Trust::Added(vec![ca.clone()])).unwrap().len(),
+            mozilla + 1
+        );
+        assert_eq!(roots(&Trust::Roots(vec![ca])).unwrap().len(), 1);
+        assert!(smtp_parameters(&Trust::Added(vec![]), "smtp.example.org").is_ok());
+    }
 
     #[tokio::test]
     async fn a_mail_connection_does_not_wait_to_coalesce_small_writes() {

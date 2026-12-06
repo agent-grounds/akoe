@@ -150,6 +150,17 @@ after a refresh ephor refuses it itself, because its reply target changed.
 
 Source: ruling V-D04, V-A08; matters V-A01, matters V-A02, matters V-A08, matters V-A09, matters V-A17; settled 2026-10-13 and 2026-12-05.
 
+### 4.1 A message no read has observed yet
+
+The generation counts what Akoe has observed. A mail that has reached the
+server and that no read has observed yet has not moved it, so a reply drafted
+before that mail arrived is admitted until a refresh, an `akoe wait` or an
+`akoe thread` reads it. A program that wants the stale floor to hold against
+the newest mail observes the account before it sends, as [§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused)'s
+example refreshes before the owner presses `p`.
+
+Source: reading 2026-12-06; [§FS-sending.4](FS-sending.md#4-the-thread-generation), [§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused), [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation).
+
 ## 5. Admission
 
 Akoe tests each request in this order: the lookup of [§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome), a
@@ -313,7 +324,19 @@ refused reply's note, a refusal says why:
 - `a chat account takes no subject`;
 - `cannot render the message: <why>`.
 
-Source: reading 2026-12-05; [§FS-sending.5](FS-sending.md#5-admission), [§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes), [§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content).
+`<words>` are a message's words with the space around them trimmed: on mail,
+the whole text Akoe reads from the server for the newer message, and
+`at <time>` in their place when they cannot be read there. Where Akoe still
+holds an accepted operation's words, the refusal quotes them as well,
+`operation <n> was accepted: "<words>"`, as [§FS-sending.4](FS-sending.md#4-the-thread-generation)'s first example
+names "Can you deliver by Friday?". Since the blocked and stale tests run
+first ([§FS-sending.5](FS-sending.md#5-admission)), `used generation: …` is reached only by a store whose
+generation no longer counts an operation it holds, as after a restore: a
+different payload at the generation of an operation still being attempted
+is refused `blocked: operation <n> is being attempted`, as [§FS-sending.5.4](FS-sending.md#54-a-used-generation-refuses-a-different-payload)'s
+example is.
+
+Source: reading 2026-12-05 and 2026-12-06; [§FS-sending.5](FS-sending.md#5-admission), [§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes), [§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content), [§FS-sending.4](FS-sending.md#4-the-thread-generation), [§FS-sending.5.4](FS-sending.md#54-a-used-generation-refuses-a-different-payload).
 
 ## 6. The five cases
 

@@ -155,3 +155,27 @@ fn deleting_the_cache_changes_no_answer_but_the_cost() {
     let kept = tx.messages_of(wa).unwrap();
     assert!(kept[0].reactions[0].mine);
 }
+
+#[test]
+fn a_restore_whose_copy_cannot_be_read_keeps_the_old_store() {
+    // §AR-store.5: nothing of the old store goes before the copy is in hand.
+    let (dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let (key, _) = mail_thread(&tx, "2026-12-01T08:00:00Z");
+    tx.commit().unwrap();
+    let path = s.path().to_owned();
+    drop(s);
+    let missing = dir
+        .path()
+        .join("backup")
+        .join("mail-me")
+        .join("store.sqlite");
+    assert!(Store::restore(&missing, &path, at("2026-12-03T08:00:00Z")).is_err());
+    let mut s = Store::open(&path).unwrap();
+    let tx = s.read().unwrap();
+    assert!(
+        tx.conversation(key).unwrap().is_some(),
+        "the old store stays"
+    );
+    assert!(tx.restore_hold().unwrap().is_none());
+}

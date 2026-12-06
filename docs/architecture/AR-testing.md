@@ -270,8 +270,20 @@ renews its lease, `messages` answers, and `akoe config show` lists the interval.
   an adapter's timeout would; silence answers `unknown` at once; and steps a
   session left unplayed wait for the next session, until a new scene is
   scripted.
+- An account runs on the fake only in an `akoed` built with the
+  `fake-network` feature, and only while its directory,
+  `$AKOE_HOME/fake/<account>/`, exists. No configuration key chooses the fake,
+  so a release build's configuration cannot name it.
+- The fake follows `commands.jsonl` from its first line each time the account
+  starts, at `akoed`'s start, a `reload` that restarts it, or a `restore`, so
+  every command a test appended applies again. A test that restarts `akoed`
+  and means the network to have moved on replaces the file with the new
+  scene, as `tests/e2e/kill.rs`'s `scene` does, or truncates it, as a queue the
+  network drained.
+- The fake mail account has no mail index, so its sender reads a reply's
+  headers, and a stale refusal's words, from its scripted mailbox.
 
-Source: reading 2026-12-05; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-overview.2](AR-overview.md#2-users-groups-and-sockets), [§FS-privacy.2.1](../functional-spec/FS-privacy.md#21-configuration-secrets-and-record).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-overview.2](AR-overview.md#2-users-groups-and-sockets), [§FS-privacy.2.1](../functional-spec/FS-privacy.md#21-configuration-secrets-and-record), [§AR-crates.1.1](AR-crates.md#11-what-the-frame-placed-where-the-table-is-silent), [§AR-networks.4](AR-networks.md#4-mail).
 
 ## 5. Kill points
 
@@ -286,6 +298,19 @@ contain the feature.
 message and `akoed` dies before recording the outcome. After the restart,
 `akoe operation` shows the operation `unknown`, and a second identical request
 makes no submission.
+
+### 5.1 How the switch fires, and the follow-up timer
+
+- The workspace forbids `unsafe`, so `akoed` cannot raise a signal itself: it
+  runs `kill -KILL <its own pid>`, and aborts where that cannot run. Either way
+  no destructor runs and nothing uncommitted is written.
+- An `AKOE_KILL_AT` that names no point is refused at start, exit 64, so a
+  test's typo never passes as a run with no kill.
+- The same build reads `AKOE_FOLLOW_UP_EVERY_MS`, the period of the follow-up
+  timer ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)) in milliseconds, so a test does not wait a minute for
+  a follow-up's next pass.
+
+Source: reading 2026-12-06; [§AR-testing.5](AR-testing.md#5-kill-points), [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-crates.3](AR-crates.md#3-the-toolchain).
 
 ## 6. The ephor contract
 
@@ -366,7 +391,27 @@ otherwise 30, ephor's default `provider_timeout_seconds` at 2a23f22a3a; the
 capabilities probe sends 15. They always send `"tickets": []`, as ephor
 serializes it, and `user` only where a test asks for it.
 
-Source: reading 2026-12-05; [§AR-testing.6](AR-testing.md#6-the-ephor-contract); ephor's FS-001-forge-interface at 2a23f22a3a.
+The loop runs where `AKOE_EPHOR_SRC` names a clone of ephor holding the pin;
+the pinned tree is built from it, never the `ephor` on `PATH`. Without one each
+loop test says so on stderr and plays nothing, so the ordinary
+`cargo test --workspace` passes without the loop. `AKOE_EPHOR_REQUIRED=1`
+makes a loop that cannot run fail, and a job that runs the loop
+([§AR-testing.9](AR-testing.md#9-continuous-integration)) sets both.
+
+How the loop plays what a fake cannot do as the example says:
+
+- The `unknown` after the final `.` is the SMTP peer dropping the connection
+  at the message step. A hang would wait out the mail adapter's 20 s step
+  timeout ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)), and the scripted SMTP peer cannot accept late.
+- The first turn of [§FS-loop.5](../functional-spec/FS-loop.md#5-other-turns-the-loop-can-take), ephor's timeout ending `akoe-forge` while Akoe
+  records the outcome later, is played on a chat account whose block sets
+  `timeout_seconds = 1`, with the fake's hang released as accepted afterwards;
+  the lease and restore turns use the same fake.
+- ephor probes the bound runner with `rhei run --help` and `rhei gate schema`,
+  so the check that the runner ran nothing for a plan neither gated nor
+  running leaves those probes out.
+
+Source: reading 2026-12-05 and 2026-12-06; [§AR-testing.6](AR-testing.md#6-the-ephor-contract), [§FS-loop.4](../functional-spec/FS-loop.md#4-when-a-send-is-unknown), [§FS-loop.5](../functional-spec/FS-loop.md#5-other-turns-the-loop-can-take); ephor's FS-001-forge-interface at 2a23f22a3a.
 
 ## 7. Measurements
 

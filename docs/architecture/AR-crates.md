@@ -57,8 +57,15 @@ joins `~3` if it comes at 08:59 the next morning, and opens `~4` if it comes at
   they share with `akoe-net` can live nowhere else.
 - The model's `Network` names the real networks only. An account runs on
   `akoe-net-fake` only in an `akoed` built with the `fake-network` feature,
-  whose configuration chooses the fake for it ([§AR-testing.4.1](AR-testing.md#41-how-a-tests-akoed-is-set-up)); a release
-  build has no such account.
+  and only while the account's fake directory exists, never by a key of its
+  configuration ([§AR-testing.4.1](AR-testing.md#41-how-a-tests-akoed-is-set-up)); a release build has no such account.
+- The generation's rule is `akoe-ledger`'s (`generation.rs`), and the ledger
+  advances it for an observed message, an acceptance and a finding of `sent`.
+  `akoe-store` still advances it itself for a revision, a tombstone and a
+  merge, in the call that records the fact, by the same rule as the ledger's
+  `revision_observed`, `tombstone_observed` and `merge_found`; the actor's
+  read path relies on that and advances nothing again. Moving those three
+  into the ledger's hands is left for later ([§AR-ledger.5](AR-ledger.md#5-the-generation)).
 - The cutter clamps how far the account vouches to the time it is given,
   because Akoe cannot vouch for quiet it has not lived through, and a keeper
   without its lease gives it no frontier, so nothing closes. Whether a frontier
@@ -69,7 +76,7 @@ joins `~3` if it comes at 08:59 the next morning, and opens `~4` if it comes at
   membership stands, and a later mark of the message as a thread's root moves
   nothing ([§AR-networks.5](AR-networks.md#5-slack-discord-and-matrix)).
 
-Source: reading 2026-12-05; [§AR-crates.1](AR-crates.md#1-the-crates)'s table, [§AR-crates.2](AR-crates.md#2-what-lands-first), [§AR-overview.4.1](AR-overview.md#41-messages), and the Open of [§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-crates.1](AR-crates.md#1-the-crates)'s table, [§AR-crates.2](AR-crates.md#2-what-lands-first), [§AR-overview.4.1](AR-overview.md#41-messages), and the Open of [§FS-names.1.5](../functional-spec/FS-names.md#15-a-stream-is-cut-into-episodes); [§AR-testing.4.1](AR-testing.md#41-how-a-tests-akoed-is-set-up), [§AR-ledger.5](AR-ledger.md#5-the-generation).
 
 ## 2. What lands first
 

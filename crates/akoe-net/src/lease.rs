@@ -141,9 +141,9 @@ impl Lease {
         }
         let age = now.0.saturating_sub(newest.0);
         if age > self.max_age.0 {
-            return LeaseStatus::NotHeld(CannotVouch::NoEvidence {
-                seconds: age.as_secs(),
-            });
+            // Rounded up, so the age said is always past the maximum (§FS-record.1.2.1).
+            let seconds = age.as_secs() + u64::from(age.subsec_nanos() > 0);
+            return LeaseStatus::NotHeld(CannotVouch::NoEvidence { seconds });
         }
         LeaseStatus::Held(frontier)
     }
@@ -194,6 +194,17 @@ mod tests {
         assert!(matches!(l.status(at(120)), LeaseStatus::Held(_)));
         assert_eq!(
             l.status(at(121)),
+            LeaseStatus::NotHeld(CannotVouch::NoEvidence { seconds: 121 })
+        );
+    }
+
+    #[test]
+    fn the_age_said_is_rounded_up_past_the_maximum() {
+        // §FS-record.1.2.1: 120.4 s past evidence, with a 120 s maximum, says 121s, never 120s.
+        let l = held_at_zero();
+        let now = MonoTime(Duration::from_millis(120_400));
+        assert_eq!(
+            l.status(now),
             LeaseStatus::NotHeld(CannotVouch::NoEvidence { seconds: 121 })
         );
     }

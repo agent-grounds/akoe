@@ -159,12 +159,17 @@ fn settings_that_belong_to_another_network() {
     assert!(e.names("acct.toml", "mail"), "{e}");
     let mail = mail_account(
         "acct",
-        "max_lease_age_seconds = 120\n[attention]\n\"mail:a@example.org/label/x\" = \"all\"",
+        "max_lease_age_seconds = 120\nquiet_hours = 4\n[attention]\n\"mail:a@example.org/label/x\" = \"all\"",
     );
     let e = one(&main1(), &mail);
     assert!(
         e.to_string()
             .contains("max_lease_age_seconds: only a keeper holds a lease"),
+        "{e}"
+    );
+    assert!(
+        e.to_string()
+            .contains("quiet_hours: a mail account cuts no stream into episodes"),
         "{e}"
     );
     assert!(

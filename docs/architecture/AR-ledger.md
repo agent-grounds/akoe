@@ -251,8 +251,12 @@ again on its next pass. No second SMTP session opens.
   `render` reachable while an attempt is in flight, by sharing the sender or by
   waiting for it to come back: the ledger borrows the sender at admission, and
   borrows it mutably for the attempt.
+- A follow-up's next pass is one of three: right after an acceptance, once at
+  `akoed`'s start for what an earlier run left pending, and every 60 seconds
+  over every account. One pass runs per account at a time, with a shared
+  sender, off the actor.
 
-Source: reading 2026-12-05; [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-store.3](AR-store.md#3-the-ledger-tables), [§AR-networks.2](AR-networks.md#2-the-adapter-traits), [§FS-sending.7](../functional-spec/FS-sending.md#7-new-outbound-mail-takes-a-caller-key).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-store.3](AR-store.md#3-the-ledger-tables), [§AR-networks.2](AR-networks.md#2-the-adapter-traits), [§FS-sending.7](../functional-spec/FS-sending.md#7-new-outbound-mail-takes-a-caller-key), whose "next pass" names no period.
 
 ## 4. Recovery after a crash
 

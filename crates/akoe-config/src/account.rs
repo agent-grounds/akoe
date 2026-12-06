@@ -86,6 +86,9 @@ pub struct Account {
     /// The `timeout_seconds` its blocks carry, where it overrides the
     /// network's (§FS-interfaces.2.3).
     pub timeout_seconds: Option<u32>,
+    /// The quiet after the owner's last word that closes an episode, in hours,
+    /// where a chat account sets one (§FS-names.1.5.1).
+    pub quiet_hours: Option<u32>,
     /// How a mail account is reached; `None` on every other network.
     pub mail: Option<MailSettings>,
     /// Each room's chosen attention mode, sorted by spelling; a room not
@@ -123,6 +126,7 @@ pub(crate) fn parse(
     let expiry = root.take("expiry_warning_days").and_then(|i| i.u32(doc, 1));
     let lease = root.take("max_lease_age_seconds");
     let timeout = root.take("timeout_seconds").and_then(|i| i.u32(doc, 1));
+    let quiet = root.take("quiet_hours");
     let mail_table = root.take("mail");
     let attention = root.take("attention");
     let Some(network) = network else {
@@ -148,6 +152,13 @@ pub(crate) fn parse(
     let lease = lease.and_then(|i| {
         if network.shape() != akoe_model::network::Shape::Keeper {
             i.fail(doc, "only a keeper holds a lease");
+            return None;
+        }
+        i.u32(doc, 1)
+    });
+    let quiet = quiet.and_then(|i| {
+        if network == Network::Mail {
+            i.fail(doc, "a mail account cuts no stream into episodes");
             return None;
         }
         i.u32(doc, 1)
@@ -197,6 +208,7 @@ pub(crate) fn parse(
         expiry_warning_days: expiry,
         max_lease_age_seconds: lease,
         timeout_seconds: timeout,
+        quiet_hours: quiet,
         mail,
         attention,
         sources: sources?,

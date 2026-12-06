@@ -77,6 +77,23 @@ file or directory`. The owner at a terminal runs `akoe retire mail-me:k1` and is
 told to run it as `sudo -u akoe akoe retire mail-me:k1`; a menu action that left
 out `sudo -u akoe` would be refused the same way.
 
+### 2.1 How the sockets and the service are installed
+
+- `akoed` gives each socket its mode as it opens it, and its group where
+  `/etc/group` names that group: it is a member of `akoe-read` and `akoe-send`,
+  which lets it. Where the host has no such group, as on a test's host, the
+  socket keeps `akoed`'s own group, and nothing fails.
+- tmpfiles.d cannot create a socket, so it makes `/run/akoe` `0755 akoe:akoe`
+  and Akoe's home `0700`; the sockets' own modes and groups are what decide.
+  sysusers.d makes the user `akoe`, the two groups, and `akoe` a member of
+  both. The owner is put in the groups by hand, with `usermod`.
+- The unit runs `akoed` with `UMask=0077`, `NoNewPrivileges=yes` and
+  `ProtectSystem=full`. It leaves out `PrivateTmp` and `ProtectSystem=strict`,
+  because `akoe backup <dir>` has `akoed` write to a directory the person
+  names.
+
+Source: reading 2026-12-06; [§AR-overview.2](AR-overview.md#2-users-groups-and-sockets), [§FS-loop.1.1](../functional-spec/FS-loop.md#11-installing-akoe), [§FS-privacy.2.2](../functional-spec/FS-privacy.md#22-akoes-own-unix-user), [§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act).
+
 ## 3. Account actors
 
 Each configured account is one actor inside `akoed`: a task that owns the
@@ -207,6 +224,21 @@ that is a receiving session reconnecting, never an operation retried.
 boot, recovery records operation 12 `unknown`, the WhatsApp actor starts without
 a lease, and `wa-me` fails as unable to vouch until its first completed sync.
 
+### 5.1 What a start does where this is silent
+
+- A store that cannot be opened or recovered stops the whole start: `akoed`
+  exits 71 with `akoed: <account>: the store at <path> cannot be used: <why>`,
+  and no account starts. `reload` and `restore` open an account the same way,
+  and answer one that does not open as a defect naming it.
+- An account with no adapter, such as a mail account whose secret is missing,
+  starts all the same, and its sources fail naming why ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
+- A keeper's session that ends reconnects after 100 ms, doubled after each
+  session that did not catch up, up to 2 s, and back to 100 ms after one that
+  did. An idle session looks every 500 ms whether its actor still runs, and
+  stops once the actor is gone, as after `reload` or `restore`.
+
+Source: reading 2026-12-06; [§AR-overview.5](AR-overview.md#5-startup-and-recovery), [§AR-overview.3](AR-overview.md#3-account-actors), [§AR-networks.3](AR-networks.md#3-the-lease).
+
 ## 6. Logs carry no content
 
 `akoed` logs to the journal. A log line names an account, a source, an internal
@@ -219,3 +251,13 @@ not written to the log.
 **Example.** A stale refusal prints `mail-me: stale: newer message from
 orders@supplier.example.org: "€1,000"` to the caller, and the journal records
 `mail-me conv=17 op=- refused=stale`.
+
+### 6.1 What a line names beside the list
+
+- A request's line also names the protocol method, `method=status`, beside its
+  outcome: the method is a word of Akoe's protocol, not content.
+- No level carries content, `AKOE_LOG=trace` included, so a library's own
+  lines never reach the journal at any level: only Akoe's own lines are
+  written ([§FS-privacy.2.3.2](../functional-spec/FS-privacy.md#232-every-level-of-the-log)).
+
+Source: reading 2026-12-06; [§AR-overview.6](AR-overview.md#6-logs-carry-no-content), [§FS-privacy.2.3](../functional-spec/FS-privacy.md#23-logs-carry-no-content).

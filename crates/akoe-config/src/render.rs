@@ -64,6 +64,7 @@ impl Account {
             ("expiry_warning_days", self.expiry_warning_days),
             ("max_lease_age_seconds", self.max_lease_age_seconds),
             ("timeout_seconds", self.timeout_seconds),
+            ("quiet_hours", self.quiet_hours),
         ];
         for (key, value) in numbers {
             if let Some(v) = value {

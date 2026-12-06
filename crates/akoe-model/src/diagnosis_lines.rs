@@ -14,7 +14,7 @@ pub enum CannotVouch {
     /// The keeper's newest evidence is older than its maximum lease age
     /// (§FS-record.3.7).
     NoEvidence {
-        /// How old the newest evidence is, in whole seconds.
+        /// How old the newest evidence is, in whole seconds rounded up.
         seconds: u64,
     },
     /// The keeper has not earned a lease since its session started.

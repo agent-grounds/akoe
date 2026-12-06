@@ -133,8 +133,14 @@ generation advances, and nothing leaves the answer.
   reads from the record: the conversation a native id belongs to, the threads
   already selected, and the people the owner has written to ([§AR-networks.4](AR-networks.md#4-mail),
   [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)).
+- `Sender` also has `share`, a second sender the actor hands an attempt or a
+  follow-up pass so that `render` stays reachable meanwhile ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)),
+  or none where the adapter cannot share; `headers_of`, which reads a
+  message's headers on the account's own connection when the index lacks the
+  newest message's row; and `words_of`, which reads the words a stale refusal
+  names ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)). The three read and send nothing.
 
-Source: reading 2026-12-05; [§AR-networks.2](AR-networks.md#2-the-adapter-traits), which gives the traits only roughly; [§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-networks.2](AR-networks.md#2-the-adapter-traits), which gives the traits only roughly; [§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor), [§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent), [§AR-networks.4](AR-networks.md#4-mail).
 
 ## 3. The lease
 
@@ -353,8 +359,17 @@ all four messages.
   where every id is a digest answers `Failed`, never `Settled`.
 - **`can_settle`** is true until a settle learns the server lacks `MOVE`, then
   false. On Gmail it stays true, so the Gmail refusal reaches the caller.
+- **Settle again.** Settle writes nothing, so after a move the index still
+  holds the moved UIDs under the incoming folder's UIDVALIDITY until the next
+  read. A second settle before then moves those absent UIDs, which moves
+  nothing, and answers `Settled`.
+- **Steps.** Each network step, a connection, a handshake, a command, may take
+  20 seconds before it counts as not finished. The adapter names itself
+  `localhost` in `EHLO`, a name that is no host of the owner's.
+- **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
+  SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 
-Source: reading 2026-12-05; [§AR-networks.4](AR-networks.md#4-mail), [§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room), [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act).
+Source: reading 2026-12-05 and 2026-12-06; [§AR-networks.4](AR-networks.md#4-mail), [§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room), [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act), [§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act).
 
 ## 5. Slack, Discord and Matrix
 

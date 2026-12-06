@@ -148,7 +148,8 @@ pub fn mail_settings(
     let trust = match &cfg.ca_file {
         None => Trust::WebPki,
         Some(file) => match roots(file) {
-            Some(roots) => Trust::Roots(roots),
+            // Added to the Mozilla roots, never in their place (§FS-privacy.1.1).
+            Some(roots) => Trust::Added(roots),
             None => return Err("ca_file holds no certificate"),
         },
     };
