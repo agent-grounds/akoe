@@ -5,7 +5,10 @@
 //! (§AR-overview.4.1, §AR-networks.4, §AR-rpc.2.1, §AR-forge.4, §AR-store.4).
 
 use akoe_model::Reason;
-use akoe_rpc::request::{MessagesRequest, ThreadRequest, WaitRequest};
+use akoe_rpc::answer_read::AttentionWhat;
+use akoe_rpc::request::{
+    AttentionRequest, ConfigShowRequest, MessagesRequest, ThreadRequest, WaitRequest,
+};
 use akoe_rpc::views::Cursor;
 use akoe_rpc::{ClientError, ErrorCode};
 use akoe_store::Store;
@@ -245,4 +248,89 @@ fn wait_answers_what_moved_after_the_cursor() {
     // A reason belongs to a room; a mail in no label room has none.
     let answer = d.client().call(messages()).unwrap();
     assert!(!answer.units[0].reasons.contains(&Reason::Mentioned));
+}
+
+/// Leaves a reply to Bo marked `attempting` on a thread of its own, as a
+/// daemon killed between the mark and the outcome leaves it (§AR-ledger.3).
+fn leave_attempting(d: &Akoed) {
+    use akoe_model::payload::Payload;
+    use akoe_model::{Generation, OperationKind};
+    use akoe_store::{ConversationVenue, NewConversation, NewOperation};
+    let at = |s: &str| s.parse().unwrap();
+    let mut store = Store::open(&d.store_path("mail-me")).unwrap();
+    let tx = store.begin().unwrap();
+    let thread = tx
+        .create_conversation(&NewConversation {
+            venue: ConversationVenue::MailThread,
+            room: None,
+            parent_unknown: false,
+            first_seen: at("2026-12-01T08:00:00Z"),
+        })
+        .unwrap();
+    let n = tx
+        .admit(&NewOperation {
+            kind: OperationKind::Reply,
+            conversation: thread.key,
+            generation: Some(Generation(0)),
+            caller_key: None,
+            unit: thread.unit,
+            payload: Payload::Reply {
+                text: "Ten crates, please.".into(),
+            },
+            uid: 1000,
+            project: None,
+            at: at("2026-12-01T09:00:00Z"),
+        })
+        .unwrap();
+    tx.mark_attempting(n, at("2026-12-01T09:00:01Z")).unwrap();
+    tx.commit().unwrap();
+}
+
+#[test]
+fn attention_lists_an_unknown_reply_with_its_row_and_never_a_merge() {
+    // §AR-rpc.2.4: every unknown operation asks; a merge is never an item.
+    let mut d = daemon(true);
+    leave_attempting(&d);
+    let fake = d.fake("mail-me").unwrap();
+    let one = |id: &str| {
+        mailbox(
+            &[id],
+            vec![mail(id, "cy@example.com", "2026-12-01T08:00:00Z", "Hi")],
+        )
+    };
+    send(&fake, one("<c1@example.com>"));
+    send(&fake, one("<c2@example.com>"));
+    send(
+        &fake,
+        mailbox(&["<c1@example.com>", "<c2@example.com>"], vec![]),
+    );
+    d.start().unwrap();
+    d.client().call(messages()).unwrap();
+    let attention = d.client().call(AttentionRequest {}).unwrap();
+    assert_eq!(attention.items.len(), 1, "{attention:?}");
+    let item = &attention.items[0];
+    assert!(item.asks && attention.needs_response());
+    assert_eq!(
+        item.resolve,
+        "sudo -u akoe akoe resolve mail-me 1 sent|not-sent"
+    );
+    match &item.what {
+        AttentionWhat::Operation { operation, row, .. } => {
+            assert_eq!(operation.0, 1);
+            assert_eq!(row.as_deref(), Some("mail-me:k1"));
+        }
+        other => panic!("{other:?}"),
+    }
+    let shown = d.client().call(ConfigShowRequest {}).unwrap();
+    let cannot = &shown.accounts[0].cannot_report;
+    assert!(
+        cannot.iter().any(|l| l.starts_with("edits: none")),
+        "{cannot:?}"
+    );
+    assert!(
+        cannot
+            .iter()
+            .any(|l| l.starts_with("deletions: not reported")),
+        "{cannot:?}"
+    );
 }

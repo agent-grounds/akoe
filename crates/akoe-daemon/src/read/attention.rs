@@ -16,7 +16,7 @@ use akoe_model::OperationKind;
 use akoe_rpc::RpcError;
 use akoe_rpc::answer_read::{AttentionAnswer, AttentionItem, AttentionWhat};
 use akoe_rpc::request::AttentionRequest;
-use akoe_store::{OperationRecord, TroubleKind, Tx};
+use akoe_store::{ConversationVenue, OperationRecord, TroubleKind, Tx};
 
 use super::failed;
 use super::holding::{Held, held};
@@ -132,7 +132,22 @@ fn row(
     config: &akoe_config::Account,
     op: &OperationRecord,
 ) -> Result<Option<String>, RpcError> {
-    let (OperationKind::Reply, Some(unit)) = (op.kind, op.unit) else {
+    if op.kind != OperationKind::Reply {
+        return Ok(None);
+    }
+    // A thread has one unit, so a reply whose row recorded none answered it.
+    let unit = match op.unit {
+        Some(unit) => Some(unit),
+        None => match tx
+            .conversation_known(op.conversation)
+            .map_err(failed)?
+            .venue
+        {
+            ConversationVenue::Stream(_) => None,
+            _ => tx.newest_unit(op.conversation).map_err(failed)?,
+        },
+    };
+    let Some(unit) = unit else {
         return Ok(None);
     };
     let merged_before = tx

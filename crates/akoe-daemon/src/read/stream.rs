@@ -106,10 +106,17 @@ impl Cutter {
     }
 
     /// Seals the open unit where its close now holds as far as the account
-    /// vouches, or its mode or scope changed (§FS-names.1.5, §FS-names.6).
+    /// vouches, or its mode or scope changed (§FS-names.1.5, §FS-names.6), and
+    /// titles a unit Akoe's own message opened, which the Record transaction
+    /// leaves to the daemon (§AR-ledger.3, §FS-interfaces.3.4).
     pub fn check(&mut self, tx: &Tx<'_>) -> Result<(), StoreError> {
         if let Some(Sealed { unit, seal }) = self.stream.check(&self.reading, self.moment) {
             tx.seal_unit(self.unit_id(tx, unit)?, seal)?;
+        }
+        for u in tx.units_of(self.key)? {
+            if u.title.is_none() && u.members > 0 {
+                self.title(tx, u.ordinal)?;
+            }
         }
         Ok(())
     }

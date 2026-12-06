@@ -34,6 +34,7 @@ mod title;
 pub use attention::attention;
 pub use config::{config_show, config_sources};
 pub use status::status;
+pub use stream::reading;
 
 use akoe_rpc::RpcError;
 use akoe_rpc::answer_read::{MessagesAnswer, ThreadAnswer, WaitAnswer};

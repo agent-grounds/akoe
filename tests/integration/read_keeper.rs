@@ -278,3 +278,36 @@ fn an_episode_title_follows_its_opening_message_and_a_room_carries_reasons() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// The messages the fake keeper was told are in the record.
+fn acks(fake: &FakeAccount) -> usize {
+    let records = std::fs::read_to_string(fake.dir().join("records.jsonl")).unwrap_or_default();
+    records
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|r| r["record"] == "ack")
+        .count()
+}
+
+#[test]
+fn a_message_received_and_not_committed_is_received_again_and_acknowledged_once() {
+    // §AR-networks.2, §AR-testing.5: commit returns only after the actor committed.
+    let (mut d, fake) = daemon();
+    lease(&fake);
+    deliver(
+        &fake,
+        direct(ANA),
+        chat("m1", "+15550142", "Ana", "2026-12-01T08:00:00Z", "Hi"),
+    );
+    d.start_with(&[("AKOE_KILL_AT", "after-receive-before-commit")])
+        .unwrap();
+    let died = d.wait_exit(Duration::from_secs(5)).unwrap();
+    assert!(died.is_some(), "akoed died at the kill point");
+    assert_eq!(acks(&fake), 0, "nothing was acknowledged before its commit");
+    d.start().unwrap();
+    let answer = answers(&d, 1);
+    assert_eq!(answer.units[0].messages[0].text, "Hi");
+    assert_eq!(acks(&fake), 1);
+    let stopped = d.stop().unwrap();
+    assert!(stopped.is_some_and(|s| s.success()), "{stopped:?}");
+}
