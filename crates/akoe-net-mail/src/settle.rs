@@ -57,13 +57,12 @@ fn ids_query(ids: &[&NativeId]) -> String {
     q
 }
 
-/// The folders settle moves from: every declared folder but Sent and the
-/// archive it moves into.
+/// The folders settle moves from: every declared folder but a Sent folder and
+/// the archive it moves into.
 fn sources(s: &MailSettings, archive: &str) -> Vec<String> {
-    let sent = s.folders.sent.as_deref();
     let mut out: Vec<String> = Vec::new();
     for f in &s.folders.incoming {
-        if f != archive && Some(f.as_str()) != sent && !out.contains(f) {
+        if f != archive && !s.folders.is_sent(f) && !out.contains(f) {
             out.push(f.clone());
         }
     }
@@ -118,11 +117,10 @@ async fn run(
         // Nothing moved: what the index cannot find stays where it is.
         return not_indexed();
     }
-    let sent = s.folders.sent.as_deref();
     let mut located = thread
         .indexed
         .iter()
-        .any(|l| l.folder == archive || Some(l.folder.as_str()) == sent);
+        .any(|l| l.folder == archive || s.folders.is_sent(&l.folder));
     let mut moved_any = false;
     for folder in sources(s, archive) {
         let v = match imap.select(&folder).await {

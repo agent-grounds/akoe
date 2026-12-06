@@ -71,11 +71,11 @@ pub fn read_back(frozen: &[u8]) -> Option<ReadBack> {
 }
 
 /// The copy of a message that speaks for it, as a read reports it, of its
-/// `rows` in the folders the reads list, `folders`: its copy in Sent, or in a
-/// scope's own `sent`, then one whose `From` is one of `owner`'s identities,
-/// then the first in reading order, the incoming folders as declared, the
-/// archives, then the Sent folders; none where no row is in a folder read
-/// (§AR-networks.4.1, §FS-record.7.3).
+/// `rows` in the folders the reads list, `folders`: its copy in a Sent folder
+/// a scope reads, Sent or a scope's own `sent`, then one whose `From` is one
+/// of `owner`'s identities, then the first in reading order, the incoming
+/// folders as declared, the archives, then the Sent folders; none where no
+/// row is in a folder read (§AR-networks.4.1, §FS-record.7.3).
 pub fn speaking_copy<'a>(
     rows: &'a [MailIndexRow],
     folders: &MailFolders,

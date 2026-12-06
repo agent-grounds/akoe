@@ -116,7 +116,15 @@ pub async fn restore(ctx: &Ctx, req: RestoreRequest) -> Result<FilesAnswer, RpcE
             Err(e) => failed.push(format!("{}: the copy was not restored: {e}", account.name)),
         }
         // Started again either way, so the account answers what its store holds.
-        match startup::open_account(layout, &config, account, daemon.clock(), daemon.kill()) {
+        let following = daemon.following(&account.name);
+        match startup::open_account(
+            layout,
+            &config,
+            account,
+            daemon.clock(),
+            daemon.kill(),
+            following,
+        ) {
             Ok(ctx) => started.push(actor::spawn(ctx, daemon.stop_signal())),
             Err(e) => {
                 failed.push(e.to_string());

@@ -15,16 +15,25 @@
 //! waits on it; it starts no follow-up once it has run a period, and goes
 //! round again for follow-ups owed meanwhile only after a round in which each
 //! one it tried finished (§AR-ledger.3.1, §AR-overview.5.1).
+//!
+//! Whether a pass runs is kept by the account's name, in [`Following`], not
+//! on its actor, so the actor a `reload` or `restore` starts again shares it:
+//! its pass is deferred while the pass of the actor before it still has a
+//! follow-up on the network, and two never try one filing at once. That pass
+//! starts no follow-up once its actor has stopped (§AR-ledger.3.1).
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use akoe_ledger::follow_up::{self, Pending};
+use akoe_model::AccountName;
 use akoe_net::Sender;
 use akoe_rpc::RpcError;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use crate::actor::{AccountCtx, WeakHandle};
+use crate::actor::{AccountCtx, Running, WeakHandle};
 use crate::daemon::Daemon;
 use crate::log::Line;
 
@@ -67,14 +76,15 @@ pub async fn pass(account: &WeakHandle) {
     let every = period();
     let _ = visit(account, super::attempt::record_unrecorded).await;
     loop {
-        let Ok(Some((pending, mut sender))) = visit(account, begin).await else {
+        let Ok(Some((pending, mut sender, turn))) = visit(account, begin).await else {
             return;
         };
         let began = Instant::now();
         let (mut done, mut left) = (0u64, 0u64);
         for p in pending {
-            // A round that ran a period leaves the rest to the next pass.
-            if began.elapsed() < every && sender.follow_up(&p.follow_up).await.is_ok() {
+            // A round that ran a period, or whose actor stopped, leaves the rest to the next pass.
+            let going = began.elapsed() < every && account.upgrade().is_some();
+            if going && sender.follow_up(&p.follow_up).await.is_ok() {
                 let id = p.id;
                 let marked = visit(account, move |ctx| {
                     let now = ctx.now();
@@ -88,18 +98,14 @@ pub async fn pass(account: &WeakHandle) {
             }
             left += 1;
         }
+        let again = turn.end();
         Line::new("follow-up pass")
             .account(account.name())
             .count("done", done)
             .count("pending", left)
             .info();
-        let again = visit(account, |ctx| {
-            ctx.send.following = false;
-            std::mem::take(&mut ctx.send.again)
-        })
-        .await;
         // A round that left any pending leaves what was owed meanwhile to the timer.
-        if again != Ok(true) || left > 0 {
+        if !again || left > 0 {
             return;
         }
     }
@@ -120,11 +126,18 @@ where
     handle.run(f).await
 }
 
-/// The pending follow-ups and a sender to do them with; none when nothing is
-/// owed, the sender cannot be shared, or a pass is already running.
-fn begin(ctx: &mut AccountCtx) -> Option<(Vec<Pending>, Box<dyn Sender>)> {
-    if ctx.send.following {
-        ctx.send.again = true;
+/// The pending follow-ups, a sender to do them with, and the pass's turn;
+/// none when nothing is owed, the sender cannot be shared, or a pass is
+/// already running on the account, under this actor or the one before it,
+/// which is then told to go round again.
+fn begin(ctx: &mut AccountCtx) -> Option<(Vec<Pending>, Box<dyn Sender>, Turn)> {
+    let following = ctx.following.clone();
+    let mut state = following.lock();
+    if state.running {
+        state.again = true;
+        Line::new("follow-up pass deferred")
+            .account(ctx.name())
+            .info();
         return None;
     }
     let sender = ctx.adapters.sender.as_ref()?.share()?;
@@ -132,8 +145,83 @@ fn begin(ctx: &mut AccountCtx) -> Option<(Vec<Pending>, Box<dyn Sender>)> {
     if pending.is_empty() {
         return None;
     }
-    ctx.send.following = true;
-    Some((pending, sender))
+    state.running = true;
+    drop(state);
+    Some((pending, sender, Turn(Some(following))))
+}
+
+/// Whether a follow-up pass runs on one account, kept by the daemon under the
+/// account's name rather than on its actor, so every actor the account has
+/// had shares it: a restart never lets a second pass run beside one still
+/// waiting on the network (§AR-ledger.3.1). Clones share it.
+#[derive(Debug, Clone, Default)]
+pub struct Following(Arc<Mutex<Passing>>);
+
+#[derive(Debug, Default)]
+struct Passing {
+    /// Whether a pass is running.
+    running: bool,
+    /// Whether follow-ups were owed while it ran, so it goes round again.
+    again: bool,
+}
+
+impl Following {
+    fn lock(&self) -> MutexGuard<'_, Passing> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Lets the running pass go, and answers whether follow-ups were owed
+    /// while it ran, in one step, so none asked for meanwhile is lost.
+    fn release(&self) -> bool {
+        let mut state = self.lock();
+        state.running = false;
+        std::mem::take(&mut state.again)
+    }
+}
+
+/// Every account's [`Following`], by name, which the daemon keeps for as
+/// long as it runs, so an actor a `reload` or `restore` starts shares the one
+/// of the actor before it, and the account's pass never runs beside a pass
+/// that actor left waiting on the network (§AR-ledger.3.1).
+#[derive(Debug, Default)]
+pub struct Passes(Mutex<HashMap<AccountName, Following>>);
+
+impl Passes {
+    /// The [`Following`] of each actor in `running`, as `akoed` starts them.
+    pub fn of(running: &[Running]) -> Self {
+        let all = running
+            .iter()
+            .map(|r| (r.handle.name().clone(), r.following.clone()));
+        Self(Mutex::new(all.collect()))
+    }
+
+    /// The account `name`'s, a new one for an account it has none of yet.
+    pub fn account(&self, name: &AccountName) -> Following {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        all.entry(name.clone()).or_default().clone()
+    }
+}
+
+/// A running pass's hold on its account's [`Following`]: let go when its
+/// round ends, and when the pass ends otherwise, as a task that panicked
+/// does, so the account is never left marked with a pass that is not running.
+#[derive(Debug)]
+struct Turn(Option<Following>);
+
+impl Turn {
+    /// Ends the round, off the actor, and answers whether follow-ups were
+    /// owed while it ran.
+    fn end(mut self) -> bool {
+        self.0.take().is_some_and(|f| f.release())
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        if let Some(f) = self.0.take() {
+            f.release();
+        }
+    }
 }
 
 /// The timer's period: [`EVERY`], or what a fault-injection build is told.

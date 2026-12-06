@@ -32,6 +32,7 @@ use crate::clock::{DaemonClock, SystemClock};
 use crate::daemon::Daemon;
 use crate::kill::Kill;
 use crate::log::Line;
+use crate::send::follow_up::Following;
 use crate::server::{self, Listeners};
 
 /// The interval of a keeper's harmless exchange with its network, whose
@@ -152,7 +153,15 @@ pub async fn start(settings: Settings) -> Result<Started, StartError> {
     let (stop, watched) = tokio::sync::watch::channel(false);
     let mut running = Vec::new();
     for account in &config.accounts {
-        let ctx = open_account(&settings.layout, &config, account, &clock, settings.kill)?;
+        let following = Following::default();
+        let ctx = open_account(
+            &settings.layout,
+            &config,
+            account,
+            &clock,
+            settings.kill,
+            following,
+        )?;
         running.push(actor::spawn(ctx, watched.clone()));
     }
     let daemon = Daemon::new(
@@ -192,13 +201,16 @@ impl StartError {
 }
 
 /// Opens `account`'s store, runs its recovery and builds its actor's state;
-/// `reload` starts an added account the same way.
+/// `reload` starts an added account the same way. `following` is whether a
+/// follow-up pass runs on the account, which a restarted account shares with
+/// the actor before it (§AR-ledger.3.1).
 pub fn open_account(
     layout: &Layout,
     config: &Config,
     account: &akoe_config::Account,
     clock: &Arc<dyn DaemonClock>,
     kill: Kill,
+    following: Following,
 ) -> Result<AccountCtx, StartError> {
     let path = layout.record_dir(&account.name).join(STORE_FILE);
     let failed = |why: String| StartError::Store {
@@ -227,6 +239,7 @@ pub fn open_account(
         #[cfg(feature = "fake-network")]
         fake: built.fake,
         send: Default::default(),
+        following,
         quota_noted: None,
         inbox: None,
     };

@@ -318,7 +318,8 @@ so a read cut between the two has dropped the row of a message the owner
 archived and not yet put its new one, and that message is not gone
 ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), [§FS-record.1.2](../functional-spec/FS-record.md#12-the-read-is-the-observation); reading 2026-12-07).
 A read marks any only where it listed every folder of the account's mail
-scopes, incoming, Sent and archives alike. On an account whose scopes read
+scopes, incoming, Sent and archives alike, each scope's own `sent` among them
+(reading 2026-12-07). On an account whose scopes read
 different incoming folders, one scope's read cannot see a message that moved
 into a folder only another reads, so it marks none, and a reply whose newest
 message then has no row searches every declared folder, finding the message or
@@ -467,7 +468,15 @@ all four messages.
   scopes, after its own: another scope's read records Akoe's reply as a
   message of a held thread, and from then on only a read that finds its copy
   shows it, so a scope declaring another `sent`, or none, would lose the
-  reply from the thread it holds ([§FS-record.7.3](../functional-spec/FS-record.md#73-how-a-scope-is-written-and-how-activation-writes-it), reading 2026-12-07).
+  reply from the thread it holds ([§FS-record.7.3](../functional-spec/FS-record.md#73-how-a-scope-is-written-and-how-activation-writes-it), reading 2026-12-07). A
+  scope's own `sent` other than that one is a declared folder of the account
+  all the same, though only its scope's read lists it, and a Sent folder: a
+  copy there speaks for the owner's message, a reply's header fetch searches
+  it with the other Sent folders, a mark of a message gone keeps its rows,
+  and a read of another scope, not listing it, marks nothing gone. So the
+  owner's mail filed there by a client of that scope's identity is the newest
+  message a reply answers, while the answer shows it ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message),
+  reading 2026-12-07).
 - **Author's name.** `author_name` is read from the `From` display name only
   where the body was read, so a retired or held thread's message has none; the
   index keeps no display name. It is the name of the mailbox the author is

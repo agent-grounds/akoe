@@ -23,6 +23,7 @@ use crate::clock::DaemonClock;
 use crate::kill::Kill;
 use crate::ledger_store::{AccountSide, Copies, Cutting, LedgerDb};
 use crate::log::Line;
+use crate::send::follow_up::Following;
 
 use super::{AccountHandle, WeakHandle};
 
@@ -54,8 +55,12 @@ pub struct AccountCtx {
     #[cfg(feature = "fake-network")]
     pub fake: Option<akoe_net_fake::FakeNetwork>,
     /// The send path's state between visits: requests joined to an attempt
-    /// in flight, a lent sender, the follow-up pass (§AR-ledger.3).
+    /// in flight, a lent sender (§AR-ledger.3).
     pub send: crate::send::SendState,
+    /// Whether a follow-up pass runs on the account, shared with every actor
+    /// the account has had, so two never try one follow-up at once
+    /// (§AR-ledger.3.1).
+    pub following: Following,
     /// Where the record stood against its quota when the quota troubles were
     /// last written; none until the actor first writes them.
     pub(crate) quota_noted: Option<QuotaLevel>,

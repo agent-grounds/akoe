@@ -98,11 +98,13 @@ pub enum Server {
 pub struct MailFolders {
     /// The incoming folders any scope reads.
     pub incoming: Vec<String>,
-    /// The Sent folder Akoe files into, the first `sent` a scope declares,
-    /// which every scope reads (§FS-record.7.3).
+    /// The Sent folder Akoe files into, the first `sent` a mail scope
+    /// declares, which every scope reads (§FS-record.7.3).
     pub sent: Option<String>,
-    /// Every other `sent` a scope declares, in order: read by its own scope
-    /// beside `sent`, so a copy there is a copy in Sent (§FS-record.7.3).
+    /// Every other `sent` a mail scope declares, in order: the scope that
+    /// declares one reads it beside the Sent folder Akoe files into, so it is
+    /// a declared folder too, and a copy there is the owner's (§FS-record.7.3,
+    /// §AR-networks.4.1).
     pub other_sent: Vec<String>,
     /// Every scope's archive folder, in order; settle moves a thread into the
     /// one of the request's own scope (§FS-interfaces.3.3.1), and every
@@ -111,13 +113,16 @@ pub struct MailFolders {
 }
 
 impl MailFolders {
-    /// The folders some scope reads, in the order a read lists them: the
-    /// incoming ones as declared, the archives, then Sent and every scope's
-    /// own `sent`, each once (§AR-networks.4 step 2, §FS-record.7.3).
+    /// The folders in the order a read lists them: the incoming ones as
+    /// declared, the archives, then every Sent folder a scope reads, each once
+    /// (§AR-networks.4 step 2).
     pub fn reading_order(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
-        let sent = self.sent.iter().chain(&self.other_sent);
-        let all = self.incoming.iter().chain(&self.archives).chain(sent);
+        let all = self
+            .incoming
+            .iter()
+            .chain(&self.archives)
+            .chain(self.sents());
         for f in all {
             if !out.contains(&f.as_str()) {
                 out.push(f);
@@ -126,10 +131,16 @@ impl MailFolders {
         out
     }
 
-    /// Whether `folder` is a `sent` some scope declares, whose copy of a
+    /// Every Sent folder a scope reads: the one Akoe files into, then every
+    /// other a scope declares (§FS-record.7.3).
+    pub fn sents(&self) -> impl Iterator<Item = &String> {
+        self.sent.iter().chain(&self.other_sent)
+    }
+
+    /// Whether `folder` is a Sent folder a scope reads, whose copy of a
     /// message speaks for it (§AR-networks.4.1).
     pub fn is_sent(&self, folder: &str) -> bool {
-        self.sent.as_deref() == Some(folder) || self.other_sent.iter().any(|f| f == folder)
+        self.sents().any(|s| s == folder)
     }
 
     /// The folders every mail scope of an account reads, in order.
@@ -144,11 +155,10 @@ impl MailFolders {
                     out.incoming.push(f.clone());
                 }
             }
-            if let Some(sent) = m.sent.as_ref().filter(|f| !out.is_sent(f)) {
-                if out.sent.is_none() {
-                    out.sent = Some(sent.clone());
-                } else {
-                    out.other_sent.push(sent.clone());
+            if let Some(s) = m.sent.as_ref().filter(|s| !out.is_sent(s)) {
+                match out.sent {
+                    None => out.sent = Some(s.clone()),
+                    Some(_) => out.other_sent.push(s.clone()),
                 }
             }
             if let Some(a) = m.archive.as_ref().filter(|a| !out.archives.contains(a)) {
@@ -254,5 +264,22 @@ mod tests {
         assert_eq!(f.reading_order(), order);
         assert!(f.is_sent("Sent") && f.is_sent("Sent/Sourcing"));
         assert!(!f.is_sent("INBOX") && !f.is_sent("Archive"));
+    }
+
+    #[test]
+    fn every_sent_a_scope_declares_is_read_after_the_one_akoe_files_into() {
+        // §AR-networks.4.1: a scope lists its own `sent` beside the one Akoe files into, so
+        // each is a declared folder, and a copy there is the owner's.
+        let scope = |sent: Option<&str>| mail_scope(&["INBOX"], sent, None);
+        let f = MailFolders::from_scopes(&[
+            scope(None),
+            scope(Some("Sent")),
+            scope(Some("Sent/Sourcing")),
+            scope(Some("Sent")),
+        ]);
+        assert_eq!(f.sent.as_deref(), Some("Sent"));
+        assert_eq!(f.other_sent, ["Sent/Sourcing"]);
+        assert_eq!(f.reading_order(), ["INBOX", "Sent", "Sent/Sourcing"]);
+        assert!(f.is_sent("Sent") && f.is_sent("Sent/Sourcing") && !f.is_sent("INBOX"));
     }
 }

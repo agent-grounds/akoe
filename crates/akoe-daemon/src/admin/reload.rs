@@ -109,6 +109,7 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
             account,
             daemon.clock(),
             daemon.kill(),
+            daemon.following(name),
         ) {
             Ok(mut ctx) => {
                 // An added account's items join the list, at times its record kept before.
