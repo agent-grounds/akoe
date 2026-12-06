@@ -2,7 +2,9 @@
 //! DMARC returns the owner's post under the same `Message-ID`, with the list as
 //! its author, a subject tag and a footer. The owner's mail is captured from
 //! Sent, so the list's copy never makes it someone else's (§FS-record.6.1),
-//! and Akoe's own reads the same before the list's copy is read and after
+//! and Akoe's own reads the same before the list's copy is read and after,
+//! whether or not its Sent copy is filed yet; a list's copy of another's mail
+//! filed in another folder never titles the thread its direct copy speaks for
 //! (§FS-interfaces.3.4, §FS-interfaces.3.4.1). A reply answers the copy the
 //! thread shows, never the list's (§FS-sending.11.1).
 
@@ -11,7 +13,7 @@ use akoe_testkit::{ImapConfig, Mail};
 use serde_json::Value;
 
 use super::own::{eventually, identities};
-use super::world::{ALL_DELIVERED, OWNER, World, descriptor, find, from_now, messages_of};
+use super::world::{ALL_DELIVERED, OWNER, World, descriptor, find, from_now, messages_of, words};
 
 const LIST: &str = "growers@lists.example.org";
 
@@ -186,6 +188,7 @@ fn akoes_reply_sent_back_by_the_list_before_its_sent_copy_is_filed_reads_the_sam
     let read = find(&unfiled, "k1");
     assert_eq!(mine(read), [false, true], "{read:#}");
     assert_eq!(identities(read), identities(&k1));
+    assert_eq!(read["title"], k1["title"]);
     std::thread::sleep(std::time::Duration::from_millis(1100));
     w.d.restart().unwrap();
     eventually("the Sent copy", || {
@@ -285,4 +288,30 @@ fn a_reply_after_akoes_post_comes_back_from_the_list_keeps_the_posts_subject() {
         header_lines(&data, "In-Reply-To: "),
         [format!("In-Reply-To: {id}")]
     );
+}
+
+#[test]
+fn a_list_s_copy_in_the_archive_never_titles_the_thread_its_direct_copy_speaks_for() {
+    // §FS-interfaces.3.4: the title is the first message's subject as the thread shows that
+    // message, from the copy its author and words are read from, the direct one in INBOX.
+    let w = World::started();
+    let direct = Mail::new()
+        .id("<o12@example.com>")
+        .from("Bo <bo@example.com>")
+        .to(OWNER)
+        .subject("Order 12")
+        .text("Ten crates.");
+    w.deliver("INBOX", &direct, "2026-12-01T09:00:00Z");
+    let listed = Mail::new()
+        .id("<o12@example.com>")
+        .from("Bo <bo@example.com>")
+        .to(LIST)
+        .subject("[Growers] Order 12")
+        .header("List-Post", &format!("<mailto:{LIST}>"))
+        .text("Ten crates.\n-- \nGrowers list footer");
+    w.deliver("Archive", &listed, "2026-12-01T09:05:00Z");
+    let answer = w.refresh();
+    let k1 = find(&answer, "k1");
+    assert_eq!(words(k1), ["Ten crates."], "{k1:#}");
+    assert_eq!(k1["title"], "Order 12", "{k1:#}");
 }

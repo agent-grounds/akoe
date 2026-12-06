@@ -15,7 +15,7 @@ use serde_json::json;
 
 use super::{akoe_operation, command, daemon, eventually};
 
-fn request(key: &str) -> SendRequest {
+pub(super) fn request(key: &str) -> SendRequest {
     SendRequest {
         account: "mail-me".parse().unwrap(),
         as_project: "crop-warden".parse().unwrap(),
@@ -165,7 +165,11 @@ fn an_outcome_whose_record_did_not_commit_is_recorded_by_the_next_pass() {
 /// Sends `key`, whose acceptance cannot be recorded while another writer
 /// holds the store, then lets the store go: the outcome is held, and the
 /// operation is still `attempting` in the store.
-fn held_acceptance(d: &akoe_testkit::Akoed, fake: &akoe_testkit::FakeAccount, key: &str) {
+pub(super) fn held_acceptance(
+    d: &akoe_testkit::Akoed,
+    fake: &akoe_testkit::FakeAccount,
+    key: &str,
+) {
     command(fake, json!({"do": "hang"}));
     let first = {
         let c = d.client();

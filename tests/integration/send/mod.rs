@@ -21,6 +21,7 @@ mod restore;
 mod second;
 mod send_key;
 mod settle;
+mod stop;
 mod stream;
 mod unpaired;
 

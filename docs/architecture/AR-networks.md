@@ -506,7 +506,10 @@ all four messages.
   speak for it either: the read leaves the message out, and the answer goes
   on showing it from its frozen bytes until its copy in Sent is read, so the
   order the two copies arrive in changes neither its author, nor its words,
-  nor `mine` (reading 2026-12-07).
+  nor `mine` (reading 2026-12-07). Whichever copy a read does report it
+  from, a message whose `Message-ID` is an operation's of its conversation
+  is recorded as Akoe's own: by the account's address, `mine`, at the `Date`
+  of its frozen bytes (reading 2026-12-07).
 - **Labels.** A Gmail label is written into the `UID STORE` command line as a
   quoted string, which carries no CR or LF, so rendering refuses a label
   holding any control character, and a label follow-up never writes one

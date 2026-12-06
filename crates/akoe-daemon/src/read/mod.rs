@@ -13,7 +13,8 @@
 //! observation writes ([`record`], cutting streams with [`stream`] and titling
 //! units with [`title`]), which source holds a unit ([`holding`]), a unit's view
 //! ([`answer`]) and each stored message's in it ([`view`]), `thread` and `wait`
-//! ([`thread`]), a keeper's session ([`keeper`]), the status row
+//! ([`thread`]), Akoe's own mail whichever copy a read finds ([`own`]), a
+//! keeper's session ([`keeper`]), the status row
 //! ([`attention`]) and the configuration views ([`config`]).
 //! [`observe::observe_now`] is also how `thread` reads the
 //! server's present state; the send path reads a reply's headers and a stale
@@ -29,6 +30,7 @@ pub(crate) mod holding;
 pub mod keeper;
 mod messages;
 pub mod observe;
+mod own;
 pub mod record;
 mod status;
 mod stream;

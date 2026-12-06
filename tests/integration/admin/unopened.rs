@@ -3,8 +3,8 @@
 //! configuration as not open until a later `reload` opens it, so no request,
 //! status, configuration view, attention list or backup leaves it out; its
 //! item keeps its time through reloads that fail again, and its leaving, as a
-//! dropped account's items, moves the list's time on (§AR-overview.5.1,
-//! §AR-rpc.2.4).
+//! dropped account's items, moves the list's time on, as an added account's
+//! items joining do (§AR-overview.5.1, §AR-rpc.2.4).
 
 use akoe_model::{Interval, Timestamp};
 use akoe_rpc::answer_read::{AttentionAnswer, AttentionWhat};
@@ -234,4 +234,37 @@ fn an_account_dropped_with_items_moves_the_time_on_and_one_without_leaves_it() {
     let after = attention(&d);
     assert_eq!(after.items.len(), 1, "mail-shop's gap: {after:?}");
     assert!(after.changed_at > before.changed_at, "{after:?}");
+}
+
+#[test]
+fn an_account_added_back_with_items_moves_the_time_on() {
+    // §AR-rpc.2.4: its items join the list again, though the record's times are older
+    // than the moment they left, which the person may already have read.
+    let mut d = Akoed::new().expect("the test binaries are built");
+    let (me, shop) = (("mail-me", MAIL_ME), ("mail-shop", shop("INBOX")));
+    d.write_config(MAIN, &[me, (shop.0, &shop.1)]).unwrap();
+    d.fake("mail-me").unwrap();
+    d.fake("mail-shop").unwrap();
+    seed_gap(&d);
+    let mut store = Store::open(&d.store_path("mail-shop")).unwrap();
+    let tx = store.begin().unwrap();
+    let interval = Interval {
+        from: "2026-11-30T08:00:00Z".parse().unwrap(),
+        to: "2026-11-30T11:00:00Z".parse().unwrap(),
+    };
+    tx.add_gap(interval, "2026-11-30T11:05:00Z".parse().unwrap())
+        .unwrap();
+    tx.commit().unwrap();
+    drop(store);
+    d.start().unwrap();
+    let only_me = "accounts = [\"mail-me\"]\n\n[identities]\nmail = [\"owner@example.org\"]\n";
+    d.write_config(only_me, &[me]).unwrap();
+    assert_eq!(reload(&d), 0);
+    let dropped = attention(&d);
+    assert_eq!(dropped.items.len(), 1, "mail-me's gap: {dropped:?}");
+    d.write_config(MAIN, &[me, (shop.0, &shop.1)]).unwrap();
+    assert_eq!(reload(&d), 0);
+    let back = attention(&d);
+    assert_eq!(back.items.len(), 2, "{back:?}");
+    assert!(back.changed_at > dropped.changed_at, "{back:?}");
 }

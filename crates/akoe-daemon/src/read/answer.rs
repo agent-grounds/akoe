@@ -23,7 +23,7 @@ use akoe_rpc::views::{MessageView, ThreadUnit, UnitView};
 use akoe_store::{ConversationRecord, ConversationVenue, Tx, UnitRecord};
 
 use super::record::Found;
-use super::{failed, title, view};
+use super::{failed, own, title, view};
 
 /// How a method answers a unit.
 pub struct Answering<'a> {
@@ -48,40 +48,41 @@ pub struct Answering<'a> {
 
 /// One unit's members as shown, with when the unit last moved and, for mail
 /// just read, the subject of its first member, which titles it.
-struct Shown {
-    members: Vec<Member>,
+struct Shown<'a> {
+    members: Vec<Member<'a>>,
     updated_at: Option<Timestamp>,
     subject: Option<String>,
 }
 
 /// One member as shown: its view, what reasons read of it, its place, a tie
 /// in its time broken by its native id (§AR-forge.2.1), and its subject's source.
-struct Member {
+struct Member<'a> {
     view: MessageView,
     addresses_owner: bool,
     order: Option<Timestamp>,
     native: String,
-    subject: Subject,
+    subject: Subject<'a>,
 }
 
 /// Where a mail member's subject is read from.
-enum Subject {
-    /// A message the read found: the mail index, which the read refilled.
-    Indexed(NativeId),
-    /// Akoe's own mail no read has shown: its frozen bytes.
+enum Subject<'a> {
+    /// A message the read found: the mail index, which the read refilled, at
+    /// the copy the read reported it from, as it reported it.
+    Indexed(NativeId, Option<&'a ObservedMessage>),
+    /// Akoe's own mail: its frozen bytes, whichever copy a read found, if any.
     Own(Option<String>),
 }
 
 /// The unit's members: for mail, those this read found plus Akoe's own
 /// accepted message no read has shown; otherwise every one the store holds.
-fn shown(
+fn shown<'a>(
     tx: &Tx<'_>,
     a: &Answering<'_>,
     unit: &UnitRecord,
     conv: &ConversationRecord,
-    found: Option<&Found>,
-) -> Result<Shown, RpcError> {
-    let read: Option<BTreeMap<&NativeId, &ObservedMessage>> =
+    found: Option<&'a Found>,
+) -> Result<Shown<'a>, RpcError> {
+    let read: Option<BTreeMap<&NativeId, &'a ObservedMessage>> =
         found.map(|f| f.messages.iter().map(|m| (&m.native_id, m)).collect());
     let mut kept = Vec::new();
     for m in tx.members(unit.id).map_err(failed)? {
@@ -102,17 +103,28 @@ fn shown(
     let mut members = Vec::new();
     for (m, body) in kept {
         let addresses = m.addresses_owner || body.is_some_and(|b| names_owner(b, a.owner));
+        let mut view = view::message(a, &m, body);
+        let mut subject = Subject::Indexed(m.native_id.clone(), body);
         // Akoe's own mail keeps the place it had before its Sent copy was read (§AR-forge.2.1).
-        let order = match (&read, m.operation) {
+        let mut order = match (&read, m.operation) {
             (Some(_), Some(_)) => Some(m.sent_at),
             _ => m.received_at,
         };
+        if let (Some(_), Some(op), Some(from)) = (&read, m.operation, &a.from)
+            && let Some(back) = own::read_back(tx, op)?
+        {
+            // Its frozen bytes, whichever copy the read found, such as a list's (§AR-networks.4.1).
+            (view.author, view.author_name, view.mine) = (from.clone(), None, true);
+            (view.when, view.text) = (back.when, back.words);
+            order = Some(back.when);
+            subject = Subject::Own(back.subject);
+        }
         members.push(Member {
-            view: view::message(a, &m, body),
+            view,
             addresses_owner: addresses,
             order,
             native: m.native_id.as_str().to_owned(),
-            subject: Subject::Indexed(m.native_id.clone()),
+            subject,
         });
     }
     if read.is_some() {
@@ -127,11 +139,17 @@ fn shown(
     let first = members.first().filter(|_| read.is_some());
     let subject = match first.map(|m| &m.subject) {
         Some(Subject::Own(s)) => s.clone(),
-        Some(Subject::Indexed(id)) => {
-            // The copy the read reported the message from, so a list's copy of the
-            // owner's post never retitles it (§AR-networks.4.1).
+        Some(Subject::Indexed(id, reported)) => {
+            // The copy the read reported the message from, so neither a list's copy of
+            // the owner's post nor another folder's copy retitles it (§AR-networks.4.1).
             let rows = tx.mail_rows_of(id).map_err(failed)?;
-            match akoe_net_mail::speaking_copy(&rows, &a.folders, a.owner) {
+            let from: Vec<_> = rows
+                .iter()
+                .filter(|r| reported.is_none_or(|m| akoe_net_mail::reported_from(r, m)))
+                .cloned()
+                .collect();
+            let speaking = |rows| akoe_net_mail::speaking_copy(rows, &a.folders, a.owner);
+            match speaking(&from).or_else(|| speaking(&rows)) {
                 Some(row) => row.headers.subject.clone(),
                 None => found.and_then(|f| f.name.clone()),
             }
@@ -165,7 +183,7 @@ fn own_unshown(
     tx: &Tx<'_>,
     a: &Answering<'_>,
     conv: &ConversationRecord,
-    members: &mut Vec<Member>,
+    members: &mut Vec<Member<'_>>,
 ) -> Result<(), RpcError> {
     let Some(from) = &a.from else {
         return Ok(());
@@ -226,7 +244,7 @@ fn own_unshown(
 }
 
 /// §FS-names.3.2's reasons: none without a room.
-fn reasons(room: Option<&Room>, members: &[Member]) -> Vec<Reason> {
+fn reasons(room: Option<&Room>, members: &[Member<'_>]) -> Vec<Reason> {
     if room.is_none() {
         return Vec::new();
     }
@@ -249,7 +267,7 @@ fn title_of(
     unit: &UnitRecord,
     conv: &ConversationRecord,
     found: Option<&Found>,
-    s: &Shown,
+    s: &Shown<'_>,
 ) -> String {
     if let Some(t) = &unit.title {
         return t.clone();

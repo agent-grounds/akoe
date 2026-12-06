@@ -268,7 +268,15 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
   is answered so too, never as though the account were not configured
   (reading 2026-12-07); and `backup` takes the
   same lock as `reload` and `restore`, so it never copies while an account is
-  out. Every view that lists the accounts still lists it (reading
+  out. Nothing puts an account back once the stop has begun, so no store is
+  opened, and no recovery run, under an actor still running (reading
+  2026-12-07): a `reload`, `restore`, `backup` or pairing that reaches its
+  turn after the stop took the accounts out changes and copies nothing, and
+  is answered `unavailable`, `akoed is stopping; nothing changed`; one already
+  under way finishes with the stores whose actors it stopped itself, puts no
+  actor in place, and is answered `unavailable`, naming what its next start
+  takes up; and each actor it opened is told of the stop like every other
+  ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)). Every view that lists the accounts still lists it (reading
   2026-12-07): `status` says it does not vouch, `the account is restarting;
   ask again`; `config-show` answers what its file declares; and `attention`
   fails `unavailable`, naming it, since its items cannot be read and a list

@@ -251,7 +251,7 @@ impl Tx<'_> {
 
     /// The operation of `key`'s set whose assigned or returned native id is
     /// `native`: the message is that operation's (§AR-ledger.5).
-    fn correlated(
+    pub fn correlated(
         &self,
         key: ConversationKey,
         native: &NativeId,

@@ -30,7 +30,7 @@ use crate::daemon::Daemon;
 use crate::dispatch;
 use crate::log::Line;
 
-/// How long shutdown waits for each actor to finish what it holds.
+/// How long shutdown waits for the actors to finish what they hold.
 const STOP_GRACE: Duration = Duration::from_secs(5);
 
 /// Who is on the other end of a connection, from `SO_PEERCRED`
@@ -58,7 +58,7 @@ pub struct Ctx {
 }
 
 /// Serves the sockets until `shutdown` resolves, then removes them and stops
-/// every actor, each after recording any outcome it holds unrecorded.
+/// every actor at once, each recording any outcome it holds unrecorded.
 pub async fn serve(daemon: Daemon, listeners: Listeners, shutdown: impl Future<Output = ()>) {
     let mut accepting = JoinSet::new();
     let mut paths: Vec<PathBuf> = Vec::new();
@@ -69,13 +69,13 @@ pub async fn serve(daemon: Daemon, listeners: Listeners, shutdown: impl Future<O
     shutdown.await;
     accepting.abort_all();
     bind::remove_all(&paths);
+    // Each actor drops the visit it is in and records what it holds at once; an attempt
+    // in flight off the actor may hold it past the grace (§AR-ledger.3.1).
+    let mut stopping = JoinSet::new();
     for running in daemon.take_accounts() {
-        // Recorded on a visit of its own first, as an attempt still in flight may hold the
-        // actor past the grace, and its end then never comes (§AR-ledger.3.1).
-        let record = running.handle.run(crate::send::record_unrecorded);
-        let _ = tokio::time::timeout(STOP_GRACE, record).await;
-        let _ = tokio::time::timeout(STOP_GRACE, running.stop()).await;
+        stopping.spawn(tokio::time::timeout(STOP_GRACE, running.stop()));
     }
+    while stopping.join_next().await.is_some() {}
     Line::new("stopped").info();
 }
 
