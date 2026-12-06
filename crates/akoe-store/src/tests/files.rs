@@ -179,3 +179,76 @@ fn a_restore_whose_copy_cannot_be_read_keeps_the_old_store() {
     );
     assert!(tx.restore_hold().unwrap().is_none());
 }
+
+#[test]
+fn a_restore_whose_copy_is_no_store_keeps_the_old_store() {
+    // §AR-store.5.1: a copy that cannot be read as a store, garbage, empty, truncated or
+    // newer than this Akoe, stops before anything of the old store is touched.
+    let (dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let (key, _) = mail_thread(&tx, "2026-12-01T08:00:00Z");
+    tx.commit().unwrap();
+    let uuid = s.read().unwrap().account().unwrap().uuid;
+    let copies = dir.path().join("backup");
+    let newer = copies.join("newer.sqlite");
+    s.backup_to(&newer, at("2026-12-02T03:00:00Z")).unwrap();
+    rusqlite::Connection::open(&newer)
+        .unwrap()
+        .pragma_update(None, "user_version", 999)
+        .unwrap();
+    let truncated = copies.join("truncated.sqlite");
+    s.backup_to(&truncated, at("2026-12-02T03:00:00Z")).unwrap();
+    let len = std::fs::metadata(&truncated).unwrap().len();
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&truncated)
+        .unwrap();
+    file.set_len(len / 2).unwrap();
+    let garbage = copies.join("garbage.sqlite");
+    std::fs::write(&garbage, [0x42; 8192]).unwrap();
+    let empty = copies.join("empty.sqlite");
+    std::fs::write(&empty, b"").unwrap();
+    let path = s.path().to_owned();
+    drop(s);
+    let incoming = path.with_file_name("store.sqlite.restoring");
+    for copy in [&garbage, &empty, &truncated, &newer] {
+        let before = std::fs::read(&path).unwrap();
+        let e = Store::restore(copy, &path, at("2026-12-03T08:00:00Z"));
+        assert!(e.is_err(), "{copy:?} was restored");
+        assert_eq!(std::fs::read(&path).unwrap(), before, "{copy:?}");
+        assert!(!incoming.exists(), "{copy:?} left its staged copy");
+        let mut s = Store::open(&path).unwrap();
+        let tx = s.read().unwrap();
+        assert_eq!(tx.account().unwrap().uuid, uuid, "{copy:?}");
+        assert!(tx.conversation(key).unwrap().is_some(), "{copy:?}");
+        assert!(tx.restore_hold().unwrap().is_none(), "{copy:?}");
+    }
+}
+
+#[test]
+fn a_restored_copy_is_held_before_it_replaces_the_store() {
+    // §AR-store.5.1: the copy is opened and marked beside the store, so a stop right after
+    // the rename still finds the account held, admitting nothing new.
+    let (dir, s) = store();
+    let copy = dir.path().join("backup").join("store.sqlite");
+    s.backup_to(&copy, at("2026-12-02T03:00:00Z")).unwrap();
+    let path = s.path().to_owned();
+    drop(s);
+    let incoming = path.with_file_name("store.sqlite.restoring");
+    crate::files::stage(&copy, &incoming, at("2026-12-03T08:00:00Z")).unwrap();
+    assert!(
+        Store::open(&path)
+            .unwrap()
+            .read()
+            .unwrap()
+            .restore_hold()
+            .unwrap()
+            .is_none()
+    );
+    // Akoe stops right after the rename.
+    std::fs::rename(&incoming, &path).unwrap();
+    let mut s = Store::open(&path).unwrap();
+    let hold = s.read().unwrap().restore_hold().unwrap().unwrap();
+    assert_eq!(hold.restored_at, at("2026-12-03T08:00:00Z"));
+    assert_eq!(hold.copy.to_string(), "2026-12-02");
+}

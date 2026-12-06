@@ -386,9 +386,15 @@ including that message.
   account that has one. `akoed` takes only an absolute `<dir>`, and `akoe`
   resolves a relative one against the directory it runs in ([§FS-interfaces.7.1](../functional-spec/FS-interfaces.md#71-what-a-persons-command-prints)).
 - **Restore** copies the copy beside the store, under the store's name with
-  `.restoring` added, deletes the old store's `-wal` and `-shm` files, and
-  renames the copy over the store. A copy that cannot be read or written stops
-  before anything of the old store is touched, and the account starts again
-  on its old store.
+  `.restoring` added, and opens it there. A copy SQLite cannot read, one that
+  fails its check, one with no schema or no account, such as an empty file,
+  and one whose schema is newer than this Akoe are refused. The copy is
+  migrated, marked restored, and taken out of WAL mode so its one file is
+  whole; only then are the old store's `-wal` and `-shm` files deleted and the
+  copy renamed over the store, so the file that replaces the store is held
+  from the moment it is in place, even if `akoed` stops right after. A copy
+  that is refused, or cannot be read or written, stops before anything of the
+  old store is touched, and the account starts again on its old store
+  (reading 2026-12-06).
 
 Source: reading 2026-12-05 and 2026-12-06; [§AR-store.5](AR-store.md#5-quota-backup-and-purge), [§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source).
