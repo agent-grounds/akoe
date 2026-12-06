@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use akoe_model::{OperationNumber, Outcome};
-use akoe_rpc::request::{ReloadRequest, SendRequest};
+use akoe_rpc::request::{ReloadRequest, SendRequest, StatusRequest};
 use akoe_rpc::{ClientError, ErrorCode};
 use serde_json::json;
 
@@ -88,4 +88,47 @@ fn a_restart_waits_a_bounded_time_and_a_busy_account_runs_on_as_it_was() {
     // Its file still differs from what runs, so the next reload restarts it.
     let again = d.client().call(ReloadRequest {}).unwrap();
     assert_eq!(again.changed, ["mail-me".parse().unwrap()]);
+}
+
+#[test]
+fn a_restore_whose_actor_is_busy_puts_no_copy_under_its_open_store() {
+    // §AR-overview.5.1: "a restore puts no copy under its open store".
+    let (mut d, fake) = daemon();
+    d.start_with(&[("AKOE_RESTART_WAIT_MS", "1000")]).unwrap();
+    // A copy taken before the send, so a store swapped under the actor would lose it.
+    let copies = tempfile::tempdir().unwrap();
+    let dir = copies.path().to_str().unwrap();
+    let out = d.akoe(&["backup", dir], None).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    command(&fake, json!({"do": "hang"}));
+    let first = {
+        let c = d.client();
+        std::thread::spawn(move || c.call(request("lead-1")))
+    };
+    eventually("the submission", || fake.submissions().unwrap() == 1);
+    let out = d.akoe(&["restore", dir], None).unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(70), "{out:?}");
+    assert!(
+        err.contains(
+            "mail-me: its actor was still busy after 1 seconds; it runs on as it was, \
+             not restored"
+        ),
+        "{err}"
+    );
+    // The account runs on as it was: not held as restored, its attempt still its own.
+    let status = d.client().call(StatusRequest {}).unwrap();
+    assert_eq!(status.accounts[0].restored_from, None, "{status:?}");
+    let (code, view) = akoe_operation(&d, &["--key", "lead-1"]);
+    assert_eq!((code, &view["state"]), (6, &json!("attempting")), "{view}");
+    command(&fake, json!({"do": "release", "outcome": "accepted"}));
+    let answer = first.join().unwrap().unwrap();
+    assert_eq!(
+        (answer.operation, answer.outcome),
+        (Some(OperationNumber(1)), Outcome::Accepted)
+    );
+    let (code, view) = akoe_operation(&d, &["--key", "lead-1"]);
+    assert_eq!((code, &view["state"]), (0, &json!("accepted")), "{view}");
+    d.stop().unwrap();
+    assert!(!d.log().contains("restored account=mail-me"), "{}", d.log());
 }
