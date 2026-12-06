@@ -157,10 +157,28 @@ fn a_reply_through_akoe_reads_the_same_before_and_after_its_sent_copy_is_filed()
     );
 }
 
-#[test]
-fn filing_akoes_reply_late_leaves_a_later_answer_last() {
-    // §FS-interfaces.3.4: "Akoe's own message by its `Date`, whether or not a read has
-    // shown it yet", so filing the copy after the supplier answered moves nothing.
+/// The supplier's answer to `<a1>`, Cc `cc` where given, which arrives after
+/// Akoe's reply's `Date` and before its Sent copy is filed.
+fn answer_after_the_reply(cc: Option<&str>) -> Mail {
+    let answer = Mail::new()
+        .id("<a2@supplier.example.org>")
+        .from(SUPPLIER)
+        .to(OWNER)
+        .subject("Re: Crates")
+        .in_reply_to("<a1@supplier.example.org>")
+        .references("<a1@supplier.example.org>")
+        .text("And when?");
+    match cc {
+        Some(cc) => answer.cc(cc),
+        None => answer,
+    }
+}
+
+/// Akoe replies "Ten crates." to the supplier's `<a1>`; the first filing of
+/// its Sent copy fails, `answer` arrives, and the pass after a restart files
+/// the copy two seconds later, so its `INTERNALDATE` is the thread's last.
+/// Answers the world and `k1` as the read after the filing reports it.
+fn akoes_reply_filed_after(answer: &Mail) -> (World, Value) {
     let mut w = World::with(ImapConfig::default(), ALL_DELIVERED);
     let question = to_owner("<a1@supplier.example.org>", SUPPLIER, "Crates", "How many?");
     w.deliver("INBOX", &question, "2026-12-01T09:00:00Z");
@@ -170,25 +188,17 @@ fn filing_akoes_reply_late_leaves_a_later_answer_last() {
     ));
     w.d.start().unwrap();
     let target = descriptor(find(&w.refresh(), "k1"));
-    let (code, answer) = w.reply(&target, "Ten crates.");
+    let (code, accepted) = w.reply(&target, "Ten crates.");
     assert_eq!(
-        (code, &answer["status"]),
+        (code, &accepted["status"]),
         (0, &Value::from("accepted")),
-        "{answer}"
+        "{accepted}"
     );
     eventually("the failed filing", || {
         w.peers.imap.log().count("APPEND") == 1
     });
     // The supplier answers after the reply's Date and before its copy is filed.
-    let answer = Mail::new()
-        .id("<a2@supplier.example.org>")
-        .from(SUPPLIER)
-        .to(OWNER)
-        .subject("Re: Crates")
-        .in_reply_to("<a1@supplier.example.org>")
-        .references("<a1@supplier.example.org>")
-        .text("And when?");
-    w.deliver("INBOX", &answer, &from_now(1));
+    w.deliver("INBOX", answer, &from_now(1));
     let before = w.refresh();
     let k1 = find(&before, "k1").clone();
     assert_eq!(words(&k1), ["How many?", "Ten crates.", "And when?"]);
@@ -203,27 +213,78 @@ fn filing_akoes_reply_late_leaves_a_later_answer_last() {
             .is_some_and(|f| !f.messages.is_empty())
     });
     let after = w.refresh();
-    let filed = find(&after, "k1");
-    assert_eq!(identities(filed), identities(&k1), "filing moved a message");
+    let filed = find(&after, "k1").clone();
     assert_eq!(
-        mine(filed),
+        identities(&filed),
+        identities(&k1),
+        "filing moved a message"
+    );
+    assert_eq!(
+        mine(&filed),
         [false, true, false],
         "the supplier still wrote last"
     );
     assert_eq!(filed["updated_at"], k1["updated_at"]);
+    (w, filed)
+}
+
+/// The mail Akoe submitted last.
+fn last_submission(w: &World) -> String {
+    let sent = w.peers.smtp.submissions();
+    String::from_utf8_lossy(&sent.last().unwrap().data).into_owned()
+}
+
+#[test]
+fn filing_akoes_reply_late_leaves_a_later_answer_last() {
+    // §FS-interfaces.3.4: "Akoe's own message by its `Date`, whether or not a read has
+    // shown it yet", so filing the copy after the supplier answered moves nothing.
+    let (w, filed) = akoes_reply_filed_after(&answer_after_the_reply(None));
     // The next reply answers the supplier's, the newest message.
-    let (code, answer) = w.reply(&descriptor(filed), "Tomorrow.");
+    let (code, answer) = w.reply(&descriptor(&filed), "Tomorrow.");
     assert_eq!(
         (code, &answer["status"]),
         (0, &Value::from("accepted")),
         "{answer}"
     );
-    let sent = w.peers.smtp.submissions();
-    let data = String::from_utf8_lossy(&sent.last().unwrap().data);
+    let data = last_submission(&w);
     assert!(
         data.contains("In-Reply-To: <a2@supplier.example.org>"),
         "{data}"
     );
+}
+
+#[test]
+fn a_reply_after_the_cache_is_deleted_answers_the_newest_message_by_its_place() {
+    // §FS-record.2.2: "Deleting the cache changes no answer"; §FS-sending.11: the reply goes
+    // to the newest message's sender and every other recipient. The newest is the
+    // supplier's, though Akoe's late-filed copy holds the latest INTERNALDATE.
+    let cy = "cy@supplier.example.org";
+    let (mut w, filed) = akoes_reply_filed_after(&answer_after_the_reply(Some(cy)));
+    // The owner deletes the cache, the mail index among it, while akoed is stopped. No
+    // command does that, so the test does it on the store file.
+    w.d.stop().unwrap();
+    {
+        let mut store = akoe_store::Store::open(&w.d.store_path("mail-me")).unwrap();
+        let tx = store.begin().unwrap();
+        tx.clear_cache(akoe_model::Network::Mail).unwrap();
+        tx.commit().unwrap();
+    }
+    w.d.start().unwrap();
+    let (code, answer) = w.reply(&descriptor(&filed), "Tomorrow.");
+    assert_eq!(
+        (code, &answer["status"]),
+        (0, &Value::from("accepted")),
+        "{answer}"
+    );
+    let data = last_submission(&w);
+    for line in [
+        "In-Reply-To: <a2@supplier.example.org>",
+        "References: <a1@supplier.example.org> <a2@supplier.example.org>",
+        "To: orders@supplier.example.org",
+        "Cc: cy@supplier.example.org",
+    ] {
+        assert!(data.contains(line), "no {line:?} in {data}");
+    }
 }
 
 /// §FS-names.4.2.1: with no `[identities]`, mail-me's `[mail]` address, written in

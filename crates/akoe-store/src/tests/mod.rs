@@ -6,6 +6,7 @@ mod common;
 mod files;
 mod ledger;
 mod merges;
+mod newest;
 mod open;
 mod purge;
 mod reads;

@@ -51,6 +51,7 @@ pub use edits::EditRecorded;
 pub use error::{Missing, PurgeRefusal, Result, StoreError};
 pub use followup::{FollowUpId, FollowUpKind, FollowUpRecord};
 pub use ledger::{NewOperation, Recovered};
+pub use ledger_rows::NewestMail;
 pub use members::{
     LabelledRecord, MemberRecord, Moved, ReactionRecord, SelectedRecord, TombstoneRecord,
 };

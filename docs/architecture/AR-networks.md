@@ -264,7 +264,11 @@ A mail reply is rendered from the mail index: the newest message's `Subject`,
 `From`, `Reply-To`, `To`, `Cc`, `Message-ID` and `References`
 ([§FS-sending.11](../functional-spec/FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)). Where the newest message is an accepted operation of Akoe's own
 that no read has shown yet, as while its Sent filing is still owed, they are
-taken from that operation's frozen bytes. Where the index lacks the newest
+taken from that operation's frozen bytes. The newest message is the last by
+its place in the thread ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent)), so Akoe's own mail, shown or not,
+goes by its `Date` and a late-filed Sent copy is not the newest for its
+`INTERNALDATE`; the message whose headers the actor fetches is the one
+admission found newest (reading 2026-12-06). Where the index lacks the newest
 message's row, as after the cache was deleted, the actor first runs admission's
 steps 1 to 7 as a read ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)): a request the lookup finds, or one a
 step refuses, is answered as that step says and needs no headers. Only for a
