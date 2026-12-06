@@ -299,15 +299,25 @@ fn a_message_received_and_not_committed_is_received_again_and_acknowledged_once(
         direct(ANA),
         chat("m1", "+15550142", "Ana", "2026-12-01T08:00:00Z", "Hi"),
     );
-    d.start_with(&[("AKOE_KILL_AT", "after-receive-before-commit")])
+    // The queued message can reach the kill point before the sockets are
+    // bound, so the daemon is not waited on to answer: it is waited on to die.
+    d.spawn(&[("AKOE_KILL_AT", "after-receive-before-commit")])
         .unwrap();
-    let died = d.wait_exit(Duration::from_secs(5)).unwrap();
+    let died = d.wait_exit(Duration::from_secs(10)).unwrap();
     assert!(died.is_some(), "akoed died at the kill point");
+    let killed = "kill point reached outcome=after-receive-before-commit";
+    assert!(d.log().contains(killed), "{}", d.log());
     assert_eq!(acks(&fake), 0, "nothing was acknowledged before its commit");
     d.start().unwrap();
     let answer = answers(&d, 1);
     assert_eq!(answer.units[0].messages[0].text, "Hi");
-    assert_eq!(acks(&fake), 1);
+    // The acknowledgement follows the commit a read may already see.
+    let until = Instant::now() + Duration::from_secs(5);
+    while acks(&fake) == 0 {
+        assert!(Instant::now() < until, "the commit was never acknowledged");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let stopped = d.stop().unwrap();
     assert!(stopped.is_some_and(|s| s.success()), "{stopped:?}");
+    assert_eq!(acks(&fake), 1, "acknowledged once, and no more by the stop");
 }
