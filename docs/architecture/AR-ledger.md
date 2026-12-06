@@ -286,7 +286,10 @@ again on its next pass. No second SMTP session opens.
   or a `settle`, whose client is answered `unavailable`, restarting, as every
   request the stop finds is ([§AR-overview.5.1](AR-overview.md#51-what-a-start-does-where-this-is-silent)), and from then on runs only a
   visit that finishes without waiting, such as an attempt's record, so an
-  attempt that ends within the grace is recorded too (reading 2026-12-07). A
+  attempt that ends within the grace is recorded too (reading 2026-12-07).
+  Every visit runs as far as it goes without waiting before the stop is
+  looked at, so one the actor took in just as the stop began, such as an
+  attempt's record, is never dropped unrun (reading 2026-12-07). A
   read dropped so leaves nothing half done: what it refilled of the mail index
   is cache, and only a read that finished marks a message gone
   ([§AR-networks.4](AR-networks.md#4-mail)). An operation no attempt of this `akoed` will finish, as after a
