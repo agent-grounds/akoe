@@ -8,7 +8,7 @@
 
 use serde_json::{Value, json};
 
-use crate::sending::{MAIL_ME, World, account, eventually, supplier, supplier_thread, text};
+use crate::sending::{MAIL_ME, World, account, supplier, supplier_thread, text, within};
 
 fn refused(note: &str) -> Value {
     json!({"status": "refused", "note": note})
@@ -194,21 +194,27 @@ const ASK_AGAIN: &str = "cannot vouch: the newest message's headers were not rea
 /// message's headers Akoe reads from the server: the first's read does not
 /// finish while the second waits to read them, then the second's does. The
 /// first's result and the second's.
+///
+/// The fake holds the first's read while the test waits, so each wait is
+/// `within`, both reads are released before either request is joined (the
+/// fake hands each release to the reads in order, the second kept until that
+/// read comes), and the waits are asserted only after: a failure fails the
+/// test rather than leave a request waiting on a hold nothing releases.
 fn read_behind<T: Send>(w: &World, run: impl Fn() -> T + Sync) -> (T, T) {
     w.script(json!({"do": "hang-headers"}));
     w.script(json!({"do": "hang-headers"}));
-    std::thread::scope(|s| {
+    let (read, behind, first, second) = std::thread::scope(|s| {
         let first = s.spawn(&run);
-        eventually("the first header read", || w.records("headers").len() == 1);
+        let read = within(|| w.records("headers").len() == 1);
         let second = s.spawn(&run);
-        eventually("the second waits behind it", || {
-            w.d.log().matches("needs-headers").count() == 2
-        });
+        let behind = read && within(|| w.d.log().matches("needs-headers").count() == 2);
         w.script(json!({"do": "release-headers", "finished": false}));
-        let first = first.join().unwrap();
         w.script(json!({"do": "release-headers", "finished": true}));
-        (first, second.join().unwrap())
-    })
+        (read, behind, first.join(), second.join())
+    });
+    assert!(read, "timed out waiting for the first header read");
+    assert!(behind, "timed out waiting for the second to wait behind it");
+    (first.unwrap(), second.unwrap())
 }
 
 #[test]
