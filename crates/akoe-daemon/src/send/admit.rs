@@ -8,8 +8,10 @@
 //! - `NeedsHeaders`: the newest message's headers are read on a connection of
 //!   the sender's own, and admission runs again with them; a read that finds
 //!   the message in no folder marks it gone, and admission runs again on the
-//!   newest message still there; a read that does not finish refuses
-//!   `HeadersUnread`, nothing admitted (§AR-networks.4);
+//!   newest message still there; after a read that does not finish,
+//!   admission runs once more, the lookup first, since another request may
+//!   have been admitted meanwhile, and only one that would still be admitted
+//!   is refused `HeadersUnread`, nothing admitted (§AR-networks.4);
 //! - a stale refusal on mail: the newer message's words are read with
 //!   `BODY.PEEK` to finish the diagnosis, which otherwise names its author
 //!   and time (§AR-store.4).
@@ -59,6 +61,7 @@ enum Visit {
 /// finishes and is recorded whether or not anyone is still waiting.
 pub(crate) async fn press(account: &AccountHandle, mut request: Request) -> Reply {
     let mut gone: Vec<NativeId> = Vec::new();
+    let mut unread = false;
     loop {
         let asked = request.clone();
         match account.run(move |ctx| visit(ctx, &asked)).await? {
@@ -76,7 +79,9 @@ pub(crate) async fn press(account: &AccountHandle, mut request: Request) -> Repl
             Visit::Again => {}
             Visit::Headers { newest, sender } => {
                 let read = match (newest, sender, &request.headers) {
-                    (Some(id), Some(mut s), None) => s.headers_of(&id).await.ok().map(|h| (id, h)),
+                    (Some(id), Some(mut s), None) if !unread => {
+                        s.headers_of(&id).await.ok().map(|h| (id, h))
+                    }
                     _ => None,
                 };
                 match read {
@@ -87,6 +92,8 @@ pub(crate) async fn press(account: &AccountHandle, mut request: Request) -> Repl
                         account.run(move |ctx| mark_gone(ctx, &marked)).await??;
                         gone.push(id);
                     }
+                    // The first lookup is stale by now: admission runs again before any refusal.
+                    _ if !unread => unread = true,
                     _ => {
                         Line::new("refused")
                             .account(account.name())

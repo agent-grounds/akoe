@@ -28,6 +28,8 @@ pub struct Control {
     dir: PathBuf,
     applied: usize,
     hangs: VecDeque<Release<Attempt>>,
+    read_hangs: VecDeque<Release<()>>,
+    header_hangs: VecDeque<Release<bool>>,
 }
 
 impl Control {
@@ -37,6 +39,8 @@ impl Control {
             dir: dir.into(),
             applied: 0,
             hangs: VecDeque::new(),
+            read_hangs: VecDeque::new(),
+            header_hangs: VecDeque::new(),
         }
     }
 
@@ -115,6 +119,20 @@ impl Script {
                     why: "no answer came".to_owned(),
                 },
             }),
+            Command::HangRead => {
+                let (h, r) = hold();
+                self.read_holds.push_back(h);
+                control.read_hangs.push_back(r);
+            }
+            Command::ReleaseRead => control.read_hangs.pop_front()?.go(),
+            Command::HangHeaders => {
+                let (h, r) = hold();
+                self.header_holds.push_back(h);
+                control.header_hangs.push_back(r);
+            }
+            Command::ReleaseHeaders { finished } => {
+                control.header_hangs.pop_front()?.release(finished)
+            }
             Command::FollowUpFails { why } => self.follow_ups.push_back(Err(Transient(why))),
             Command::Settle { answer } => self.settles.push_back(match answer {
                 SettleAnswer::Settled => Settle::Settled,

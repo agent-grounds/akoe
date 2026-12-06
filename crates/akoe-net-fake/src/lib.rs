@@ -207,6 +207,15 @@ impl FakeNetwork {
         r
     }
 
+    /// The next header read waits until the returned release lets it go
+    /// on: released `true` it finishes, released `false` or dropped it does
+    /// not.
+    pub fn hold_headers(&self) -> Release<bool> {
+        let (h, r) = hold();
+        self.script().header_holds.push_back(h);
+        r
+    }
+
     /// Appends a step to the keeper's sessions.
     pub fn step(&self, step: KeeperStep) {
         self.script().keeper_steps.push_back(step);

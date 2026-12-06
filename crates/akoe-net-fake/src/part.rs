@@ -71,7 +71,7 @@ impl Reader for FakePart {
             s.read_holds.pop_front()
         };
         if let Some(hold) = hold {
-            hold.wait().await;
+            self.wait(hold).await;
         }
         let mut s = self.synced();
         let read = s
@@ -125,23 +125,27 @@ fn swapped(attempt: Attempt) -> Attempt {
 }
 
 impl FakePart {
-    /// Waits out a hung attempt, applying a followed directory's commands
-    /// meanwhile, since its `release` may be what ends the hang.
-    async fn hang(&self, hold: Hold<Attempt>) -> Attempt {
+    /// Waits at `hold`, applying a followed directory's commands meanwhile,
+    /// since a release may be what lets it go on.
+    async fn wait<T>(&self, hold: Hold<T>) -> Option<T> {
         let mut wait = Box::pin(hold.wait());
-        let answer = loop {
+        loop {
             match tokio::time::timeout(HANG_POLL, &mut wait).await {
-                Ok(answer) => break answer,
+                Ok(answer) => return answer,
                 Err(_) => drop(self.synced()),
             }
-        };
-        answer.unwrap_or(Attempt::Unknown {
+        }
+    }
+
+    /// Waits out a hung attempt.
+    async fn hang(&self, hold: Hold<Attempt>) -> Attempt {
+        self.wait(hold).await.unwrap_or(Attempt::Unknown {
             why: "no answer came".to_owned(),
         })
     }
 }
 
-/// How often a hung attempt looks for its release in a followed directory.
+/// How often a held call looks for its release in a followed directory.
 const HANG_POLL: Duration = Duration::from_millis(5);
 
 #[async_trait]
@@ -215,11 +219,21 @@ impl Sender for FakePart {
     }
 
     async fn headers_of(&mut self, id: &NativeId) -> Result<Option<MailHeaders>, ReadFailure> {
-        let s = self.synced();
-        if s.facts.network != Network::Mail {
-            return Err(ReadFailure::incomplete("a read of mail headers"));
+        let unread = || ReadFailure::incomplete("a read of mail headers");
+        let hold = {
+            let mut s = self.synced();
+            if s.facts.network != Network::Mail {
+                return Err(unread());
+            }
+            s.record(Record::Headers);
+            s.header_holds.pop_front()
+        };
+        if let Some(hold) = hold
+            && self.wait(hold).await != Some(true)
+        {
+            return Err(unread());
         }
-        Ok(crate::headers::of(&s.mailbox, id))
+        Ok(crate::headers::of(&self.synced().mailbox, id))
     }
 
     async fn words_of(&mut self, id: &NativeId) -> Option<String> {

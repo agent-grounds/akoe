@@ -42,6 +42,9 @@ pub struct Script {
     pub mailbox: Vec<ObservedConversation>,
     /// Gates the next reads wait at before answering.
     pub read_holds: VecDeque<Hold<()>>,
+    /// Gates the next header reads wait at: released `true` the read
+    /// finishes, released `false` or dropped it does not.
+    pub header_holds: VecDeque<Hold<bool>>,
     /// The next attempts' plays, taken before `attempts`.
     pub plays: VecDeque<Play>,
     /// The next attempts' outcomes, in order.
@@ -106,6 +109,7 @@ impl Script {
             observations: VecDeque::new(),
             mailbox: Vec::new(),
             read_holds: VecDeque::new(),
+            header_holds: VecDeque::new(),
             plays: VecDeque::new(),
             attempts: VecDeque::new(),
             render_refusals: VecDeque::new(),
