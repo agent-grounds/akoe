@@ -1,14 +1,15 @@
 //! What `akoe` and `akoe-forge` print and exit when they cannot be answered:
 //! `akoed` not running, a socket whose permissions refuse the caller, a
-//! request on the wrong socket, and usage errors (§FS-interfaces.4.5,
-//! §FS-interfaces.1.1.1).
+//! request on the wrong socket, an answer that cannot be read, and usage
+//! errors (§FS-interfaces.4.5, §FS-interfaces.1.1.1).
 
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use akoe_rpc::Socket;
+use akoe_rpc::{Method, Socket};
 use akoe_testkit::ephor;
+use akoe_testkit::stub::StubDaemon;
 
 use super::{ACCOUNT, Ran, Session};
 
@@ -152,6 +153,54 @@ fn a_request_on_the_wrong_socket_exits_77_and_through_akoe_forge_70() {
     let forge = run_in(crossed.path(), &bin.forge, &["messages"], &request);
     assert_eq!(forge.code, 70, "{forge:?}");
     assert!(forge.line().starts_with("mail-sourcing: "), "{forge:?}");
+}
+
+#[test]
+fn an_answer_akoe_forge_cannot_read_exits_70_and_a_close_before_any_answer_69() {
+    // §FS-interfaces.1.1.1: an answer cut off part way through stays one akoe-forge cannot read.
+    let s = Session::new();
+    let peer = StubDaemon::start().unwrap();
+    let begun = b"{\"ok\":[{\"id\":\"k1\",\"title\":\"Order 12\"";
+    peer.bytes(Method::Messages, begun);
+    peer.bytes(
+        Method::Messages,
+        b"{\"ok\":[{\"id\":\"k1\",\"title\":\"\xff\"}]}\n",
+    );
+    let long = "\u{20ac}".repeat(64 * 1024 * 1024 / 3 + 1);
+    peer.bytes(Method::Messages, long.as_bytes());
+    peer.silent(Method::Messages);
+    let request = ephor::messages(&s.block(), "").to_string();
+    let forge = || run_in(peer.path(), &s.d.binaries().forge, &["messages"], &request);
+    let cut = forge();
+    assert_eq!(cut.code, 70, "{cut:?}");
+    assert_eq!(
+        cut.line(),
+        format!(
+            "mail-sourcing: akoed's answer cannot be read: akoed's answer was cut off after {} bytes",
+            begun.len()
+        )
+    );
+    let garbled = forge();
+    assert_eq!(garbled.code, 70, "{garbled:?}");
+    assert!(
+        garbled
+            .line()
+            .starts_with("mail-sourcing: akoed's answer cannot be read: "),
+        "{garbled:?}"
+    );
+    // The most akoe-forge reads of one line, cut inside a character.
+    let past = forge();
+    assert_eq!(past.code, 70, "{past:?}");
+    assert_eq!(
+        past.line(),
+        "mail-sourcing: akoed's answer cannot be read: akoed's answer runs past 67108864 bytes"
+    );
+    let closed = forge();
+    assert_eq!(closed.code, 69, "{closed:?}");
+    assert_eq!(
+        closed.line(),
+        "mail-sourcing: the connection to akoed failed: connection closed before akoed answered"
+    );
 }
 
 #[test]

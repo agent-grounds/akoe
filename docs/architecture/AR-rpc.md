@@ -303,6 +303,34 @@ answered `refused` too, and `akoe-forge` prints `{"status": "refused", "note":
 
 Source: reading 2026-12-05 and 2026-12-06; [§AR-rpc.3](AR-rpc.md#3-error-codes), [§AR-rpc.4](AR-rpc.md#4-versions), [§AR-ledger.6](AR-ledger.md#6-resolving-an-unknown), [§FS-record.3.4](../functional-spec/FS-record.md#34-gaps).
 
+### 3.2 How a client reads an answer
+
+A client reads the answer line as bytes, at most 64 MiB of it, the frame's
+limit on either side, and only then as UTF-8 and as the JSON its method
+answers. What arrived before the connection ended decides the exit:
+
+- Nothing at all is a connection that broke, as when `akoed` dies under the
+  request: 69, `the connection to akoed failed: connection closed before akoed
+  answered`. So is a read that fails or times out.
+- An answer begun and ended without its newline was cut off part way through,
+  and cannot be read: 70, `akoed's answer cannot be read: akoed's answer was
+  cut off after <n> bytes`.
+- A line that reaches 64 MiB unended, or one that is not UTF-8 or not the
+  answer's JSON, cannot be read either: 70, its words naming which. The limit
+  is checked before the line is decoded, so an answer the limit cuts inside a
+  character still says `akoed's answer runs past 67108864 bytes`, never that
+  the connection failed.
+
+**Example.** `akoed` killed while it writes a long `messages` answer leaves
+`{"ok":[{"id":"k1",…` without its newline. `akoe-forge messages` prints
+`mail-me: akoed's answer cannot be read: akoed's answer was cut off after
+<n> bytes` and exits 70, and ephor marks the source broken, not Akoe down
+([§FS-interfaces.1.1.1](../functional-spec/FS-interfaces.md#111-how-akoe-forge-is-named-and-how-it-fails)).
+
+Source: reading 2026-12-06; [§AR-rpc.1](AR-rpc.md#1-framing), [§AR-rpc.3](AR-rpc.md#3-error-codes), [§FS-interfaces.1.1.1](../functional-spec/FS-interfaces.md#111-how-akoe-forge-is-named-and-how-it-fails), which
+keeps 69 for a connection closed before `akoed` answers and 70 for an answer
+`akoe-forge` cannot read.
+
 ## 4. Versions
 
 `v` is the protocol version. `akoed` answers a request with an unknown `v` with
