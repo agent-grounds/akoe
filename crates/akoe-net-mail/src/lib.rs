@@ -71,10 +71,11 @@ pub fn read_back(frozen: &[u8]) -> Option<ReadBack> {
 }
 
 /// The copy of a message that speaks for it, as a read reports it, of its
-/// `rows` in the folders the reads list, `folders`: its copy in Sent, then one
-/// whose `From` is one of `owner`'s identities, then the first in reading
-/// order, the incoming folders as declared, the archives, then Sent; none
-/// where no row is in a folder read (§AR-networks.4.1).
+/// `rows` in the folders the reads list, `folders`: its copy in Sent, or in a
+/// scope's own `sent`, then one whose `From` is one of `owner`'s identities,
+/// then the first in reading order, the incoming folders as declared, the
+/// archives, then the Sent folders; none where no row is in a folder read
+/// (§AR-networks.4.1, §FS-record.7.3).
 pub fn speaking_copy<'a>(
     rows: &'a [MailIndexRow],
     folders: &MailFolders,
@@ -86,7 +87,7 @@ pub fn speaking_copy<'a>(
         .filter_map(|r| {
             let folder = r.location.folder.as_str();
             let place = order.iter().position(|f| *f == folder)?;
-            let in_sent = folders.sent.as_deref() == Some(folder);
+            let in_sent = folders.is_sent(folder);
             Some((headers::own_rank(r, in_sent, &owner), place, r))
         })
         .min_by_key(|(rank, place, _)| (*rank, *place))
@@ -308,6 +309,7 @@ mod tests {
         let folders = MailFolders {
             incoming: vec!["INBOX".into(), "Lists".into()],
             sent: Some("Sent".into()),
+            other_sent: vec!["Sent/Sourcing".into()],
             archives: vec!["Archive".into()],
         };
         let owner = ["Owner@example.org".parse().unwrap()];
@@ -325,5 +327,8 @@ mod tests {
         let gone = [row("Old", "owner@example.org"), row("Archive", list)];
         assert_eq!(speaks(&gone).as_deref(), Some("Archive"));
         assert_eq!(speaks(&[row("Old", "owner@example.org")]), None);
+        // §AR-networks.4.1: "A copy in a scope's own `sent` is a copy in Sent too".
+        let filed = [row("INBOX", list), row("Sent/Sourcing", list)];
+        assert_eq!(speaks(&filed).as_deref(), Some("Sent/Sourcing"));
     }
 }

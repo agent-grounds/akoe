@@ -20,7 +20,7 @@ pub(crate) fn ana_october() -> Vec<u8> {
         .build()
 }
 
-fn owner_answer() -> Vec<u8> {
+pub(crate) fn owner_answer() -> Vec<u8> {
     Mail::new()
         .id("<o1@example.org>")
         .from("owner@example.org")

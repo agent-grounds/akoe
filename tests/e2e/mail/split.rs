@@ -4,13 +4,13 @@
 //! thread's first label moves it to the label's source under the same id
 //! (§FS-names.6, §FS-names.6.1, §FS-names.3.3).
 
-use akoe_testkit::ImapConfig;
 use akoe_testkit::ephor::source_block;
+use akoe_testkit::{ImapConfig, Mail};
 use serde_json::json;
 
 use super::settle::SPLIT;
 use super::world::{
-    SUPPLIER, World, descriptor, find, from_now, ids, messages_of, to_owner, words,
+    OWNER, SUPPLIER, World, descriptor, find, from_now, ids, messages_of, to_owner, words,
 };
 
 const SUPPLIERS: &str = "mail:owner@example.org/label/suppliers";
@@ -258,4 +258,69 @@ fn the_owners_reply_stays_in_its_row_whatever_sent_folder_the_label_source_decla
         let reply = messages_of(k1).iter().find(|m| m["text"] == "Forty, then.");
         assert_eq!(reply.map(|m| &m["mine"]), Some(&json!(true)), "{k1:#}");
     }
+}
+
+#[test]
+fn a_reply_answers_the_owners_mail_filed_in_the_label_sources_own_sent() {
+    // §FS-sending.11.1: "The newest message is the newest one the answer shows", and a
+    // reply to the owner's own goes "to that message's `To`, with its `Cc` as Cc";
+    // §FS-record.7.3: the label's source reads its own `sent`, where the phone filed it.
+    let mut w = World::with(ImapConfig::default(), &split_sent(Some("Sent/Sourcing")));
+    w.peers.imap.create("Archive/Sourcing", 10);
+    w.peers.imap.create("Sent/Sourcing", 12);
+    w.d.start().unwrap();
+    let sourcing = source_block("mail-me-sourcing", "akoe-forge", "mail-me", "sourcing", 60);
+    let lead = [
+        "--to",
+        SUPPLIER,
+        "--subject",
+        "Lead 12",
+        "--label",
+        "suppliers",
+    ];
+    let (code, out) = w.send("lead-12", "Can you quote 40 crates?", &lead);
+    assert_eq!(code, 0, "{out}");
+    let data = String::from_utf8_lossy(&w.peers.smtp.submissions()[0].data).into_owned();
+    let id = data
+        .lines()
+        .find_map(|l| l.strip_prefix("Message-ID: "))
+        .expect("the mail carries its Message-ID")
+        .trim()
+        .to_owned();
+    let q1 = "<q1@supplier.example.org>";
+    let quote = to_owner(q1, SUPPLIER, "Re: Lead 12", "Four euros a crate.")
+        .in_reply_to(&id)
+        .references(&id);
+    w.deliver("INBOX", &quote, &from_now(60));
+    // The owner answers from the phone, copying Cy; the phone files it in Sent/Sourcing.
+    let cy = "cy@example.com";
+    let p1 = "<p1@example.org>";
+    let answer = Mail::new()
+        .id(p1)
+        .from(OWNER)
+        .to(SUPPLIER)
+        .cc(cy)
+        .subject("Re: Lead 12")
+        .date("Tue, 01 Dec 2026 09:00:00 +0000")
+        .in_reply_to(q1)
+        .references(&format!("{id} {q1}"))
+        .text("Make it 45, and copy Cy.");
+    w.deliver("Sent/Sourcing", &answer, &from_now(120));
+    let rooms = w.messages_of(&sourcing).unwrap();
+    let k1 = find(&rooms, "k1");
+    let shown = [
+        "Can you quote 40 crates?",
+        "Four euros a crate.",
+        "Make it 45, and copy Cy.",
+    ];
+    assert_eq!(words(k1), shown);
+    let target = descriptor(k1).to_string();
+    let (code, out) = w.send("k1-reply", "Forty-five it is.", &["--reply-to", &target]);
+    assert_eq!(code, 0, "{out}");
+    let sent = w.peers.smtp.submissions();
+    let data = String::from_utf8_lossy(&sent[1].data).into_owned();
+    assert!(data.contains(&format!("In-Reply-To: {p1}")), "{data}");
+    let mut rcpt = sent[1].rcpt_to.clone();
+    rcpt.sort();
+    assert_eq!(rcpt, [cy, SUPPLIER], "{data}");
 }

@@ -323,6 +323,12 @@ different incoming folders, one scope's read cannot see a message that moved
 into a folder only another reads, so it marks none, and a reply whose newest
 message then has no row searches every declared folder, finding the message or
 proving it gone (reading 2026-12-07).
+Each `sent` a scope declares is such a folder, besides the Sent folder Akoe
+files into: its scope reads it ([§FS-record.7.3](../functional-spec/FS-record.md#73-how-a-scope-is-written-and-how-activation-writes-it)), so its rows keep a message
+from being gone, a reply's newest message may be the owner's mail filed only
+there, and the header fetch searches it. So on an account whose scopes declare
+different `sent` folders, a read of a scope that does not list another's own
+marks none (reading 2026-12-07).
 A search that finds no copy is not a fetch that does not finish: the actor
 marks the message gone and runs admission again, on the newest message still
 there. So a reply in a thread whose newest message was deleted answers the one
@@ -523,7 +529,9 @@ all four messages.
   so a live thread leaves a message out only when none of its copies is left
   (reading 2026-12-06). The owner's own copy comes first, though: a copy in
   Sent, then one whose `From` is one of the owner's identities, and only then
-  the rest in reading order. Its author, headers, time and words are all that
+  the rest in reading order. A copy in a scope's own `sent` is a copy in Sent
+  too, as the read of that scope takes it ([§FS-record.7.3](../functional-spec/FS-record.md#73-how-a-scope-is-written-and-how-activation-writes-it), reading
+  2026-12-07). Its author, headers, time and words are all that
   copy's, and the actor titles the thread from it, because the owner's mail
   is captured from Sent ([§FS-record.6.1](../functional-spec/FS-record.md#61-the-owners-own-messages-from-other-clients)) and a list that rewrites `From` for
   DMARC sends the owner's post back under the same `Message-ID`, with the list
@@ -532,10 +540,11 @@ all four messages.
   and after ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07). A reply is rendered from that
   copy's index row too, never from the first the index lists, and the header
   fetch where the index lacks the row picks the same copy: it searches Sent
-  first, then the rest in reading order, and takes the first copy whose
-  `From` is one of the owner's identities, or else the first found. So a
-  reply to Bo's mail whose list copy sits in Archive goes to Bo, and one
-  after the owner's post comes back from the list keeps the post's subject
+  and every scope's own `sent` first, then the rest in reading order, and
+  takes the first copy whose `From` is one of the owner's identities, or else
+  the first found. So a reply to Bo's mail whose list copy sits in Archive
+  goes to Bo, and one after the owner's post comes back from the list keeps
+  the post's subject
   ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), reading 2026-12-07). Where the list's copy is all the
   server holds of Akoe's own accepted message that no read has shown yet, as
   while a Sent filing that failed waits on its next pass, the copy does not

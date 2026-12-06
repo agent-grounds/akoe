@@ -6,13 +6,14 @@
 //!
 //! Both find the message by `UID SEARCH HEADER Message-ID` in each declared
 //! folder and read the copy that speaks for it, as a read reports it: its
-//! copy in Sent, which is searched first, else the first whose `From` is one
-//! of the owner's identities, else the first found, the incoming folders
-//! searched before every scope's archive (§AR-networks.4.1). So a list's copy
-//! of a message, under the same `Message-ID`, never addresses a reply. A
-//! digest, or an id holding a byte past 7-bit, is never searched for
-//! (§AR-networks.4.1), so a message known only by one cannot be read here. No
-//! log line carries the id, a header or a word (§FS-privacy.2.3).
+//! copy in Sent or a scope's own `sent`, which are searched first, else the
+//! first whose `From` is one of the owner's identities, else the first found,
+//! the incoming folders searched before every scope's archive
+//! (§AR-networks.4.1). So a list's copy of a message, under the same
+//! `Message-ID`, never addresses a reply. A digest, or an id holding a byte
+//! past 7-bit, is never searched for (§AR-networks.4.1), so a message known
+//! only by one cannot be read here. No log line carries the id, a header or a
+//! word (§FS-privacy.2.3).
 
 use akoe_model::NativeId;
 use akoe_model::mail::MailHeaders;
@@ -22,18 +23,16 @@ use crate::headers::{self, searchable};
 use crate::imap::{Imap, quote_id};
 use crate::settings::MailSettings;
 
-/// The folders searched, in order, each with whether it is Sent: Sent, whose
-/// copy speaks for a message, then the rest in reading order, the incoming
-/// ones before the archives (§AR-networks.4.1).
+/// The folders searched, in order, each with whether it is Sent: Sent and
+/// every scope's own `sent`, whose copy speaks for a message, then the rest
+/// in reading order, the incoming ones before the archives
+/// (§AR-networks.4.1, §FS-record.7.3).
 fn folders(s: &MailSettings) -> Vec<(String, bool)> {
-    let sent = s.folders.sent.as_deref();
-    let mut out: Vec<(String, bool)> = sent.map(|f| (f.to_owned(), true)).into_iter().collect();
-    for f in s.folders.reading_order() {
-        if !out.iter().any(|(o, _)| o == f) {
-            out.push((f.to_owned(), false));
-        }
-    }
-    out
+    let order = s.folders.reading_order();
+    let (sent, rest): (Vec<&str>, Vec<&str>) = order.iter().partition(|f| s.folders.is_sent(f));
+    let sent = sent.into_iter().map(|f| (f.to_owned(), true));
+    sent.chain(rest.into_iter().map(|f| (f.to_owned(), false)))
+        .collect()
 }
 
 /// A search or fetch that did not finish.
@@ -80,7 +79,7 @@ async fn find(
                 uid,
                 header: None,
             });
-            // Sent is searched first, and its copy speaks.
+            // The Sent folders are searched first, and a copy there speaks.
             if sent {
                 break;
             }
@@ -201,6 +200,7 @@ mod tests {
             folders: MailFolders {
                 incoming: vec!["INBOX".into(), "Archive".into()],
                 sent: Some("Sent".into()),
+                other_sent: vec![],
                 archives: vec!["Archive".into()],
             },
             owner: vec!["owner@example.org".parse().unwrap()],
@@ -215,5 +215,17 @@ mod tests {
                 ("Archive".to_owned(), false)
             ]
         );
+        // §AR-networks.4.1: a scope's own `sent` is searched with Sent, before the rest.
+        let mut s = s;
+        s.folders.other_sent = vec!["Sent/Sourcing".into()];
+        let order: Vec<(&str, bool)> = vec![
+            ("Sent", true),
+            ("Sent/Sourcing", true),
+            ("INBOX", false),
+            ("Archive", false),
+        ];
+        let found = folders(&s);
+        let found: Vec<(&str, bool)> = found.iter().map(|(f, x)| (f.as_str(), *x)).collect();
+        assert_eq!(found, order);
     }
 }
