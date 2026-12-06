@@ -3,8 +3,9 @@
 //! never a `STORE`; `{}` is printed, again for a thread already there; the
 //! next answer reports the thread unchanged, and a later reply filed in the
 //! archive still arrives; an account whose scope reads no archive folder, or
-//! a server without `MOVE`, refuses with ephor's line (§FS-interfaces.3.3,
-//! §FS-interfaces.3.3.1, §FS-record.1.1).
+//! a server without `MOVE`, refuses with ephor's line; a row whose thread
+//! another source of the account holds now is not found, and nothing moves
+//! (§FS-interfaces.3.3, §FS-interfaces.3.3.1, §FS-record.1.1).
 
 use akoe_testkit::ImapConfig;
 use akoe_testkit::ephor::source_block;
@@ -15,7 +16,7 @@ use super::world::{
 
 /// `mail-me` split by label room, each scope with an archive of its own; the
 /// `all` scope, declared first, holds the threads in no label room.
-const SPLIT: &str = r#"name = "all"
+pub(super) const SPLIT: &str = r#"name = "all"
 folders = ["INBOX"]
 sent = "Sent"
 archive = "Archive"
@@ -195,4 +196,41 @@ fn s_moves_the_thread_into_the_archive_of_the_requests_own_source() {
         descriptor(find(&after, "k1")),
         descriptor(find(&before, "k1"))
     );
+}
+
+#[test]
+fn settle_on_a_row_whose_thread_another_source_holds_now_moves_nothing() {
+    // §FS-interfaces.3.3.1: the request's source must hold the thread; mail-me:k1,
+    // labelled `suppliers` since it was shown, is mail-me-sourcing:k1 now.
+    let mut w = World::with(ImapConfig::default(), SPLIT);
+    w.peers.imap.create("Archive/Sourcing", 10);
+    w.d.start().unwrap();
+    let question = to_owner("<a1@supplier.example.org>", SUPPLIER, "Crates", "How many?");
+    w.deliver("INBOX", &question, "2026-12-01T09:00:00Z");
+    let shown = w.refresh();
+    assert_eq!(ids(&shown), ["k1"]);
+    let target = descriptor(find(&shown, "k1")).to_string();
+    let labelled = ["--reply-to", &target, "--label", "suppliers"];
+    let (code, sent) = w.send("k1-label", "Ten.", &labelled);
+    assert_eq!(code, 0, "{sent}");
+    let (code, out, err) = w.settle("k1");
+    assert_eq!(
+        (code, out.as_str(), err.as_str()),
+        (
+            1,
+            "",
+            "mail-me: failed: no such conversation: mail-me:k1 (it is mail-me-sourcing:k1 now)"
+        )
+    );
+    let count = |f: &str| w.peers.imap.folder(f).unwrap().messages.len();
+    assert_eq!(
+        (count("INBOX"), count("Archive"), count("Archive/Sourcing")),
+        (1, 0, 0)
+    );
+    assert_eq!(w.peers.imap.log().count("UID MOVE"), 0);
+    // The source holding it still reads it whole.
+    let sourcing = source_block("mail-me-sourcing", "akoe-forge", "mail-me", "sourcing", 60);
+    let held = w.messages_of(&sourcing).unwrap();
+    assert_eq!(ids(&held), ["k1"]);
+    assert_eq!(words(find(&held, "k1")), ["How many?", "Ten."]);
 }

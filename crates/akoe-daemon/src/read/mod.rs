@@ -24,7 +24,7 @@ mod answer;
 mod attention;
 pub mod cache;
 mod config;
-mod holding;
+pub(crate) mod holding;
 pub mod keeper;
 mod messages;
 pub mod observe;

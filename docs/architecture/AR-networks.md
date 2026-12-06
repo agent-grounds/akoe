@@ -295,7 +295,8 @@ because it names Ana's message in `In-Reply-To`. The thread is reported with
 all three.
 
 Settle moves a thread to the archive folder of the request's own scope
-([§FS-interfaces.3.3.1](../functional-spec/FS-interfaces.md#331-what-a-refused-settle-says)).
+([§FS-interfaces.3.3.1](../functional-spec/FS-interfaces.md#331-what-a-refused-settle-says)), which must be the scope holding the thread now
+([§FS-names.6.1](../functional-spec/FS-names.md#61-how-a-split-holds-a-conversation-once-and-a-stream-in-no-scope)), or nothing moves.
 That folder is named in the account's configuration and read by that
 scope, so the moved messages are still read and a later reply brings the thread
 back whole; an account whose scope reads no archive folder refuses settle. The
