@@ -82,6 +82,12 @@ fn purge_on(a: &mut AccountCtx, unit: &UnitRef) -> Result<ConversationId, RpcErr
         .count("messages", u64::from(purged.messages))
         .count("operations", purged.operations.len() as u64)
         .info();
+    // What went freed bytes inside pages still in use; only a rewrite frees them (§AR-store.5.1).
+    a.store.compact().map_err(|e| {
+        RpcError::internal(format!(
+            "purged, but the store was not compacted, so its size has not fallen: {e}"
+        ))
+    })?;
     Ok(rec.reported)
 }
 

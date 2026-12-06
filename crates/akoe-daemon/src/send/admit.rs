@@ -269,12 +269,15 @@ fn newest_message(ctx: &mut AccountCtx, key: akoe_model::ConversationKey) -> Opt
 }
 
 /// Marks message `id` gone from every declared folder, as a header search
-/// that finished found it in none, so admission passes over it
-/// (§AR-networks.4).
+/// that finished found it in none, so admission passes over it; a row the
+/// index still holds of a folder the account no longer reads keeps nothing
+/// from being gone (§AR-networks.4).
 fn mark_gone(ctx: &mut AccountCtx, id: &NativeId) -> Result<(), RpcError> {
     let failed = |e: akoe_store::StoreError| RpcError::internal(format!("the store: {e}"));
+    let folders = ctx.copies().folders;
     let tx = ctx.store.begin().map_err(failed)?;
-    tx.mark_mail_gone(id).map_err(failed)?;
+    tx.mark_mail_gone(id, &folders.reading_order())
+        .map_err(failed)?;
     tx.commit().map_err(failed)
 }
 

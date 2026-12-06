@@ -77,13 +77,16 @@ impl ReadCache for MemoryCache {
         Ok(())
     }
 
-    fn mark_mail_gone(&mut self, ids: &BTreeSet<NativeId>) -> Result<(), CacheError> {
+    fn mark_mail_gone(
+        &mut self,
+        ids: &BTreeSet<NativeId>,
+        declared: &[&str],
+    ) -> Result<(), CacheError> {
         for id in ids {
-            if !self
-                .rows
-                .iter()
-                .any(|r| r.headers.message_id.as_ref() == Some(id))
-            {
+            let of = |r: &MailIndexRow| r.headers.message_id.as_ref() == Some(id);
+            self.rows
+                .retain(|r| !of(r) || declared.contains(&r.location.folder.as_str()));
+            if !self.rows.iter().any(of) {
                 self.gone.insert(id.clone());
             }
         }

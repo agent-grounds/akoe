@@ -302,11 +302,16 @@ the send pending and its replay reads what the other came to
 A message gone from the server is never the newest, since no answer shows it
 ([§FS-record.6.3](../functional-spec/FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message)): the newest message is the last of those not
 known gone (reading 2026-12-07). A message is known gone once a read that
-finishes has dropped the last index row it had in any folder, a `UID FETCH` or
-a complete listing having proved each gone, and once a reply's header fetch
-searches every declared folder, finishing, and finds no copy; it is marked in
-`mail_gone`, a cache table ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)). A row put for it again, as when the message is restored,
-unmarks it; a row dropped for a new UIDVALIDITY proves nothing gone. A read
+finishes has dropped the last index row it had in any declared folder, a
+`UID FETCH` or a complete listing having proved each gone, and once a reply's
+header fetch searches every declared folder, finishing, and finds no copy; it
+is marked in `mail_gone`, a cache table ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)). A row put for it again, as when the message is restored,
+unmarks it; a row dropped for a new UIDVALIDITY proves nothing gone. A row the
+index still holds of a folder no scope reads any longer, as after the person
+took the folder out of the scope or renamed it, keeps nothing from being gone:
+no read lists that folder or drops the row, and no copy there speaks, so the
+mark drops such rows with it, and a read of the folder once it is declared
+again fetches the message afresh and unmarks it (reading 2026-12-07). A read
 marks only once it finishes, in one cache write, those of the messages whose
 rows it dropped that have no row left: it lists incoming before the archive,
 so a read cut between the two has dropped the row of a message the owner

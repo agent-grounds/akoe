@@ -384,10 +384,14 @@ including that message.
 
 - **Quota.** The record's size is the pages that hold it, the file's pages
   less those on SQLite's freelist, times the page size, as the transaction
-  would leave it. The pages a purge frees go to the freelist, so a purge lowers
-  the size and is the remedy a full quota's item names ([§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal));
-  nothing vacuums the file, which fills those pages before it grows, so the
-  file stays at the largest size the record has reached (reading 2026-12-06).
+  would leave it. A purge deletes bytes mostly from rows smaller than a page,
+  which leaves their pages in use and frees none, so once its transaction has
+  committed the purge compacts the file with `VACUUM`, on the actor, and then
+  truncates the log: the size falls by what it deleted, and a purge is the
+  remedy a full quota's item names ([§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal)). A compaction that
+  fails is answered as an error, the deletion kept, and a purge run again
+  compacts. Nothing else vacuums the file, which fills the pages on its
+  freelist before it grows (reading 2026-12-07).
   The quota is full once that size reaches it. A
   commit that would take the record past it is rolled back and names the quota;
   one that leaves it at the quota exactly is made, and the quota is then full.

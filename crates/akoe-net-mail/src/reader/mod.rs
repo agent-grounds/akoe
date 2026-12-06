@@ -139,8 +139,9 @@ impl Read<'_> {
         // Only now is every declared folder listed, so a moved message has
         // its row again and is not taken for gone (§AR-networks.4).
         if self.listed_every_folder() {
+            let declared = self.account.reading_order();
             self.cache
-                .mark_mail_gone(&self.dropped)
+                .mark_mail_gone(&self.dropped, &declared)
                 .map_err(store_failed)?;
         }
         Ok(observation)

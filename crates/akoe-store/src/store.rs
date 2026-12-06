@@ -100,6 +100,18 @@ impl Store {
         bytes_of(&self.conn)
     }
 
+    /// Compacts the file with `VACUUM`, after a purge has committed: the
+    /// bytes it deleted from rows smaller than a page free no page, so only a
+    /// rewrite lowers the size by them; the log is then truncated, so the file
+    /// on disk shrinks too (§AR-store.5.1). It rewrites the whole file, so
+    /// nothing else runs it.
+    pub fn compact(&mut self) -> Result<()> {
+        self.conn.execute_batch("VACUUM")?;
+        self.conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
+    }
+
     /// The connection, for the files module.
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
@@ -157,8 +169,8 @@ pub fn quota_reached(bytes: u64, quota: u64) -> bool {
 }
 
 /// The pages that hold the record times the page size: the file's pages less
-/// those on SQLite's freelist, which a purge frees and the file reuses before
-/// it grows (§AR-store.5.1).
+/// those on SQLite's freelist, which the file reuses before it grows; a purge
+/// lowers it once [`Store::compact`] has rewritten the file (§AR-store.5.1).
 fn bytes_of(conn: &Connection) -> Result<u64> {
     let pages: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0))?;
     let free: i64 = conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))?;

@@ -9,7 +9,8 @@ use akoe_rpc::{ClientError, ErrorCode};
 use serde_json::json;
 
 use super::{
-    SUPPLIER, command, daemon, eventually, forge_reply, log_is_clean, observe, records, thread,
+    SUPPLIER, at, command, daemon, eventually, forge_reply, index_row, log_is_clean, observe,
+    records, thread,
 };
 use crate::script::{mail, mailbox};
 
@@ -144,6 +145,31 @@ fn a_reply_whose_headers_cannot_be_read_is_refused_with_nothing_admitted() {
     assert_eq!(fake.submissions().unwrap(), 0);
     let (code, _) = super::akoe_operation(&d, &["1"]);
     assert_eq!(code, 5, "nothing was admitted");
+}
+
+#[test]
+fn a_row_left_in_a_folder_no_longer_read_keeps_no_newest_message_from_being_gone() {
+    // §AR-networks.4: the newest message's one row is in Suppliers, a folder the scope no
+    // longer reads, so no copy speaks; the header search over the declared folders finds
+    // none, and that row keeps it from no mark: the reply answers the message before it.
+    let (mut d, fake) = daemon();
+    let (o1, o2) = ("<o1@supplier.example.org>", "<o2@supplier.example.org>");
+    let t = thread(&d, &[o1, o2], true);
+    let mut store = akoe_store::Store::open(&d.store_path("mail-me")).unwrap();
+    let tx = store.begin().unwrap();
+    let mut row = index_row(o2, 2, at("2026-12-01T09:01:00Z"));
+    tx.drop_mail_row(&row.location).unwrap();
+    row.location.folder = "Suppliers".into();
+    tx.put_mail_row(&row).unwrap();
+    tx.commit().unwrap();
+    drop(store);
+    d.start().unwrap();
+    assert_eq!(
+        forge_reply(&d, t.target(), "Ten crates."),
+        (0, json!({"status": "accepted"}))
+    );
+    assert_eq!(fake.submissions().unwrap(), 1);
+    assert_eq!(records(&fake, "headers").len(), 1, "one search, then gone");
 }
 
 #[test]
