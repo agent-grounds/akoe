@@ -147,13 +147,13 @@ impl Read<'_> {
         Ok(observation)
     }
 
-    /// Whether this read listed every folder of the account's mail scopes. A
-    /// scope reading fewer cannot know a message gone from a folder only
-    /// another reads, so it marks none, and a reply's header search over
-    /// every folder proves it gone or finds it (§AR-networks.4.1).
+    /// Whether this read listed every folder of the account's mail scopes,
+    /// another scope's own `sent` included. A scope reading fewer cannot know
+    /// a message gone from a folder only another reads, so it marks none, and
+    /// a reply's header search over every folder proves it gone or finds it
+    /// (§AR-networks.4.1, §FS-record.7.3).
     fn listed_every_folder(&self) -> bool {
-        let a = self.account;
-        let all = a.incoming.iter().chain(&a.sent).chain(&a.archives);
+        let all = self.account.reading_order();
         all.into_iter().all(|f| self.folder(f).is_some())
     }
 

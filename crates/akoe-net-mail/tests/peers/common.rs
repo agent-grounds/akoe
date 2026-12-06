@@ -61,6 +61,7 @@ impl World {
             folders: MailFolders {
                 incoming: vec!["INBOX".to_owned()],
                 sent: Some("Sent".to_owned()),
+                other_sent: vec![],
                 archives: vec!["Archive".to_owned()],
             },
             owner: vec![OWNER.parse().unwrap()],
