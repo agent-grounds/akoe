@@ -398,6 +398,13 @@ loop test says so on stderr and plays nothing, so the ordinary
 makes a loop that cannot run fail, and a job that runs the loop
 ([§AR-testing.9](AR-testing.md#9-continuous-integration)) sets both.
 
+The pinned tree is exported into a cache beside the tests' target directory,
+which in a plain checkout is inside Akoe's own workspace, and its manifest is
+made a workspace of its own, a `[workspace]` table with no members, which
+changes nothing a `--locked` build resolves. So the loop runs from a fresh
+clone with no `CARGO_TARGET_DIR` or `AKOE_EPHOR_CACHE` set (reading
+2026-12-06).
+
 How the loop plays what a fake cannot do as the example says:
 
 - The `unknown` after the final `.` is the SMTP peer dropping the connection

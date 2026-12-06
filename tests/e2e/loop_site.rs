@@ -1,9 +1,9 @@
 //! The turns of §FS-loop.5 that come from the site rather than the send,
 //! against the pinned ephor: Akoe's service down while ephor holds a saved
 //! send (§FS-loop.2.1), a provider the owner renamed, which re-keys every row
-//! (§FS-interfaces.1.2), and an account restored from a copy, which answers a
-//! replay from the restored ledger and holds anything new for a person
-//! (§FS-record.2.3).
+//! (§FS-interfaces.1.2) into no project's feed (§FS-loop.5.1), and an account
+//! restored from a copy, which answers a replay from the restored ledger and
+//! holds anything new for a person (§FS-record.2.3).
 
 use serde_json::{Value, json};
 
@@ -83,8 +83,12 @@ fn a_renamed_provider_keys_every_row_anew_until_the_name_is_put_back() {
     w.configure(renamed);
     w.refreshed();
     assert!(w.row(&old).is_none(), "{:?}", w.feed());
-    // No claim names `chat-me`, so its row is in no project's feed.
+    // §FS-loop.5.1: no claim names `chat-me`, so its row is in no project's feed.
     let row = unattributed(&w, &new);
+    assert!(w.row(&new).is_none(), "{:?}", w.feed());
+    let me = w.json(&["feed", "--project", "me"]);
+    let me = me.as_array().expect("the feed is a list");
+    assert!(me.iter().all(|r| r["id"] != new), "{me:?}");
     assert!(w.thread(&new).get("draft").is_none_or(Value::is_null));
     assert_eq!(
         row["raw"]["threads"], before["raw"]["threads"],

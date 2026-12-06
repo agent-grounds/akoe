@@ -1,12 +1,14 @@
 //! The repository holds nothing personal: every file it holds is scanned for
 //! mail addresses and phone numbers, and each one found must be synthetic,
 //! an address under example.org, example.com or example.net, a number of the
-//! form +1 555 01xx (§FS-privacy.3).
+//! form +1 555 01xx (§FS-privacy.3, §FS-privacy.3.1).
 //!
 //! The files are the ones git tracks or would track; a tree with no git is
-//! walked, leaving out `target/` and hidden directories. A chat id that
-//! carries a number, such as a WhatsApp JID, is held to the number's rule,
-//! and a group id must be one of the made-up forms.
+//! walked, leaving out `target/` and hidden directories. Every file is read
+//! as bytes and scanned whatever its encoding: an address and a number are
+//! ASCII, so a Latin-1 fixture or a binary one is scanned as surely as a
+//! UTF-8 one. A chat id that carries a number, such as a WhatsApp JID, is
+//! held to the number's rule, and a group id must be one of the made-up forms.
 //! Names, messages and sessions cannot be told from code by a scan; review
 //! keeps those out.
 
@@ -52,7 +54,7 @@ fn walk(root: &Path, dir: &Path) -> Vec<PathBuf> {
             if !name.starts_with('.') && name != "target" {
                 found.extend(walk(root, &path));
             }
-        } else if let Ok(rel) = path.strip_prefix(root) {
+        } else if let (true, Ok(rel)) = (path.is_file(), path.strip_prefix(root)) {
             found.push(rel.to_owned());
         }
     }
@@ -157,9 +159,15 @@ fn personal(text: &str) -> Vec<String> {
     bad
 }
 
+/// The text the scan reads from a file's bytes: UTF-8 where it is, and every
+/// other byte replaced, so the ASCII an address or a number is made of stays.
+fn scanned(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(bytes)
+}
+
 #[test]
 fn the_scan_tells_a_synthetic_address_or_number_from_a_real_looking_one() {
-    // §FS-privacy.3: the scan itself, on examples built at run time so the file holds none.
+    // §FS-privacy.3.1: the scan itself, on examples built at run time so the file holds none.
     let at = '@';
     let real = [
         format!("Write to ana{at}mail.test.io today"),
@@ -181,11 +189,21 @@ fn the_scan_tells_a_synthetic_address_or_number_from_a_real_looking_one() {
     for text in &synthetic {
         assert_eq!(personal(text), Vec::<String>::new(), "{text}");
     }
+    // §FS-privacy.3.1: a fixture in ISO-8859-1, `Grüße` and a real address, is scanned too.
+    let mut latin1 = b"Gr\xfc\xdfe from ana".to_vec();
+    latin1.push(b'@');
+    latin1.extend_from_slice(b"realmail.example-isp.com");
+    assert!(
+        std::str::from_utf8(&latin1).is_err(),
+        "the fixture is not UTF-8"
+    );
+    let found = personal(&scanned(&latin1));
+    assert_eq!(found.len(), 1, "{found:?}");
 }
 
 #[test]
 fn the_repository_holds_no_address_or_number_that_is_not_synthetic() {
-    // §FS-privacy.3: only example.org and example.com addresses, +1 555 01xx numbers.
+    // §FS-privacy.3.1: every file, whatever its encoding; only what 3.1 accepts.
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let files = files(root);
     assert!(
@@ -194,10 +212,9 @@ fn the_repository_holds_no_address_or_number_that_is_not_synthetic() {
     );
     let mut found = Vec::new();
     for file in &files {
-        let Ok(text) = std::fs::read_to_string(root.join(file)) else {
-            continue; // not text
-        };
-        for (n, line) in text.lines().enumerate() {
+        let bytes = std::fs::read(root.join(file))
+            .unwrap_or_else(|e| panic!("{}: cannot read: {e}", file.display()));
+        for (n, line) in scanned(&bytes).lines().enumerate() {
             for what in personal(line) {
                 found.push(format!("{}:{}: {what}", file.display(), n + 1));
             }

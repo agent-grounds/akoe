@@ -364,9 +364,23 @@ fn a_representative_session_leaves_no_content_in_the_log() {
     fixture().assert_absent(&log);
 }
 
+/// The lines of `log` written below info, at debug or trace. Akoe writes
+/// none of its own there, so each one is a library's.
+fn below_info(log: &str) -> Vec<&str> {
+    log.lines()
+        .filter(|line| matches!(line.split_whitespace().nth(1), Some("DEBUG" | "TRACE")))
+        .collect()
+}
+
 #[test]
 fn the_log_holds_no_content_at_its_most_verbose_level() {
-    // §FS-privacy.2.3: whatever the level, libraries' lines included.
+    // §FS-privacy.2.3.2: whatever the level, and no library's own line at any.
     let log = session(&[("AKOE_LOG", "trace")]);
     fixture().assert_absent(&log);
+    let library = below_info(&log);
+    assert!(
+        library.is_empty(),
+        "a library's lines:\n{}",
+        library.join("\n")
+    );
 }

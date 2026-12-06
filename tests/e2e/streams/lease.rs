@@ -4,7 +4,8 @@
 //! restart; without it `akoe-forge` fails as unable to vouch, which ephor
 //! shows as stale rows (§FS-record.3.2, §FS-record.3.3, §FS-record.3.7),
 //! and a new chat send through `akoe send --to` is refused, nothing sent
-//! (§FS-sending.5.6.1).
+//! (§FS-sending.5.6.1). `akoe thread` is not held to the lease: it answers
+//! from the record (§FS-interfaces.4.2.1).
 
 use std::time::{Duration, Instant};
 
@@ -136,4 +137,34 @@ fn a_new_chat_send_is_refused_until_the_session_catches_up() {
     let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(answer["outcome"], json!("accepted"), "{answer}");
     assert_eq!(k.fake.submissions().unwrap(), 1);
+}
+
+#[test]
+fn thread_answers_a_keeper_s_record_once_the_lease_is_lost() {
+    // §FS-interfaces.4.2.1: from the record, lease or no lease; 5 before the first observation.
+    let k = Keeper::start(&account("all", ""));
+    let (code, out, err) = k.akoe(&["thread", "--account", "wa-me", ANA_CHAT]);
+    assert_eq!((code, out.as_str()), (5, ""), "not observed yet: {err}");
+    k.lease();
+    let at = "2026-12-01T08:00:00Z";
+    k.deliver(
+        &ana_chat(),
+        chat("a1", ANA, "Ana", at, "Are you free Sunday?"),
+    );
+    k.sync();
+    k.until(|a| a.len() == 1);
+    k.step(json!({"kind": "disconnect", "why": "the network cut it"}));
+    let f = k.until_fails(|_| true);
+    assert!(f.line.starts_with("wa-me: cannot vouch: "), "{f:?}");
+    for id in [format!("{ANA_CHAT}~1"), ANA_CHAT.to_owned()] {
+        let t = k.thread(&id);
+        let messages = t["units"][0]["messages"].as_array().unwrap();
+        let texts: Vec<&str> = messages
+            .iter()
+            .map(|m| m["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(texts, ["Are you free Sunday?"], "{id}: {t}");
+    }
+    let f = k.messages().unwrap_err();
+    assert!(f.line.starts_with("wa-me: cannot vouch: "), "still: {f:?}");
 }
