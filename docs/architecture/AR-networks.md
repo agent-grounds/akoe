@@ -132,7 +132,9 @@ generation advances, and nothing leaves the answer.
 - The cache a reader is given also answers what the mail scope's selection
   reads from the record: the conversation a native id belongs to, the threads
   already selected, and the people the owner has written to ([§AR-networks.4](AR-networks.md#4-mail),
-  [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)).
+  [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)), and the native ids of Akoe's own accepted
+  messages no read has shown yet, whose list copy speaks for none of them
+  ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent), reading 2026-12-07).
 - `Sender` also has `share`, a second sender the actor hands an attempt or a
   follow-up pass so that `render` stays reachable meanwhile ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)),
   or none where the adapter cannot share; `headers_of`, which reads a
@@ -296,6 +298,12 @@ rows it dropped that have no row left: it lists incoming before the archive,
 so a read cut between the two has dropped the row of a message the owner
 archived and not yet put its new one, and that message is not gone
 ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), [§FS-record.1.2](../functional-spec/FS-record.md#12-the-read-is-the-observation); reading 2026-12-07).
+A read marks any only where it listed every folder of the account's mail
+scopes, incoming, Sent and archives alike. On an account whose scopes read
+different incoming folders, one scope's read cannot see a message that moved
+into a folder only another reads, so it marks none, and a reply whose newest
+message then has no row searches every declared folder, finding the message or
+proving it gone (reading 2026-12-07).
 A search that finds no copy is not a fetch that does not finish: the actor
 marks the message gone and runs admission again, on the newest message still
 there. So a reply in a thread whose newest message was deleted answers the one
@@ -386,6 +394,19 @@ all four messages.
   be searched for, and its Sent filing, a Gmail label and a later reply's
   header fetch find the message, where an 8-bit id would leave each follow-up
   owed for good and `akoe purge` refused (reading 2026-12-07).
+- **Addresses.** An address is read as written, in lower case, a quoted
+  local part with its quotes: mail-parser reads a bare `"john doe"@example.org`
+  as a display name and `@example.org`, so where the header holds the quoted
+  form the local part is put back. The SMTP envelope is read from the frozen
+  headers the same way, and a recipient they name that cannot be an envelope
+  address rejects the attempt before `MAIL FROM`, so no message is accepted
+  with a recipient it shows left out of the envelope. The envelope writes a
+  domain past ASCII in its IDNA form, `owner@xn--mller-kva.example.org`,
+  which a server holding to RFC 6531 takes without `SMTPUTF8`; a local part
+  past ASCII declares `SMTPUTF8` where the server offers it and is rejected
+  before `MAIL FROM` where it does not, nothing sent. The headers keep each
+  address as the account and the newest message wrote it, so the owner's
+  copy in Sent reads back as the owner's identity (reading 2026-12-07).
 - **Retired threads** (step 4). An inbound message new to the store is one
   present on the server whose id is not among the thread's ids in the record
   and whose `From` is not one of the owner's identities. A retired thread with
@@ -452,6 +473,11 @@ all four messages.
   before it: a refused fetch is no message gone, a refused search no empty
   folder and no copy missing from Sent, a refused label `STORE` no label set,
   and a refused `CAPABILITY` no server without `MOVE` (reading 2026-12-06).
+  The other way round, an untagged `NO` or `BAD` refuses nothing: it is a
+  warning (RFC 3501 7.1.2), such as the quota alert a server sends as
+  `EXAMINE` or `SELECT` opens a folder, and a command it came during
+  finishes on its tagged `OK`, so a read, settle or Sent filing is not failed
+  for as long as the warning lasts (reading 2026-12-07).
 - **Copies** (step 6). A message listed in more than one place, delivered
   twice or in both INBOX and the archive, has its body read from its first
   present copy in reading order. Where that copy's `BODY.PEEK` returns
@@ -465,7 +491,13 @@ all four messages.
   DMARC sends the owner's post back under the same `Message-ID`, with the list
   as its author, a subject tag and a footer. So the owner's post stays
   `mine`, and Akoe's own reads its frozen bytes before the list's copy is read
-  and after ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07).
+  and after ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07). Where such a copy is all the
+  server holds of Akoe's own accepted message that no read has shown yet, as
+  while a Sent filing that failed waits on its next pass, the copy does not
+  speak for it either: the read leaves the message out, and the answer goes
+  on showing it from its frozen bytes until its copy in Sent is read, so the
+  order the two copies arrive in changes neither its author, nor its words,
+  nor `mine` (reading 2026-12-07).
 - **Labels.** A Gmail label is written into the `UID STORE` command line as a
   quoted string, which carries no CR or LF, so rendering refuses a label
   holding any control character, and a label follow-up never writes one

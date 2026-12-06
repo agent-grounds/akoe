@@ -36,7 +36,7 @@ impl Read<'_> {
     fn folder_order(&self) -> Vec<(String, bool)> {
         let mut out: Vec<(String, bool)> = Vec::new();
         let m = self.mail;
-        let archives = m.archive.iter().chain(self.archives);
+        let archives = m.archive.iter().chain(&self.account.archives);
         let all = m.folders.iter().chain(archives).map(|f| (f, false));
         for (f, sent) in all.chain(m.sent.iter().map(|s| (s, true))) {
             if !out.iter().any(|(n, _)| n == f) {

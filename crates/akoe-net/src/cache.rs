@@ -101,4 +101,10 @@ pub trait ReadCache: Send {
     /// `Bcc` of every message in Sent, whatever its date, and the recipients
     /// of every operation recorded `accepted` (§FS-record.7.2, §AR-store.4).
     fn written_to(&mut self) -> Result<BTreeSet<String>, CacheError>;
+
+    /// The native ids of Akoe's own messages no read has shown yet: the
+    /// operations recorded `accepted` that no observed message is correlated
+    /// with, which an answer shows from their frozen bytes. A list's copy of
+    /// one never speaks for it (§AR-networks.4.1).
+    fn own_unshown(&mut self) -> Result<BTreeSet<NativeId>, CacheError>;
 }

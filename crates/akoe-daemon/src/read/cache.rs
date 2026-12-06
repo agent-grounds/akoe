@@ -128,6 +128,10 @@ impl ReadCache for StoreCache<'_> {
         let sent = self.sent.clone();
         self.read(|tx| tx.written_to(sent.as_deref()))
     }
+
+    fn own_unshown(&mut self) -> Result<BTreeSet<NativeId>, CacheError> {
+        self.read(|tx| tx.accepted_unshown_ids())
+    }
 }
 
 #[cfg(test)]

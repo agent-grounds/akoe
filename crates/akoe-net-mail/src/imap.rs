@@ -6,15 +6,16 @@
 //! (§FS-record.1.2). A step finishes only on its own tagged `OK`: a `NO` or
 //! `BAD` refuses it, whatever untagged answers came first (§AR-networks.4.1).
 //! async-imap's helpers for `CAPABILITY`, `LIST`, `UID SEARCH`, `UID FETCH`
-//! and `UID STORE` end at the tagged answer without reading its status, so
-//! those commands are sent and their answers read here ([`Imap::run`]). No
+//! and `UID STORE` end at the tagged answer without reading its status, and
+//! those for `EXAMINE` and `SELECT` fail on an untagged `NO`, so those
+//! commands are sent and their answers read here ([`Imap::run`]). No
 //! async-imap type leaves this module (§FS-interfaces.6).
 
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::time::Duration;
 
-use async_imap::imap_proto::{Capability, MailboxDatum, Response, Status};
+use async_imap::imap_proto::{Capability, MailboxDatum, Response, ResponseCode, Status};
 use async_imap::{Authenticator, Client, Session};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
@@ -230,19 +231,31 @@ impl Imap {
         self.open_folder(folder, false).await
     }
 
+    /// `EXAMINE` or `SELECT`, sent through [`Imap::run`]: an untagged `NO`,
+    /// such as a quota alert as the folder opens, is a warning (RFC 3501
+    /// 7.1.2), and only the tagged answer decides (§AR-networks.4.1).
     async fn open_folder(&mut self, folder: &str, read_only: bool) -> Result<u32, ImapError> {
-        let s = &mut self.session;
-        let mailbox = timed(self.timeout, async {
-            Ok(if read_only {
-                s.examine(folder).await?
-            } else {
-                s.select(folder).await?
-            })
+        // A server leaves no folder open after a failed open (RFC 3501 6.3.1).
+        self.open = None;
+        let Some(name) = quote(folder) else {
+            return Err(ImapError::Unfinished(
+                "the folder name holds a control character".into(),
+            ));
+        };
+        let verb = if read_only { "EXAMINE" } else { "SELECT" };
+        let mut validity = None;
+        self.run(&format!("{verb} {name}"), |r| {
+            if let Response::Data {
+                status: Status::Ok,
+                code: Some(ResponseCode::UidValidity(v)),
+                ..
+            } = r
+            {
+                validity = Some(*v);
+            }
         })
         .await?;
-        let v = mailbox
-            .uid_validity
-            .ok_or_else(|| ImapError::Unfinished("no UIDVALIDITY".to_owned()))?;
+        let v = validity.ok_or_else(|| ImapError::Unfinished("no UIDVALIDITY".to_owned()))?;
         self.open = Some((folder.to_owned(), v));
         Ok(v)
     }

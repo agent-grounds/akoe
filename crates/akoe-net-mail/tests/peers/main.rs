@@ -3,6 +3,7 @@
 //! conformance assertions, each checked by the commands the peers logged
 //! (§AR-testing.3, §AR-networks.4).
 
+mod addresses;
 mod common;
 mod conformance;
 mod copies;

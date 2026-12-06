@@ -78,6 +78,8 @@ fn operation_7_read_back_from_sent_leaves_the_generation_at_4() {
         at("2026-12-01T09:00:02Z"),
     )
     .unwrap();
+    // §AR-networks.4.1: accepted and not yet shown, so a list's copy of it never speaks.
+    assert_eq!(tx.accepted_unshown_ids().unwrap(), [native.clone()].into());
     tx.commit().unwrap();
 
     let tx = s.begin().unwrap();
@@ -99,6 +101,7 @@ fn operation_7_read_back_from_sent_leaves_the_generation_at_4() {
     );
     assert_eq!(op.unit, None);
     assert!(tx.accepted_unshown(key).unwrap().is_empty());
+    assert!(tx.accepted_unshown_ids().unwrap().is_empty());
     // §AR-store.3: the follow-up an accepted operation owes, and its state.
     let f = tx.pending_follow_ups().unwrap();
     assert_eq!(

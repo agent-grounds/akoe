@@ -119,3 +119,60 @@ fn akoes_reply_unfiled_and_then_sent_back_by_the_list_reads_the_same() {
     assert_eq!(identities(read), identities(&k1));
     assert_eq!(read["updated_at"], k1["updated_at"]);
 }
+
+#[test]
+fn akoes_reply_sent_back_by_the_list_before_its_sent_copy_is_filed_reads_the_same() {
+    // §FS-interfaces.3.4.1: Akoe's own mail shows the same words before its Sent copy is
+    // read and after; §FS-record.6.1: a list's copy, read while the filing waits on its
+    // next pass, never makes the owner's reply the list's.
+    let mut w = World::with(ImapConfig::default(), ALL_DELIVERED);
+    let ana = Mail::new()
+        .id("<g1@example.com>")
+        .from("Ana <ana@example.com>")
+        .to(LIST)
+        .subject("Seed swap Saturday")
+        .header("List-Post", &format!("<mailto:{LIST}>"))
+        .date("Tue, 01 Dec 2026 09:00:00 +0000")
+        .text("Who has spare seed potatoes?");
+    w.deliver("INBOX", &ana, "2026-12-01T09:00:00Z");
+    // The first filing of the Sent copy fails; the list's copy arrives before the next.
+    w.peers.imap.fault(Fault::new(
+        "APPEND",
+        Action::No("[OVERQUOTA] try later".into()),
+    ));
+    w.d.start().unwrap();
+    let target = descriptor(find(&w.refresh(), "k1"));
+    let (code, answer) = w.reply(&target, "I have five kilos.");
+    assert_eq!(code, 0, "{answer}");
+    eventually("the failed filing", || {
+        w.peers.imap.log().count("APPEND") == 1
+    });
+    let before = w.refresh();
+    let k1 = find(&before, "k1").clone();
+    assert_eq!(mine(&k1), [false, true]);
+    let back = list_copy(
+        &submitted_id(&w),
+        "Re: Seed swap Saturday",
+        "I have five kilos.",
+    )
+    .in_reply_to("<g1@example.com>")
+    .references("<g1@example.com>");
+    w.deliver("INBOX", &back, &from_now(2));
+    let unfiled = w.refresh();
+    let read = find(&unfiled, "k1");
+    assert_eq!(mine(read), [false, true], "{read:#}");
+    assert_eq!(identities(read), identities(&k1));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    w.d.restart().unwrap();
+    eventually("the Sent copy", || {
+        w.peers
+            .imap
+            .folder("Sent")
+            .is_some_and(|f| !f.messages.is_empty())
+    });
+    let filed = w.refresh();
+    let read = find(&filed, "k1");
+    assert_eq!(mine(read), [false, true], "{read:#}");
+    assert_eq!(identities(read), identities(&k1));
+    assert_eq!(read["updated_at"], k1["updated_at"]);
+}

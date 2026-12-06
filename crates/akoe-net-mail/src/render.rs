@@ -54,7 +54,11 @@ fn push_unique(out: &mut Vec<String>, a: &str, skip: &[String]) {
 
 /// Reply All's recipients: `(to, cc)`, less the owner's identities. Where
 /// the newest message is the owner's own, it goes to that message's
-/// recipients, as a mail client answers its own message.
+/// recipients, as a mail client answers its own message. A recipient other
+/// than the sender that no mail can be addressed to, such as a local-only
+/// `sales` or a domain with an empty label, is left out, as a mail client
+/// leaves it, rather than refuse every reply in the thread
+/// (§FS-sending.11.1).
 pub(crate) fn reply_all(h: &MailHeaders, owner: &[String]) -> (Vec<String>, Vec<String>) {
     let owner: Vec<String> = owner.iter().map(|o| o.to_lowercase()).collect();
     let sender = if h.reply_to.is_empty() {
@@ -66,16 +70,17 @@ pub(crate) fn reply_all(h: &MailHeaders, owner: &[String]) -> (Vec<String>, Vec<
     for a in sender {
         push_unique(&mut to, a, &owner);
     }
+    let others = |a: &&String| mailbox(a).is_ok();
     let mut cc = Vec::new();
     if to.is_empty() {
-        for a in &h.to {
+        for a in h.to.iter().filter(others) {
             push_unique(&mut to, a, &owner);
         }
-        for a in &h.cc {
+        for a in h.cc.iter().filter(others) {
             push_unique(&mut cc, a, &[owner.clone(), to.clone()].concat());
         }
     } else {
-        for a in h.to.iter().chain(&h.cc) {
+        for a in h.to.iter().chain(&h.cc).filter(others) {
             push_unique(&mut cc, a, &[owner.clone(), to.clone()].concat());
         }
     }
@@ -100,14 +105,19 @@ fn references(h: &MailHeaders) -> Vec<String> {
     out
 }
 
-/// The from address's domain as a `Message-ID` writes it: in ASCII, a domain
-/// past it in IDNA's form, so every id Akoe issues is one its own follow-ups
-/// and header fetch can search for (§AR-networks.4.1).
-fn id_domain(domain: &str) -> Result<String, Refusal> {
+/// A domain in ASCII, one past it in IDNA's form, as a `Message-ID` and the
+/// SMTP envelope write it: so every id Akoe issues is one its own follow-ups
+/// and header fetch can search for, and no server needs `SMTPUTF8` for a
+/// domain (§AR-networks.4.1). `None` where IDNA cannot write it.
+pub(crate) fn ascii_domain(domain: &str) -> Option<String> {
     if domain.is_ascii() {
-        return Ok(domain.to_owned());
+        return Some(domain.to_owned());
     }
-    idna::domain_to_ascii(domain).map_err(|_| unrenderable("the from address's domain"))
+    idna::domain_to_ascii(domain).ok()
+}
+
+fn id_domain(domain: &str) -> Result<String, Refusal> {
+    ascii_domain(domain).ok_or_else(|| unrenderable("the from address's domain"))
 }
 
 /// The `Message-ID` of operation `number`, unique however the ledger was
@@ -149,29 +159,24 @@ fn draft<'a>(op: &'a Admitted, owner: &[String]) -> Result<Draft<'a>, Refusal> {
         Some(ReplyContext::Chat { .. }) => return Err(unrenderable("a chat context on mail")),
         None => None,
     };
+    let reply = |body: &'a str| {
+        let h = headers.ok_or(Refusal::HeadersUnread)?;
+        let (to, cc) = reply_all(h, owner);
+        if to.iter().any(|a| mailbox(a).is_err()) {
+            // No one to answer: only the sender's own address refuses the reply (§FS-sending.11.1).
+            return Err(unrenderable("the sender's address does not parse"));
+        }
+        Ok(Draft {
+            to,
+            cc,
+            subject: re(h.subject.as_deref()),
+            body,
+            parent: Some(h),
+        })
+    };
     match &op.payload {
-        Payload::Reply { text } => {
-            let h = headers.ok_or(Refusal::HeadersUnread)?;
-            let (to, cc) = reply_all(h, owner);
-            Ok(Draft {
-                to,
-                cc,
-                subject: re(h.subject.as_deref()),
-                body: text,
-                parent: Some(h),
-            })
-        }
-        Payload::Send(s) if s.reply_to.is_some() => {
-            let h = headers.ok_or(Refusal::HeadersUnread)?;
-            let (to, cc) = reply_all(h, owner);
-            Ok(Draft {
-                to,
-                cc,
-                subject: re(h.subject.as_deref()),
-                body: &s.body,
-                parent: Some(h),
-            })
-        }
+        Payload::Reply { text } => reply(text),
+        Payload::Send(s) if s.reply_to.is_some() => reply(&s.body),
         Payload::Send(s) => Ok(Draft {
             to: s.to.clone(),
             cc: s.cc.clone(),

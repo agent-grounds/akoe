@@ -28,7 +28,7 @@ use akoe_net::cache::{CacheError, ReadCache};
 use akoe_net::observation::{Observation, ReadFailure};
 
 use crate::imap::{Imap, ImapError};
-use crate::settings::MailSettings;
+use crate::settings::{MailFolders, MailSettings};
 use crate::thread::Threads;
 
 /// What the listing of one folder found (§AR-networks.4 step 2).
@@ -50,9 +50,10 @@ pub(crate) struct Read<'a> {
     pub(crate) cache: &'a mut dyn ReadCache,
     pub(crate) scope: &'a Scope,
     pub(crate) mail: &'a MailScope,
-    /// Every archive folder of the account's mail scopes, which each scope
-    /// lists after its own (§AR-networks.4.1).
-    pub(crate) archives: &'a [String],
+    /// The folders of the account's mail scopes: each scope lists every
+    /// archive after its own folders (§AR-networks.4.1), and marks a message
+    /// gone only where it listed every one of them.
+    pub(crate) account: &'a MailFolders,
     pub(crate) folders: Vec<FolderRead>,
     /// The rows of messages this read found on the server.
     pub(crate) present: BTreeMap<MailLocation, MailIndexRow>,
@@ -62,6 +63,9 @@ pub(crate) struct Read<'a> {
     /// The `Message-ID`s of the rows this read dropped, marked gone where no
     /// row is left once it finishes.
     pub(crate) dropped: BTreeSet<NativeId>,
+    /// Akoe's own messages present only as a copy no owner's copy speaks
+    /// for, such as a list's, which the read leaves out (§AR-networks.4.1).
+    pub(crate) withheld: BTreeSet<NativeId>,
 }
 
 /// The threads step 4 chose, each named by one of its ids.
@@ -109,12 +113,13 @@ pub(crate) async fn observe(
         cache,
         scope,
         mail,
-        archives: &settings.folders.archives,
+        account: &settings.folders,
         folders: Vec::new(),
         present: BTreeMap::new(),
         on_or_after: BTreeSet::new(),
         threads: Threads::default(),
         dropped: BTreeSet::new(),
+        withheld: BTreeSet::new(),
     };
     let observation = read.run().await?;
     imap.logout().await;
@@ -126,14 +131,27 @@ impl Read<'_> {
         self.list().await?;
         let plan = self.plan()?;
         self.complete(&plan).await?;
+        self.withhold()?;
         let bodies = self.bodies(&plan).await?;
         let observation = self.report(&plan, &bodies)?;
         // Only now is every declared folder listed, so a moved message has
         // its row again and is not taken for gone (§AR-networks.4).
-        self.cache
-            .mark_mail_gone(&self.dropped)
-            .map_err(store_failed)?;
+        if self.listed_every_folder() {
+            self.cache
+                .mark_mail_gone(&self.dropped)
+                .map_err(store_failed)?;
+        }
         Ok(observation)
+    }
+
+    /// Whether this read listed every folder of the account's mail scopes. A
+    /// scope reading fewer cannot know a message gone from a folder only
+    /// another reads, so it marks none, and a reply's header search over
+    /// every folder proves it gone or finds it (§AR-networks.4.1).
+    fn listed_every_folder(&self) -> bool {
+        let a = self.account;
+        let all = a.incoming.iter().chain(&a.sent).chain(&a.archives);
+        all.into_iter().all(|f| self.folder(f).is_some())
     }
 
     /// Drops the index row at `at`, of the message `id`, gone from its

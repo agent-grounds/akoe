@@ -14,7 +14,13 @@ use crate::sasl;
 struct Envelope {
     from: Option<String>,
     to: Vec<String>,
+    /// Whether `MAIL FROM` declared `SMTPUTF8`.
+    utf8: bool,
 }
+
+/// What a `MAIL FROM` or `RCPT TO` holding an address past ASCII is answered
+/// without `SMTPUTF8`, as Postfix answers it (RFC 6531 section 3.4).
+const UNDECLARED: &str = "553 5.6.7 Must declare SMTPUTF8 to send unicode address\r\n";
 
 /// Serves one accepted socket until the client leaves or a fault ends it.
 pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
@@ -49,7 +55,9 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
     let mut env = Envelope {
         from: None,
         to: Vec::new(),
+        utf8: false,
     };
+    let offers_utf8 = shared.config.smtputf8;
     loop {
         let Ok(Some(line)) = conn.read_line().await else {
             return;
@@ -93,7 +101,7 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
         }
         let secure = conn.is_tls() || security == Security::Plain;
         let reply = match verb.as_str() {
-            "EHLO" | "HELO" => ehlo(security, conn.is_tls(), secure),
+            "EHLO" | "HELO" => ehlo(security, conn.is_tls(), secure, offers_utf8),
             "STARTTLS" if security == Security::StartTls && !conn.is_tls() => {
                 if conn
                     .write(b"220 2.0.0 Ready to start TLS\r\n")
@@ -121,11 +129,20 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
             }
             "MAIL" if !authed => "530 5.7.0 Authentication required\r\n".to_owned(),
             "MAIL" => {
-                env.from = Some(path(&text));
-                env.to.clear();
-                "250 2.1.0 OK\r\n".to_owned()
+                let utf8 = declares_utf8(&text);
+                if utf8 && !offers_utf8 {
+                    "555 5.5.4 Unsupported option: SMTPUTF8\r\n".to_owned()
+                } else if !utf8 && !path(&text).is_ascii() {
+                    UNDECLARED.to_owned()
+                } else {
+                    env.from = Some(path(&text));
+                    env.to.clear();
+                    env.utf8 = utf8;
+                    "250 2.1.0 OK\r\n".to_owned()
+                }
             }
             "RCPT" if env.from.is_none() => "503 5.5.1 MAIL first\r\n".to_owned(),
+            "RCPT" if !env.utf8 && !path(&text).is_ascii() => UNDECLARED.to_owned(),
             "RCPT" => {
                 env.to.push(path(&text));
                 "250 2.1.5 OK\r\n".to_owned()
@@ -138,6 +155,7 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
             "RSET" => {
                 env.from = None;
                 env.to.clear();
+                env.utf8 = false;
                 "250 2.0.0 OK\r\n".to_owned()
             }
             "NOOP" => "250 2.0.0 OK\r\n".to_owned(),
@@ -153,8 +171,11 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
     }
 }
 
-fn ehlo(security: Security, tls: bool, secure: bool) -> String {
-    let mut lines = vec!["akoe-testkit", "8BITMIME", "SMTPUTF8"];
+fn ehlo(security: Security, tls: bool, secure: bool, utf8: bool) -> String {
+    let mut lines = vec!["akoe-testkit", "8BITMIME"];
+    if utf8 {
+        lines.push("SMTPUTF8");
+    }
     if security == Security::StartTls && !tls {
         lines.push("STARTTLS");
     }
@@ -167,6 +188,14 @@ fn ehlo(security: Security, tls: bool, secure: bool) -> String {
         out.push_str(&format!("250{sep}{l}\r\n"));
     }
     out
+}
+
+/// Whether a `MAIL FROM` line carries the `SMTPUTF8` parameter after its path.
+fn declares_utf8(line: &str) -> bool {
+    let after = line.rfind('>').map_or("", |p| &line[p + 1..]);
+    after
+        .split_whitespace()
+        .any(|w| w.eq_ignore_ascii_case("SMTPUTF8"))
 }
 
 /// The address inside `<…>` of a `MAIL FROM` or `RCPT TO` line.
