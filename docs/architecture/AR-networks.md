@@ -359,8 +359,12 @@ all four messages.
   folders of every mail scope of the account. In each it moves the UIDs the
   index holds under the current UIDVALIDITY, and searches a folder with none
   by `Message-ID`, so a repeat with nothing found is `Settled` with no command.
-  A folder with no index rows where every id is a digest answers `Failed`,
-  never `Settled`.
+  A message known by a digest alone is found only through the index, so a
+  folder with no rows and no `Message-ID` to search is passed over, and a
+  thread with a digest answers `Failed`, never `Settled`, only where the index
+  locates none of it: no row under the current UIDVALIDITY in a folder settle
+  moves from, and none in Sent or the archive, where a row shows the message
+  already put away (reading 2026-12-06).
 - **`can_settle`** is true until a settle learns the server lacks `MOVE`, then
   false. On Gmail it stays true, so the Gmail refusal reaches the caller.
 - **Settle again.** Settle writes nothing, so after a move the index still

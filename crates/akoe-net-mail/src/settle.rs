@@ -7,7 +7,10 @@
 //! current UIDVALIDITY they are moved from there; otherwise they are found by
 //! `UID SEARCH HEADER Message-ID` for each `Message-ID` the record holds. A
 //! thread with nothing left to move, as those searches show, is `Settled`
-//! without a command, so a repeat is success. A server without `MOVE` is
+//! without a command, so a repeat is success. A message known by a digest
+//! alone is found only by the index, so such a thread is `Failed` only where
+//! the index locates none of it: no row in a folder settle moves from, under
+//! its UIDVALIDITY, nor in Sent or the archive (§AR-networks.4.1). A server without `MOVE` is
 //! refused rather than served by `COPY` and `EXPUNGE`, and `MOVE` carries
 //! each message's flags, so `\Seen` stays as it was.
 
@@ -30,6 +33,11 @@ fn failed(e: &ImapError) -> Settle {
         ImapError::Login => "the server refused the login".to_owned(),
         ImapError::Refused(_) | ImapError::Unfinished(_) => "the move did not finish".to_owned(),
     })
+}
+
+/// A thread with a message only the index can find, and no row of it there.
+fn not_indexed() -> Settle {
+    Settle::Failed("the thread's messages are not in the mail index".to_owned())
 }
 
 /// `OR`ed `HEADER Message-ID` searches for `ids`.
@@ -100,6 +108,18 @@ async fn run(
         .filter(|id| !is_digest(id))
         .map(|id| id.as_str())
         .collect();
+    // Only the index can find a message without a Message-ID: a row where
+    // settle leaves messages, Sent or the archive, shows one already there.
+    let digests = searchable.len() < thread.message_ids.len();
+    if digests && thread.indexed.is_empty() {
+        // Nothing moved: what the index cannot find stays where it is.
+        return not_indexed();
+    }
+    let sent = s.folders.sent.as_deref();
+    let mut located = thread
+        .indexed
+        .iter()
+        .any(|l| l.folder == archive || Some(l.folder.as_str()) == sent);
     let mut moved_any = false;
     for folder in sources(s, archive) {
         let v = match imap.select(&folder).await {
@@ -112,11 +132,7 @@ async fn run(
             .filter(|l| l.folder == folder && l.uidvalidity == v)
             .map(|l| l.uid)
             .collect();
-        let digests = searchable.len() < thread.message_ids.len();
-        if indexed.is_empty() && digests && searchable.is_empty() {
-            // Only the index can find a message without a Message-ID.
-            return Settle::Failed("the thread's messages are not in the mail index".to_owned());
-        }
+        located |= !indexed.is_empty();
         let uids: Vec<u32> = if indexed.is_empty() {
             let mut found = BTreeSet::new();
             for chunk in searchable.chunks(SEARCH_CHUNK) {
@@ -139,6 +155,10 @@ async fn run(
             }
             Err(e) => return failed(&e),
         }
+    }
+    if digests && !located {
+        // §AR-networks.4: an empty mail index never shows a thread settled.
+        return not_indexed();
     }
     Settle::Settled
 }

@@ -209,3 +209,56 @@ async fn an_unfinished_search_fails_and_a_refused_move_is_refused() {
     );
     assert_eq!(w.imap.folder("INBOX").unwrap().messages.len(), 2);
 }
+
+/// A notice with no `Message-ID`, so its thread is known by a digest alone,
+/// which only the index can find (§AR-networks.4.1).
+fn notice(w: &World) -> (ThreadRef, u32) {
+    w.imap.create("Suppliers", 11);
+    let bare = Mail::new()
+        .from("notices@supplier.example.org")
+        .to("owner@example.org")
+        .subject("Stock notice")
+        .text("Stock is low.")
+        .build();
+    let uid = w.imap.deliver("INBOX", bare, "2026-11-10T09:00:00Z");
+    let digest = format!("akoe-digest:{}", "0".repeat(32));
+    let t = ThreadRef {
+        conversation: ConversationKey(13),
+        message_ids: vec![digest.parse().unwrap()],
+        indexed: vec![at("INBOX", 7, uid)],
+        archive: Some("Archive".into()),
+    };
+    (t, uid)
+}
+
+/// A digest-only thread on a scope reading two folders: the folder with no
+/// index row is passed over, not failed, so the move is `Settled`, and so is
+/// a repeat on the stale index, and one after a read found it in Archive
+/// (§AR-networks.4: a settle that failed halfway finishes when asked again).
+#[tokio::test]
+async fn a_digest_only_thread_settles_over_two_folders_and_again() {
+    let w = World::new().await;
+    let (mut t, uid) = notice(&w);
+    let mut settings = w.settings();
+    settings.folders.incoming = vec!["INBOX".into(), "Suppliers".into()];
+    let mut settler = akoe_net_mail::MailAdapter::new(settings).settler;
+    assert_eq!(settler.settle(&t).await, Settle::Settled);
+    assert_eq!(
+        w.log().starting("UID MOVE"),
+        [format!("UID MOVE {uid} \"Archive\"")]
+    );
+    assert!(w.imap.folder("INBOX").unwrap().messages.is_empty());
+    assert_eq!(w.imap.folder("Archive").unwrap().messages.len(), 1);
+    // Asked again before a read, on the index's stale INBOX row.
+    assert_eq!(settler.settle(&t).await, Settle::Settled);
+    // After a read: the index holds the message in Archive alone.
+    t.indexed = vec![at("Archive", 8, 1)];
+    assert_eq!(settler.settle(&t).await, Settle::Settled);
+    assert_eq!(w.log().count("UID SEARCH"), 0, "a digest is never searched");
+    // A row under a UIDVALIDITY the folder no longer has locates nothing,
+    // and an empty index never shows the thread settled.
+    t.indexed = vec![at("INBOX", 6, uid)];
+    assert!(matches!(settler.settle(&t).await, Settle::Failed(_)));
+    t.indexed.clear();
+    assert!(matches!(settler.settle(&t).await, Settle::Failed(_)));
+}
