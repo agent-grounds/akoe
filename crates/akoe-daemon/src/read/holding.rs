@@ -6,11 +6,11 @@
 //! stream by the scope that names its chat or room, unless that scope reads the
 //! room `none`, every unit of it whatever scope it opened under, so a unit
 //! sealed by a change of scope stays reported by the source now holding the
-//! stream (§AR-store.2.1); a native thread by its parent room's scope, whole, and in a
-//! room read `addressed` only once a message addresses the owner or the owner
-//! wrote in it. A thread whose parent room cannot be established is reported
-//! only from a scope that reads every room it admits with `all`; a scope that
-//! admits rooms otherwise cannot vouch for it (§FS-names.3.1).
+//! stream (§AR-store.2.1); a native thread by its parent room's scope, whole,
+//! and in a room read `addressed` only once a message addresses the owner or
+//! the owner wrote in it. A thread whose parent room cannot be established is
+//! reported only from a scope that reads every room it admits with `all`; a
+//! scope that admits rooms otherwise cannot vouch for it (§FS-names.3.1).
 
 use akoe_config::{Account, Source, VenueRef};
 use akoe_model::scope::{ChatSelection, NetworkScope};

@@ -113,6 +113,15 @@ fn an_unknown_operation_and_a_gap_each_ask_until_cleared() {
     let (code, _, err) = k.akoe(&["ack-gap", "wa-me", "1"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(k.attention(), json!({"v": 1, "matters": []}));
+    // A later trouble brings the same key back.
+    k.step(json!({"kind": "gap", "from": "2026-12-02T08:00:00Z", "to": "2026-12-02T09:00:00Z"}));
+    k.sync();
+    let again = k.attention();
+    assert_eq!(again["matters"][0]["key"], "akoe:attention");
+    assert_eq!(
+        items(&again)[0]["resolve"],
+        "sudo -u akoe akoe ack-gap wa-me 2"
+    );
 }
 
 /// A mail from Cy with `id`, and the threads it names.

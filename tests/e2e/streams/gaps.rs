@@ -4,6 +4,9 @@
 //! now, and may leave a receipt that never asks (§FS-record.3.4,
 //! §FS-record.3.4.1, §FS-interfaces.8).
 
+use std::time::Duration;
+
+use akoe_model::Timestamp;
 use serde_json::{Value, json};
 
 use super::keeper::{Keeper, account};
@@ -16,6 +19,10 @@ fn gap(k: &Keeper) {
     k.until(|a| a.is_empty());
     k.step(json!({"kind": "gap", "from": "2026-12-01T08:00:00Z", "to": "2026-12-01T11:00:00Z"}));
     k.sync();
+}
+
+fn parse(v: &Value) -> Timestamp {
+    v.as_str().unwrap().parse().unwrap()
 }
 
 fn matter(envelope: &Value) -> &Value {
@@ -62,6 +69,12 @@ fn a_gap_fails_the_source_and_asks_until_acknowledged_then_a_receipt_asks_nothin
         (item["item"].as_str(), &item["asks"]),
         (Some("receipt"), &json!(false))
     );
+    let week = Duration::from_secs(7 * 24 * 60 * 60);
+    assert_eq!(
+        parse(&item["since"]).plus(week),
+        parse(&item["until"]),
+        "a week"
+    );
     // Acknowledged, the gap vouches for nothing now; the keeper observes WhatsApp again.
     let f = k.messages().unwrap_err();
     assert!(f.line.starts_with("wa-me: cannot vouch: "), "{f:?}");
@@ -70,9 +83,12 @@ fn a_gap_fails_the_source_and_asks_until_acknowledged_then_a_receipt_asks_nothin
     k.until(|a| a.is_empty());
     let (code, shown, err) = k.akoe(&["config", "show"]);
     assert_eq!(code, 0, "{err}");
-    assert!(
-        shown.contains("2026-12-01T08:00"),
-        "listed for good: {shown}"
+    let shown: Value = serde_json::from_str(&shown).unwrap();
+    let kept = &shown["accounts"][0]["acknowledged_gaps"][0]["interval"];
+    assert_eq!(
+        kept,
+        &json!({"from": "2026-12-01T08:00:00Z", "to": "2026-12-01T11:00:00Z"}),
+        "listed for good"
     );
 }
 

@@ -162,3 +162,31 @@ fn a_late_edit_brings_back_its_retired_unit_and_refuses_a_draft_in_the_next() {
     );
     assert_eq!(k.fake.submissions().unwrap(), 0);
 }
+
+#[test]
+fn a_deleted_last_word_of_the_owner_s_is_still_the_last_word() {
+    // §FS-names.1.5.1: an edit or a deletion changes no membership and closes nothing.
+    let k = Keeper::start(&account("all", ""));
+    k.step(json!({"kind": "answer"}));
+    k.live(
+        &ana_chat(),
+        chat("a1", ANA, "Ana", "2026-12-01T20:00:00Z", "Still on?"),
+    );
+    k.live(
+        &ana_chat(),
+        chat("o1", OWNER, "Owner", "2026-12-01T21:00:00Z", "Yes."),
+    );
+    delete(&k, "o1", None, "2026-12-01T21:30:00Z");
+    edit(&k, "a1", "Still on for Friday?", "2026-12-02T08:00:00Z");
+    let at = "2026-12-02T09:00:00Z";
+    k.live(&ana_chat(), chat("a2", ANA, "Ana", at, "Great."));
+    k.sync();
+    let answer = k.until(|a| a.len() == 2);
+    let first = find(&answer, &unit(ANA_CHAT, 1)).unwrap();
+    assert_eq!(words(first), ["Still on for Friday?", "(message deleted)"]);
+    let seal = &k.thread(ANA_CHAT)["units"][0]["seal"];
+    assert_eq!(
+        seal["at"], "2026-12-02T09:00:00Z",
+        "the quiet ran from 21:00"
+    );
+}

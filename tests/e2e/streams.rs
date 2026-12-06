@@ -5,7 +5,8 @@
 //! exchanges in a room read `addressed` ([`exchanges`], §FS-names.1.6), forced
 //! seals ([`seals`], §FS-names.6), the lease ([`lease`], §FS-record.3.2), gaps
 //! and downtime ([`gaps`], [`downtime`], §FS-record.3.4, §FS-record.3.6),
-//! edits and deletions ([`edits`], §FS-record.6.2, §FS-record.6.4) and the
+//! edits and deletions ([`edits`], §FS-record.6.2, §FS-record.6.4), a
+//! retired unit's return ([`retire`], §FS-record.4.1) and the
 //! `akoe:attention` row ([`attention`], §FS-interfaces.8).
 
 mod attention;
@@ -17,4 +18,5 @@ mod fixture;
 mod gaps;
 mod keeper;
 mod lease;
+mod retire;
 mod seals;

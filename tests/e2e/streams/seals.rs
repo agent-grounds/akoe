@@ -73,6 +73,29 @@ fn switching_a_group_to_addressed_seals_its_episode_still_waiting() {
 }
 
 #[test]
+fn switching_a_group_back_to_all_seals_its_exchange_still_waiting() {
+    // §FS-names.1.6: between `addressed` and `all` the forced seal is no natural close.
+    let k = Keeper::start(&account("addressed", ""));
+    lease(&k, &at("09:00"));
+    let mention = chat("g1", BO, "Bo", &at("09:00"), "@owner, can you?");
+    k.live(&group(), mentioning(mention, &[OWNER]));
+    k.sync();
+    k.until(|a| a.len() == 1);
+    k.reload(&account("all", ""));
+    lease(&k, &at("09:05"));
+    k.live(&group(), chat("g2", BO, "Bo", &at("09:10"), "Anyone?"));
+    k.sync();
+    let answer = k.until(|a| a.len() == 2);
+    assert_eq!(
+        words(find(&answer, &unit(GROUP, 1)).unwrap()),
+        ["@owner, can you?"]
+    );
+    assert_eq!(words(find(&answer, &unit(GROUP, 2)).unwrap()), ["Anyone?"]);
+    forced(&seal_of(&k, GROUP, 1), "mode");
+    assert_eq!(k.thread(GROUP)["units"][1]["kind"], "episode");
+}
+
+#[test]
 fn none_takes_the_room_out_and_switching_back_reports_its_units_again() {
     // §FS-names.6.1: nothing read while `none` ever joins; the numbering continues.
     let k = Keeper::start(&account("all", ""));
