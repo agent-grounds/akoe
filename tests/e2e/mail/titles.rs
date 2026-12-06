@@ -94,6 +94,25 @@ fn a_late_mail_comes_last_and_moves_the_row_whatever_its_date_says() {
 }
 
 #[test]
+fn a_time_akoe_cannot_hold_leaves_no_read_unfinished() {
+    // §FS-interfaces.3.4.1: a Date past 2262 cannot be read, so `when` is the receipt; a
+    // receipt before 1677, from a broken import, is the earliest Akoe holds, so it comes first.
+    let w = World::started();
+    let future = mail("<t1@supplier.example.org>", "Crates", "From 2300.")
+        .date("Mon, 1 Jan 2300 00:00:00 +0000");
+    let imported = mail("<t2@supplier.example.org>", "Re: Crates", "Imported.")
+        .in_reply_to("<t1@supplier.example.org>")
+        .date("Tue, 01 Dec 2026 10:00:00 +0000");
+    w.deliver("INBOX", &future, "2026-12-01T09:00:00Z");
+    w.deliver("INBOX", &imported, "1601-01-01T00:00:00Z");
+    let answer = w.refresh();
+    let k1 = find(&answer, "k1");
+    assert_eq!(words(k1), ["Imported.", "From 2300."]);
+    assert_eq!(whens(k1), ["2026-12-01T10:00:00Z", "2026-12-01T09:00:00Z"]);
+    assert_eq!(k1["updated_at"], "2026-12-01T09:00:00Z");
+}
+
+#[test]
 fn words_are_the_first_plain_part_or_the_html_and_files_are_the_named_parts() {
     // §FS-interfaces.3.4: an inline logo is no file, and `[]` says a mail carries none.
     let w = World::started();

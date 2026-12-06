@@ -536,12 +536,17 @@ Source: matters V-A08, matters V-A09, matters V-A11 (claude-r1-21: a title chang
 - A unit's `url` is the link the current read supplies. Akoe stores none, so a
   unit answered from the record alone, as a keeper's units are, carries no
   `url`.
+- A mail `Date` naming a time Akoe cannot hold, before 1677-09-21 or after
+  2262-04-11, is one that cannot be read, so the message's time is its
+  server's receipt; a receipt time outside that span is taken as the span's
+  nearest end, so one such mail, which any sender can write, leaves no read
+  unfinished (reading 2026-12-07).
 - A mail message's words are whole: its text part as the message carries it,
   its line ends and the line break that ends it included, such as
   `"Ten crates.\r\n"`. A stale refusal that quotes words trims them
   ([§FS-sending.5.7](FS-sending.md#57-what-a-refusal-says)).
 
-Source: reading 2026-12-06; [§FS-interfaces.3.4](FS-interfaces.md#34-titles-links-reactions-and-attachments), [§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused).
+Source: reading 2026-12-06 and 2026-12-07; [§FS-interfaces.3.4](FS-interfaces.md#34-titles-links-reactions-and-attachments), [§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused).
 
 ## 4. The command line for programs
 

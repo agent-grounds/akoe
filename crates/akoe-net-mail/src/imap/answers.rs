@@ -79,7 +79,8 @@ pub(super) fn fetched(attributes: &[AttributeValue<'_>]) -> Option<Fetched> {
 }
 
 /// An `INTERNALDATE`, such as `10-Nov-2026 09:14:03 +0000`, whose day a
-/// server may pad with a space (RFC 3501 section 9).
+/// server may pad with a space (RFC 3501 section 9); one outside the span the
+/// record holds is read as its nearest end (§AR-networks.4.1).
 fn internal_date(s: &str) -> Option<Timestamp> {
     let format = time::macros::format_description!(
         "[day]-[month repr:short case_sensitive:false]-[year] \
@@ -88,7 +89,7 @@ fn internal_date(s: &str) -> Option<Timestamp> {
     let (day, rest) = s.trim().split_once('-')?;
     let text = format!("{:0>2}-{rest}", day.trim());
     let at = time::OffsetDateTime::parse(&text, format).ok()?;
-    Timestamp::from_unix_nanos(at.unix_timestamp_nanos())
+    Some(crate::headers::nearest_held(at.unix_timestamp_nanos()))
 }
 
 /// The text of a tagged answer after its status, its response code included,
@@ -210,5 +211,14 @@ mod tests {
             assert_eq!(at(s), oct, "{s:?}");
         }
         assert_eq!(at("yesterday"), None);
+        // §AR-networks.4.1: outside the span the record holds, its nearest end.
+        assert_eq!(
+            at("01-Jan-1601 00:00:00 +0000").as_deref(),
+            Some("1677-09-21T00:12:43.145224192Z")
+        );
+        assert_eq!(
+            at("01-Jan-2300 00:00:00 +0000").as_deref(),
+            Some("2262-04-11T23:47:16.854775807Z")
+        );
     }
 }

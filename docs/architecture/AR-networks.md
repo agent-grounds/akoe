@@ -392,6 +392,13 @@ all four messages.
   holds the moved UIDs under the incoming folder's UIDVALIDITY until the next
   read. A second settle before then moves those absent UIDs, which moves
   nothing, and answers `Settled`.
+- **Times.** The record keeps a time as a 64-bit count of nanoseconds since
+  the Unix epoch, which holds 1677-09-21 to 2262-04-11, and a row it cannot
+  write fails the whole header fetch it came in. So a `Date` header outside
+  that span is read as missing, as one that does not parse is, and an
+  `INTERNALDATE` outside it as the span's nearest end, rather than leave every
+  read of the folder unfinished while the message is there
+  ([§FS-interfaces.3.4.1](../functional-spec/FS-interfaces.md#341-titles-links-and-words-where-the-list-is-silent), reading 2026-12-07).
 - **Steps.** Each network step, a connection, a handshake, a command, may take
   20 seconds before it counts as not finished; the `QUIT` or `LOGOUT` that
   ends a session is a step too, and one unanswered changes no outcome
