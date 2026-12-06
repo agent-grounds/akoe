@@ -31,7 +31,11 @@ fn unrenderable(what: &str) -> Refusal {
 /// The newest message's subject, prefixed `Re: ` once.
 pub(crate) fn re(subject: Option<&str>) -> String {
     let s = subject.unwrap_or("").trim();
-    let already = s.len() >= 3 && s[..3].eq_ignore_ascii_case("re:");
+    // Bytes, not a str slice: byte 3 may fall inside a character.
+    let already = s
+        .as_bytes()
+        .get(..3)
+        .is_some_and(|p| p.eq_ignore_ascii_case(b"re:"));
     if already {
         s.to_owned()
     } else {
@@ -254,6 +258,26 @@ mod tests {
                 vec!["bo@example.org".into()]
             )
         );
+    }
+
+    #[test]
+    fn a_subject_whose_third_byte_is_inside_a_character_gets_re_once() {
+        // §AR-networks.4: the reply takes the newest message's decoded Subject,
+        // so any UTF-8 reaches `re` (§FS-sending.11).
+        for s in [
+            "Привет",
+            "Grüße aus Berlin",
+            "Ελληνικά",
+            "1€ offer",
+            "🎉 Party",
+            "שלום",
+            "مرحبا",
+        ] {
+            assert_eq!(re(Some(s)), format!("Re: {s}"));
+        }
+        assert_eq!(re(Some("re:Привет")), "re:Привет");
+        assert_eq!(re(Some("Ré")), "Re: Ré");
+        assert_eq!(re(Some("ü")), "Re: ü");
     }
 
     #[test]
