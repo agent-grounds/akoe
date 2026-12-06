@@ -108,3 +108,55 @@ fn the_layers_a_pull_request_skips_run_nightly_and_before_a_release() {
         }
     }
 }
+
+/// The value of `key:` in `text`, as `GRUND_VERSION: 0.23.0` gives `0.23.0`.
+fn value<'a>(text: &'a str, key: &str) -> &'a str {
+    text.lines()
+        .find_map(|l| l.trim().strip_prefix(key)?.strip_prefix(": "))
+        .unwrap_or_else(|| panic!("no `{key}:`"))
+}
+
+/// Every version `doc` names right after `tool `, as `grund 0.19.0`.
+fn versions<'a>(doc: &'a str, tool: &str) -> Vec<&'a str> {
+    let lead = format!("{tool} ");
+    doc.match_indices(&lead)
+        .map(|(at, _)| &doc[at + lead.len()..])
+        .filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        .map(|rest| {
+            rest.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+                .next()
+                .unwrap()
+        })
+        .map(|v| v.trim_end_matches('.'))
+        .collect()
+}
+
+#[test]
+fn the_docs_name_the_gates_ci_runs_at_the_versions_it_pins() {
+    // §AR-testing.9.3: a gate or a pin that moves takes README.md and AGENTS.md with it.
+    let ci = read(".github/workflows/ci.yml");
+    let gates: Vec<&str> = ci
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("run: "))
+        .filter(|run| !run.starts_with("rustup") && !run.starts_with('|'))
+        .collect();
+    assert!(gates.len() >= 6, "ci.yml runs {gates:?}");
+    for doc in ["README.md", "AGENTS.md"] {
+        let text = read(doc);
+        for gate in &gates {
+            assert!(text.contains(gate), "{doc} does not name the gate `{gate}`");
+        }
+        for (tool, key) in [("grund", "GRUND_VERSION"), ("fissile", "FISSILE_VERSION")] {
+            let pinned = value(&ci, key);
+            let named = versions(&text, tool);
+            assert!(
+                named.contains(&pinned),
+                "{doc} does not name {tool} {pinned}"
+            );
+            assert!(
+                named.iter().all(|v| *v == pinned),
+                "{doc} names {tool} {named:?}; ci.yml pins {pinned}"
+            );
+        }
+    }
+}

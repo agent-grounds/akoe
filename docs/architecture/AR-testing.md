@@ -479,6 +479,16 @@ the harness starts, which belong to other crates of the workspace.
 
 Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send).
 
+### 9.3 The docs name the gates CI runs
+
+`README.md` and `AGENTS.md` name each command `ci.yml` runs on a pull request,
+as the workflow writes it, and the grund and fissile versions it pins, and no
+other version of either. An integration test holds them to the workflow, so a
+gate or a pin that moves takes the docs with it, and a contributor who follows
+them runs what CI runs, with the grund that reads the managed block.
+
+Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-testing.9.1](AR-testing.md#91-the-gates-are-pinned).
+
 ## 10. The addressed-room proof
 
 A WhatsApp room read with `addressed` ([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)) is proved live in a
