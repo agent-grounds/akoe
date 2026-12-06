@@ -2,10 +2,11 @@
 //! `sudo -u akoe` (§FS-interfaces.7, §AR-overview.2).
 //!
 //! Each sends one request on `admin.sock` and prints the answer for the
-//! person. A row key is passed on unparsed, since `akoed` resolves its
-//! provider through its own configuration (§AR-rpc.2.2). A directory is made
-//! absolute first, because `akoed` does not share the caller's working
-//! directory.
+//! person. `reset-identity` asks for the account's name to be typed again
+//! first (§FS-names.4.3). A row key is passed on unparsed, since `akoed`
+//! resolves its provider through its own configuration (§AR-rpc.2.2). A
+//! directory is made absolute first, because `akoed` does not share the
+//! caller's working directory.
 
 use std::path::{Path, PathBuf};
 
@@ -57,6 +58,12 @@ pub fn run(run: &mut Run<'_, '_>, command: Command) -> u8 {
             run.render(&who, call, Style::Pretty, ok)
         }
         Command::ResetIdentity { account } => {
+            if !typed_again(run, &account) {
+                run.say(&format!(
+                    "{account}: reset-identity not confirmed; nothing changed"
+                ));
+                return exit::REFUSED;
+            }
             let who = Who::Account(account.clone());
             run.render(&who, ResetIdentityRequest { account }, Style::Pretty, ok)
         }
@@ -76,6 +83,23 @@ pub fn run(run: &mut Run<'_, '_>, command: Command) -> u8 {
         }
         Command::Reload => run.render(&Who::Akoe, ReloadRequest {}, Style::Pretty, ok),
         other => run.usage_error(&format!("akoe: {other:?} is not a person's command")),
+    }
+}
+
+/// Asks for the account's name to be typed again before a reset, which
+/// strands ephor's rows and drafts under the old ids (§FS-names.4.3); the end
+/// of the input confirms nothing.
+fn typed_again(run: &mut Run<'_, '_>, account: &akoe_model::AccountName) -> bool {
+    let _ = write!(
+        run.io.err,
+        "Resetting {account} gives its conversations new ids, and ephor's rows and drafts \
+         under the old ones are stranded. Type the account's name again to go on: "
+    );
+    let _ = run.io.err.flush();
+    let mut line = String::new();
+    match run.io.input.read_line(&mut line) {
+        Ok(n) if n > 0 => line.trim() == account.as_str(),
+        _ => false,
     }
 }
 

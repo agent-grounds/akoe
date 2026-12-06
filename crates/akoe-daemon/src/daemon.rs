@@ -122,6 +122,36 @@ impl Daemon {
         std::mem::replace(&mut state.accounts, accounts)
     }
 
+    /// Takes out the actors of `names`, leaving every other account
+    /// answering, for `reload` and `restore` to stop them; a name with no
+    /// actor is passed over.
+    pub fn take(&self, names: &[AccountName]) -> Vec<Running> {
+        let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
+        let (taken, kept) = std::mem::take(&mut state.accounts)
+            .into_iter()
+            .partition(|r| names.contains(r.handle.name()));
+        state.accounts = kept;
+        taken
+    }
+
+    /// Puts `config` in place, with `started` beside the actors still in
+    /// place, in the configuration's order; hands back every actor the
+    /// configuration no longer names, for the caller to stop.
+    pub fn install(&self, config: Config, started: Vec<Running>) -> Vec<Running> {
+        let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
+        let mut pool: Vec<Running> = std::mem::take(&mut state.accounts);
+        pool.extend(started);
+        let mut ordered = Vec::with_capacity(config.accounts.len());
+        for account in &config.accounts {
+            if let Some(i) = pool.iter().position(|r| r.handle.name() == &account.name) {
+                ordered.push(pool.swap_remove(i));
+            }
+        }
+        state.accounts = ordered;
+        state.config = Arc::new(config);
+        pool
+    }
+
     /// Takes every actor out, for shutdown.
     pub(crate) fn take_accounts(&self) -> Vec<Running> {
         let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);

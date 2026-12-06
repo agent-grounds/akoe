@@ -102,23 +102,55 @@ fn fake(network: Network, dir: &Path, now: Timestamp) -> Built {
 }
 
 fn mail(layout: &Layout, account: &akoe_config::Account) -> Built {
-    let Some(cfg) = &account.mail else {
+    if account.mail.is_none() {
         return Built::none("no [mail] table");
-    };
+    }
     let path = layout.secrets_dir(&account.name).join(SECRET_FILE);
     let secret = match std::fs::read_to_string(&path) {
         Ok(s) => s.trim_end_matches(['\r', '\n']).to_owned(),
         Err(_) => return Built::none("not paired: no secret"),
     };
+    let settings = match mail_settings(account, secret) {
+        Ok(s) => s,
+        Err(why) => return Built::none(why),
+    };
+    let can_send = settings_can_send(account);
+    let mut set = MailAdapter::new(settings).into_set();
+    if !can_send {
+        // An account with no SMTP server cannot send (§FS-sending.8).
+        set.sender = None;
+    }
+    let mut built = Built::of(set);
+    if let Some(facts) = built.facts.as_mut() {
+        facts.can_send = can_send;
+    }
+    built
+}
+
+fn settings_can_send(account: &akoe_config::Account) -> bool {
+    account.mail.as_ref().is_some_and(|m| m.smtp.is_some())
+}
+
+/// The mail adapter's settings for `account` with `secret`, its app password
+/// or OAuth token: the TLS trust its `ca_file` adds, its servers, and the
+/// folders its scopes read. `pair` checks a password the person typed with
+/// them before it stores it (§FS-privacy.1).
+pub fn mail_settings(
+    account: &akoe_config::Account,
+    secret: String,
+) -> Result<MailSettings, &'static str> {
+    let Some(cfg) = &account.mail else {
+        return Err("no [mail] table");
+    };
     let trust = match &cfg.ca_file {
         None => Trust::WebPki,
         Some(file) => match roots(file) {
             Some(roots) => Trust::Roots(roots),
-            None => return Built::none("ca_file holds no certificate"),
+            None => return Err("ca_file holds no certificate"),
         },
     };
     let scopes: Vec<_> = account.sources.iter().map(|s| s.scope.clone()).collect();
-    let settings = MailSettings {
+    Ok(MailSettings {
         imap: endpoint(&cfg.imap),
         smtp: cfg
             .smtp
@@ -140,17 +172,7 @@ fn mail(layout: &Layout, account: &akoe_config::Account) -> Built {
             Server::Imap
         },
         hello_name: HELLO_NAME.to_owned(),
-    };
-    let mut set = MailAdapter::new(settings).into_set();
-    if cfg.smtp.is_none() {
-        // An account with no SMTP server cannot send (§FS-sending.8).
-        set.sender = None;
-    }
-    let mut built = Built::of(set);
-    if let Some(facts) = built.facts.as_mut() {
-        facts.can_send = cfg.smtp.is_some();
-    }
-    built
+    })
 }
 
 fn endpoint(s: &akoe_config::MailServer) -> Endpoint {

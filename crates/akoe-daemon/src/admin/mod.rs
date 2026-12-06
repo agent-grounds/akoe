@@ -1,107 +1,49 @@
 //! The person's commands, answered on `admin.sock` alone (§AR-overview.2,
 //! §AR-rpc.2, §FS-interfaces.7).
 //!
-//! An account's command runs on its actor ([`AccountHandle::run`]); `backup`,
-//! `restore` and `reload` are the daemon's. `retire` and `purge` arrive with
-//! their row key already resolved to a [`UnitRef`] (§AR-rpc.2.2). `pair` asks
-//! its questions on its own connection through [`PairIo`] (§AR-rpc.1.1).
-//! `reload` loads the configuration again and swaps the actors with
-//! [`crate::daemon::Daemon::replace`], starting an added account with
-//! [`crate::startup::open_account`].
+//! An account's command runs on its actor ([`crate::actor::AccountHandle::run`]), in one
+//! store transaction: `retire` and `purge` ([`units`]), `resolve`, `ack-gap`,
+//! `reset-identity` and `release-restore` ([`record`]). `retire` and `purge`
+//! arrive with their row key already resolved to a [`crate::dispatch::UnitRef`]
+//! (§AR-rpc.2.2). `backup` and `restore` are the daemon's ([`copies`]), and so
+//! is `reload` ([`reload`]), which starts, stops and restarts actors while
+//! every other account keeps answering. `pair` asks its questions on its own
+//! connection through
+//! [`crate::server::PairIo`] (§AR-rpc.1.1); this build pairs mail by app
+//! password alone ([`pair`]).
+//!
+//! What changes the set of actors (`reload`, `restore`, a pairing's new
+//! configuration) holds one lock, so two of them never interleave. Each
+//! answer names what it did; a refusal changes nothing (§AR-rpc.3). No log
+//! line carries a secret, a path's content or a message (§FS-privacy.2.3).
 
-use akoe_rpc::RpcError;
-use akoe_rpc::answer_admin::{
-    FilesAnswer, PairAnswer, ReloadAnswer, ResetIdentityAnswer, UnitDone,
-};
-use akoe_rpc::request::{
-    AckGapRequest, BackupRequest, PairRequest, PurgeRequest, ReleaseRestoreRequest, ReloadRequest,
-    ResetIdentityRequest, ResolveRequest, RestoreRequest, RetireRequest,
-};
-use akoe_rpc::views::Done;
+mod copies;
+mod pair;
+mod record;
+mod reload;
+mod units;
 
-use crate::actor::AccountHandle;
-use crate::dispatch::UnitRef;
-use crate::server::{Ctx, PairIo};
-use crate::stub::not_built;
+pub use copies::{backup, copy_path, restore};
+pub use pair::pair;
+pub use record::{ack_gap, release_restore, reset_identity, resolve};
+pub use reload::reload;
+pub use units::{purge, retire};
 
-/// `pair`: pair and activate an account, a person's act (§FS-privacy.1,
-/// §FS-record.7, §AR-rpc.1.1).
-pub async fn pair(
-    _ctx: &Ctx,
-    _account: &AccountHandle,
-    _req: PairRequest,
-    _io: &mut PairIo<'_>,
-) -> Result<PairAnswer, RpcError> {
-    Err(not_built())
+use akoe_rpc::{ErrorCode, RpcError};
+use akoe_store::StoreError;
+use tokio::sync::Mutex;
+
+/// Held by whatever changes the set of actors or the configuration in place:
+/// `reload`, `restore`, and a pairing's new account.
+static RESHAPE: Mutex<()> = Mutex::const_new(());
+
+/// A refusal: nothing was changed (§AR-rpc.3).
+fn refused(message: impl Into<String>) -> RpcError {
+    RpcError::new(ErrorCode::Refused, message)
 }
 
-/// `retire` (§FS-record.4.1, §AR-rpc.2.2).
-pub async fn retire(
-    _ctx: &Ctx,
-    _account: &AccountHandle,
-    _unit: UnitRef,
-    _req: RetireRequest,
-) -> Result<UnitDone, RpcError> {
-    Err(not_built())
-}
-
-/// `purge` (§FS-record.4.2, §AR-rpc.2.2).
-pub async fn purge(
-    _ctx: &Ctx,
-    _account: &AccountHandle,
-    _unit: UnitRef,
-    _req: PurgeRequest,
-) -> Result<UnitDone, RpcError> {
-    Err(not_built())
-}
-
-/// `resolve`: a person's finding on an `unknown` (§AR-ledger.6).
-pub async fn resolve(
-    _ctx: &Ctx,
-    _account: &AccountHandle,
-    _req: ResolveRequest,
-) -> Result<Done, RpcError> {
-    Err(not_built())
-}
-
-/// `ack-gap` (§FS-record.3.4).
-pub async fn ack_gap(
-    _ctx: &Ctx,
-    _account: &AccountHandle,
-    _req: AckGapRequest,
-) -> Result<Done, RpcError> {
-    Err(not_built())
-}
-
-/// `reset-identity` (§FS-names.4.3).
-pub async fn reset_identity(
-    _ctx: &Ctx,
-    _account: &AccountHandle,
-    _req: ResetIdentityRequest,
-) -> Result<ResetIdentityAnswer, RpcError> {
-    Err(not_built())
-}
-
-/// `backup`: copy every account's record (§FS-record.2.3).
-pub async fn backup(_ctx: &Ctx, _req: BackupRequest) -> Result<FilesAnswer, RpcError> {
-    Err(not_built())
-}
-
-/// `restore`: put a copy in place (§FS-record.2.3).
-pub async fn restore(_ctx: &Ctx, _req: RestoreRequest) -> Result<FilesAnswer, RpcError> {
-    Err(not_built())
-}
-
-/// `release-restore` (§FS-record.2.3).
-pub async fn release_restore(
-    _ctx: &Ctx,
-    _account: &AccountHandle,
-    _req: ReleaseRestoreRequest,
-) -> Result<Done, RpcError> {
-    Err(not_built())
-}
-
-/// `reload`: apply a changed configuration (§AR-rpc.2).
-pub async fn reload(_ctx: &Ctx, _req: ReloadRequest) -> Result<ReloadAnswer, RpcError> {
-    Err(not_built())
+/// A store that failed under a person's command: a defect or a disk, never
+/// the person's (§AR-rpc.3). The store's errors name no content.
+fn store_failed(e: StoreError) -> RpcError {
+    RpcError::internal(e.to_string())
 }

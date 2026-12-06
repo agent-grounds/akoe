@@ -5,6 +5,7 @@
 //! Nothing here is real: addresses are under example.org, numbers are
 //! 1555-style, and people are Ana and Bo (§FS-privacy.3).
 
+mod admin;
 mod chat;
 mod mail;
 mod merges;

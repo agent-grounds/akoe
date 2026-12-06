@@ -7,12 +7,14 @@
 //! and SMTP peers (§AR-testing.3). Every connection is TLS with the server's
 //! certificate verified (§FS-privacy.1), and no log line carries content: a
 //! line names counts and outcomes, never an address, subject, word, id or
-//! token (§FS-privacy.2.3).
+//! token (§FS-privacy.2.3). [`pairing::verify`] is `akoe pair`'s check of
+//! the app password and the folders it offers (§FS-privacy.1).
 
 mod body;
 mod follow_up;
 mod headers;
 mod imap;
+pub mod pairing;
 mod reader;
 mod render;
 mod select;

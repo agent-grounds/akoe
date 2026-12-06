@@ -1,0 +1,135 @@
+//! `backup` and `restore`: a consistent copy of every account's store, and a
+//! copy put back in place (§FS-record.2.3, §AR-store.5).
+//!
+//! A backup writes `<dir>/<account>/store.sqlite` for every running account,
+//! each on its actor with `VACUUM INTO` while `akoed` runs, and refuses before
+//! writing any when one of them already exists. Sessions are not in it: none
+//! is in a store. A restore puts back the copy of each configured account the
+//! directory holds, with that account's actor stopped, and starts it again;
+//! the store marks it restored, so it admits nothing new until a person runs
+//! `release-restore` (§AR-ledger.2). Every other account keeps answering. The
+//! directory is the person's, made absolute by `akoe` (§FS-interfaces.7.1).
+
+use std::path::{Path, PathBuf};
+
+use akoe_model::AccountName;
+use akoe_rpc::RpcError;
+use akoe_rpc::answer_admin::FilesAnswer;
+use akoe_rpc::request::{BackupRequest, RestoreRequest};
+use akoe_store::{STORE_FILE, Store};
+
+use super::{RESHAPE, refused};
+use crate::actor;
+use crate::log::Line;
+use crate::server::Ctx;
+use crate::startup;
+
+/// Where `backup` writes `account`'s copy under `dir`, and where `restore`
+/// reads it.
+pub fn copy_path(dir: &Path, account: &AccountName) -> PathBuf {
+    dir.join(account.as_str()).join(STORE_FILE)
+}
+
+/// `backup`: copy every account's record (§FS-record.2.3).
+pub async fn backup(ctx: &Ctx, req: BackupRequest) -> Result<FilesAnswer, RpcError> {
+    let dir = absolute(&req.directory)?;
+    let accounts = ctx.daemon.accounts();
+    let files: Vec<PathBuf> = accounts.iter().map(|a| copy_path(&dir, a.name())).collect();
+    if let Some(taken) = files.iter().find(|f| f.exists()) {
+        return Err(refused(format!(
+            "{} already exists; nothing written",
+            taken.display()
+        )));
+    }
+    for (account, file) in accounts.iter().zip(&files) {
+        let dest = file.clone();
+        account
+            .run(move |a| {
+                let now = a.now();
+                a.store.backup_to(&dest, now)
+            })
+            .await?
+            .map_err(|e| RpcError::internal(format!("{}: the copy failed: {e}", account.name())))?;
+        Line::new("backed up").account(account.name()).info();
+    }
+    Ok(FilesAnswer { files })
+}
+
+/// `restore`: put a copy in place (§FS-record.2.3).
+pub async fn restore(ctx: &Ctx, req: RestoreRequest) -> Result<FilesAnswer, RpcError> {
+    let dir = absolute(&req.directory)?;
+    let _reshaping = RESHAPE.lock().await;
+    let daemon = &ctx.daemon;
+    let config = daemon.config();
+    let copies: Vec<_> = config
+        .accounts
+        .iter()
+        .map(|a| (a, copy_path(&dir, &a.name)))
+        .filter(|(_, copy)| copy.is_file())
+        .collect();
+    if copies.is_empty() {
+        return Err(refused(format!(
+            "{} holds no copy of a configured account's store; nothing restored",
+            dir.display()
+        )));
+    }
+    let names: Vec<AccountName> = copies.iter().map(|(a, _)| a.name.clone()).collect();
+    for running in daemon.take(&names) {
+        running.stop().await;
+    }
+    let layout = daemon.layout();
+    let now = daemon.clock().now();
+    let (mut files, mut started, mut failed) = (Vec::new(), Vec::new(), Vec::new());
+    for (account, copy) in &copies {
+        let path = layout.record_dir(&account.name).join(STORE_FILE);
+        match Store::restore(copy, &path, now) {
+            Ok(_) => {
+                Line::new("restored").account(&account.name).warn();
+                files.push(path);
+            }
+            Err(e) => failed.push(format!("{}: the copy was not restored: {e}", account.name)),
+        }
+        // Started again either way, so the account answers what its store holds.
+        match startup::open_account(layout, &config, account, daemon.clock(), daemon.kill()) {
+            Ok(ctx) => started.push(actor::spawn(ctx)),
+            Err(e) => failed.push(e.to_string()),
+        }
+    }
+    for left in daemon.install((*config).clone(), started) {
+        left.stop().await;
+    }
+    if failed.is_empty() {
+        Ok(FilesAnswer { files })
+    } else {
+        Err(RpcError::internal(failed.join("; ")))
+    }
+}
+
+/// The directory as given, which must be absolute: `akoed` does not run in
+/// the caller's working directory (§FS-interfaces.7.1).
+fn absolute(dir: &Path) -> Result<PathBuf, RpcError> {
+    if dir.is_absolute() {
+        Ok(dir.to_owned())
+    } else {
+        Err(refused(format!(
+            "{} is not an absolute directory; nothing done",
+            dir.display()
+        )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_lies_under_its_account() {
+        let dir = Path::new("/var/backups/akoe");
+        let account: AccountName = "mail-me".parse().unwrap();
+        assert_eq!(
+            copy_path(dir, &account),
+            Path::new("/var/backups/akoe/mail-me/store.sqlite")
+        );
+        assert!(absolute(Path::new("copies/today")).is_err());
+    }
+}

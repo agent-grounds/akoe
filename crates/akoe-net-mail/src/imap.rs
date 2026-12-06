@@ -210,6 +210,43 @@ impl Imap {
         .await
     }
 
+    /// Every folder the server lists, with the attributes it gives each, in
+    /// upper case, such as `\SENT` (RFC 6154); pairing offers them
+    /// (§FS-record.7).
+    pub(crate) async fn list(&mut self) -> Result<Vec<(String, Vec<String>)>, ImapError> {
+        use async_imap::types::NameAttribute as A;
+        let s = &mut self.session;
+        timed(self.timeout, async {
+            let names: Vec<_> = s.list(Some(""), Some("*")).await?.try_collect().await?;
+            Ok(names
+                .iter()
+                .map(|n| {
+                    let attributes = n
+                        .attributes()
+                        .iter()
+                        .map(|a| match a {
+                            A::NoInferiors => "\\NOINFERIORS".to_owned(),
+                            A::NoSelect => "\\NOSELECT".to_owned(),
+                            A::Marked => "\\MARKED".to_owned(),
+                            A::Unmarked => "\\UNMARKED".to_owned(),
+                            A::All => "\\ALL".to_owned(),
+                            A::Archive => "\\ARCHIVE".to_owned(),
+                            A::Drafts => "\\DRAFTS".to_owned(),
+                            A::Flagged => "\\FLAGGED".to_owned(),
+                            A::Junk => "\\JUNK".to_owned(),
+                            A::Sent => "\\SENT".to_owned(),
+                            A::Trash => "\\TRASH".to_owned(),
+                            A::Extension(e) => e.to_ascii_uppercase(),
+                            _ => String::new(),
+                        })
+                        .collect();
+                    (n.name().to_owned(), attributes)
+                })
+                .collect())
+        })
+        .await
+    }
+
     /// Opens `folder` read-only with `EXAMINE` and returns its UIDVALIDITY.
     pub(crate) async fn examine(&mut self, folder: &str) -> Result<u32, ImapError> {
         self.open_folder(folder, true).await
