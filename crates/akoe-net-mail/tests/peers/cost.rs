@@ -1,6 +1,8 @@
-//! The mail index a cold read refills: the rows of one header fetch are
-//! written in one call, so a store commits once per fetch rather than once
-//! per message (§AR-networks.4, §AR-store.4).
+//! What a read costs as a mailbox grows: the rows of one header fetch are
+//! written to the mail index in one call, so a store commits once per fetch
+//! rather than once per message, and each thread is named from its own
+//! messages rather than by a scan of the mailbox (§AR-networks.4,
+//! §AR-store.4, §FS-record.1.1).
 
 use std::collections::BTreeSet;
 
@@ -64,7 +66,7 @@ async fn a_cold_read_writes_the_index_one_header_fetch_at_a_time() {
             .id(&format!("<m{n}@example.com>"))
             .from("ana@example.com")
             .to(OWNER)
-            .subject("Crates")
+            .subject(&format!("Order {n}"))
             .text("Ten.");
         w.imap.deliver("INBOX", m.build(), "2026-12-01T09:00:00Z");
     }
@@ -76,4 +78,54 @@ async fn a_cold_read_writes_the_index_one_header_fetch_at_a_time() {
     assert_eq!(cache.singles, 0, "no row is written alone");
     assert_eq!(cache.batches, [200, 200, 50], "one write per header fetch");
     assert_eq!(cache.inner.rows.len(), 450);
+}
+
+#[tokio::test]
+async fn each_thread_is_named_by_its_own_first_message_wherever_its_copy_is() {
+    // §FS-interfaces.3.4: the title is the subject of the current first message.
+    let w = World::new().await;
+    let mine = Mail::new()
+        .id("<o1@example.org>")
+        .from(OWNER)
+        .to("ana@example.com")
+        .subject("Seed potatoes")
+        .text("Ten crates?");
+    w.imap.deliver("Sent", mine.build(), "2026-12-01T09:00:00Z");
+    for n in 0..30 {
+        let m = Mail::new()
+            .id(&format!("<m{n}@example.com>"))
+            .from("bo@example.com")
+            .to(OWNER)
+            .subject(&format!("Order {n}"))
+            .text("Ten.");
+        w.imap.deliver("INBOX", m.build(), "2026-12-01T08:00:00Z");
+    }
+    let reply = Mail::new()
+        .id("<a1@example.com>")
+        .from("ana@example.com")
+        .to(OWNER)
+        .subject("Re: Seed potatoes")
+        .in_reply_to("<o1@example.org>")
+        .text("Yes.");
+    w.imap
+        .deliver("INBOX", reply.build(), "2026-12-01T10:00:00Z");
+    let seen = observe(
+        &w,
+        &scope(None, MailSelection::AllDelivered),
+        &mut MemoryCache::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(seen.conversations.len(), 31);
+    for c in &seen.conversations {
+        let first = c.messages[0].native_id.to_string();
+        let name = c.venue.name.as_deref().unwrap_or_default();
+        match first.strip_prefix("<m") {
+            Some(rest) => assert_eq!(name, format!("Order {}", rest.split('@').next().unwrap())),
+            None => assert_eq!(
+                (first.as_str(), name),
+                ("<o1@example.org>", "Seed potatoes")
+            ),
+        }
+    }
 }

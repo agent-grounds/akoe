@@ -5,7 +5,7 @@
 
 mod common;
 mod conformance;
-mod index;
+mod cost;
 mod kit;
 mod reader;
 mod record;
