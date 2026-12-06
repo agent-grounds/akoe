@@ -20,6 +20,7 @@ struct World {
 }
 
 fn world(imap: ImapConfig) -> World {
+    let gmail = if imap.gmail { "gmail = true\n" } else { "" };
     let peers = Served::start(imap, SmtpConfig::default());
     for (folder, validity) in [("INBOX", 7), ("Archive", 8), ("Sent", 9)] {
         peers.imap.create(folder, validity);
@@ -33,7 +34,7 @@ senders = ["crop-warden"]
 
 [mail]
 address = "owner@example.org"
-imap = {{ host = "127.0.0.1", port = {}, tls = "implicit" }}
+{}imap = {{ host = "127.0.0.1", port = {}, tls = "implicit" }}
 smtp = {{ host = "127.0.0.1", port = {}, tls = "implicit" }}
 ca_file = "{}"
 
@@ -44,6 +45,7 @@ sent = "Sent"
 archive = "Archive"
 selection = "all-delivered"
 "#,
+        gmail,
         peers.imap.port(),
         peers.smtp.port(),
         ca.display()
@@ -224,4 +226,71 @@ fn settle_on_a_server_without_move_is_refused_and_nothing_moves() {
         "mail-me: refused: settle: this IMAP server does not offer MOVE"
     );
     assert_eq!(folder_len(&w, "INBOX"), 1);
+}
+
+#[test]
+fn a_gmail_label_is_a_follow_up_repeated_until_the_copy_is_there() {
+    // §AR-ledger.3's example: the label waits; no second SMTP session opens.
+    let mut w = world(ImapConfig {
+        gmail: true,
+        ..ImapConfig::default()
+    });
+    w.d.start_with(&[("AKOE_FOLLOW_UP_EVERY_MS", "100")])
+        .unwrap();
+    let body = w.d.home().join("body.txt");
+    std::fs::write(&body, "Nine sacks.").unwrap();
+    let out =
+        w.d.akoe(
+            &[
+                "send",
+                "--account",
+                "mail-me",
+                "--as",
+                "crop-warden",
+                "--key",
+                "lead-40",
+                "--to",
+                "cy@example.com",
+                "--label",
+                "suppliers",
+                "--body-file",
+                body.to_str().unwrap(),
+            ],
+            None,
+        )
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    eventually("a label pass that finds no copy", || {
+        w.peers.imap.log().count("UID SEARCH HEADER Message-ID") >= 1
+    });
+    assert_eq!(w.peers.imap.log().count("UID STORE"), 0);
+    // Gmail files the submitted copy itself, later.
+    let id = super::akoe_operation(&w.d, &["1"]).1["native_id"].clone();
+    let copy = Mail::new()
+        .id(id.as_str().unwrap())
+        .from("owner@example.org")
+        .to("cy@example.com")
+        .subject("Seed potatoes")
+        .text("Nine sacks.")
+        .build();
+    w.peers.imap.deliver("Sent", copy, "2026-12-01T10:00:00Z");
+    eventually("the label", || w.peers.imap.log().count("UID STORE") == 1);
+    std::thread::sleep(Duration::from_millis(400));
+    let log = w.peers.imap.log();
+    let stored = log.starting("UID STORE");
+    assert_eq!(stored.len(), 1, "{:?}", log.lines());
+    assert!(
+        stored[0].contains("+X-GM-LABELS (\"suppliers\")"),
+        "{stored:?}"
+    );
+    assert_eq!(log.count("APPEND"), 0, "Gmail files Sent itself");
+    assert_eq!(w.peers.smtp.submissions().len(), 1);
+    let settle =
+        w.d.forge(&["settle"], &forge_request(json!("k1"), None))
+            .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&settle.stderr).trim(),
+        "mail-me: refused: settle: settle on Gmail waits for a Gmail test account to prove \
+         the move"
+    );
 }

@@ -37,7 +37,13 @@ pub(crate) fn run<'a>(
             Err(e) => return Err(e),
         };
         let Some(settler) = ctx.adapters.settler.as_deref_mut() else {
-            return Err(RpcError::settle_refused(&SettleRefusal::NoMove));
+            // No adapter at all, such as an account not yet paired: a defect of
+            // the setup, not an answer about the server.
+            let why = ctx
+                .missing
+                .clone()
+                .unwrap_or_else(|| "no adapter".to_owned());
+            return Err(RpcError::internal(why));
         };
         let settled = settler.settle(&thread).await;
         let line = Line::new("settle")
