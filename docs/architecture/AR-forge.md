@@ -158,7 +158,7 @@ request, a `not-found` whose `of` is `account` or `source`, or an account
 each of which leaves no ledger to look in, or a reply `unavailable` because
 an identical one still fetches the newest message's headers, which may yet be
 sent ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), [§AR-networks.4](AR-networks.md#4-mail), reading 2026-12-07), `wrong-socket` and `internal` (exit
-70) stay non-zero; ephor
+70) stay non-zero, the others exiting 1 (reading 2026-12-07); ephor
 reads such an exit as uncertainty and keeps the send pending. Every note names
 the operation, what moved, or the account's reason, so the person knows where
 to look.

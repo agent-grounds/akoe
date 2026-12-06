@@ -10,6 +10,7 @@
 //! example.org or example.com and every person is Ana, Bo or Cy.
 
 mod follow_up;
+mod headers;
 mod joins;
 mod kills;
 mod mail;
@@ -101,12 +102,22 @@ pub fn records(fake: &FakeAccount, kind: &str) -> Vec<Value> {
 }
 
 /// Waits up to ten seconds for `done`.
-pub fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+pub fn eventually(what: &str, done: impl FnMut() -> bool) {
+    assert!(within(done), "timed out waiting for {what}");
+}
+
+/// Whether `done` holds within ten seconds: a wait made while the fake holds
+/// a call, so the test releases it before it asserts, rather than leave a
+/// thread waiting on it.
+pub fn within(mut done: impl FnMut() -> bool) -> bool {
     let until = Instant::now() + Duration::from_secs(10);
     while !done() {
-        assert!(Instant::now() < until, "timed out waiting for {what}");
+        if Instant::now() >= until {
+            return false;
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
+    true
 }
 
 /// A seeded mail thread, as a read would have recorded it.
