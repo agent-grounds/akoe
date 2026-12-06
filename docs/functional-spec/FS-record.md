@@ -38,24 +38,26 @@ five messages with the owner's turns in Sent:
 
 | Messages | A cold read, its mail index empty | A warm read, nothing new |
 |---|---|---|
-| 10,000 | 2.3 s | 1.3 s |
-| 100,000 | 26.1 s | 14.0 s |
+| 10,000 | 2.8 s, 560 IMAP commands | 1.6 s, 510 IMAP commands |
+| 100,000 | 29.8 s, 5,510 IMAP commands | 17.7 s, 5,010 IMAP commands |
 
 The scripted IMAP server ran in the test's own process, over loopback, so the
 times bound Akoe's own side. A real server adds a round trip to each of the
-read's commands, about 5,000 for 100,000 messages: at 10 ms a round trip, that
-read passes the 60 seconds a mail block carries, so an account on such a server
-sets its own `timeout_seconds` ([§FS-interfaces.2.3.1](FS-interfaces.md#231-claims-timeouts-and-rooms-where-the-printer-is-silent)).
+read's commands: at 10 ms a round trip, the read of 100,000 messages takes
+about 85 seconds cold and 68 warm, past the 60 seconds a mail block carries, so
+an account on such a server sets its own `timeout_seconds`
+([§FS-interfaces.2.3.1](FS-interfaces.md#231-claims-timeouts-and-rooms-where-the-printer-is-silent)). The read of 10,000 messages stays under 10 seconds either way.
 
 A read searches the server for each id a live thread names that it has not
 found, so one message must not name many. Of a message's `References`, and of
 its `In-Reply-To`, Akoe keeps at most 20 ids, the first and the last 19, as a
 mail client trims a long `References`. So a stranger's mail to the owner whose
 `References` lists 8,000 made-up ids, which fits under a mail server's header
-limit, costs each read a few searches more, not the 2,000 round trips that
-would pass the block's 60 seconds at every refresh (reading 2026-12-07).
+limit, costs each read a few searches more, not 2,000 round trips more, which
+at 10 ms each add 20 seconds to every refresh and take a warm read of about
+60,000 messages past the block's 60 seconds (reading 2026-12-07).
 
-Source: reading 2026-12-06 and 2026-12-07; [§FS-record.1.1](FS-record.md#11-no-listener-and-no-body-store); measured on 2026-12-06 at 578563926e.
+Source: reading 2026-12-06 and 2026-12-07; [§FS-record.1.1](FS-record.md#11-no-listener-and-no-body-store); measured on 2026-12-06 at 2e238d80ab.
 
 ### 1.2 The read is the observation
 

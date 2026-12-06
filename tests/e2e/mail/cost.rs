@@ -115,7 +115,7 @@ fn print(what: &str, r: &Read) {
 
 #[test]
 fn a_reads_imap_commands_grow_by_about_one_for_every_twenty_messages() {
-    // §FS-record.1.1.1: about 5,000 commands for 100,000 messages; at most one per sixteen.
+    // §FS-record.1.1.1: 5,010 to 5,510 commands for 100,000 messages; at most one per sixteen.
     let [(cold_1k, warm_1k), (cold_2k, warm_2k)] = [1000, 2000].map(|n| {
         let mut w = World::with(ImapConfig::default(), ALL_DELIVERED);
         fill(&w, n);
