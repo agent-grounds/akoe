@@ -162,3 +162,22 @@ fn a_label_holding_a_line_break_is_refused_and_nothing_is_sent() {
     assert!(w.peers.smtp.submissions().is_empty());
     assert_eq!(w.peers.imap.log().count("UID MOVE"), 0);
 }
+
+#[test]
+fn an_empty_label_is_refused_and_nothing_is_sent() {
+    // §FS-interfaces.4.5: an empty label names no room, so it admits nothing.
+    let w = World::started();
+    let lead = ["--to", SUPPLIER, "--subject", "Lead 12", "--label", ""];
+    let (code, out) = w.send("lead-12", "Can you quote 40 crates?", &lead);
+    assert_eq!(code, 2, "{out}");
+    assert_eq!(
+        out["stderr"],
+        "mail-me: refused: cannot render the message: the label is empty"
+    );
+    assert!(w.peers.smtp.submissions().is_empty());
+    // The key is free: the same lead without the label goes out once.
+    let lead = ["--to", SUPPLIER, "--subject", "Lead 12"];
+    let (code, out) = w.send("lead-12", "Can you quote 40 crates?", &lead);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(w.peers.smtp.submissions().len(), 1);
+}

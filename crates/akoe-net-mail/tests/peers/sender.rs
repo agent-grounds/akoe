@@ -116,13 +116,20 @@ async fn a_new_mail_takes_its_recipients_and_a_bad_one_is_refused() {
 }
 
 /// A label is written into an IMAP command line on Gmail, which a line break
-/// would end; one holding a control character is refused at rendering, so
-/// nothing is admitted (§AR-networks.4, §AR-ledger.2 step 8).
+/// would end; one holding a control character is refused at rendering, and so
+/// is an empty one, which names no room, so nothing is admitted
+/// (§AR-networks.4.1, §AR-ledger.2 step 8).
 #[tokio::test]
-async fn a_label_holding_a_control_character_is_refused_at_rendering() {
+async fn a_label_holding_a_control_character_or_none_is_refused_at_rendering() {
     let w = World::new().await;
     let sender = w.adapter().sender;
-    for label in ["Leads\r\nA1 UID MOVE 1:* Trash\r\nX", "Leads\n", "Le\0ads"] {
+    let control = "the label holds a control character";
+    for (label, why) in [
+        ("Leads\r\nA1 UID MOVE 1:* Trash\r\nX", control),
+        ("Leads\n", control),
+        ("Le\0ads", control),
+        ("", "the label is empty"),
+    ] {
         let mut op = reply(10);
         op.kind = OperationKind::Send;
         op.context = None;
@@ -136,7 +143,7 @@ async fn a_label_holding_a_control_character_is_refused_at_rendering() {
         });
         assert_eq!(
             sender.render(&op).unwrap_err(),
-            Refusal::Unrenderable("the label holds a control character".into()),
+            Refusal::Unrenderable(why.into()),
             "{label:?}"
         );
     }

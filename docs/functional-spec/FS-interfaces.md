@@ -779,6 +779,10 @@ Source: reading 2026-12-05; [§FS-interfaces.4.4](FS-interfaces.md#44-akoe-wait)
 - On mail, a label holding a control character, such as a line break, is
   refused with `cannot render the message: the label holds a control
   character`, and nothing is admitted (reading 2026-12-06).
+- On mail, an empty label, `--label ""`, names no room, since no part of a
+  room is empty ([§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it)). It is refused with `cannot render the
+  message: the label is empty`, and nothing is admitted or sent (reading
+  2026-12-06).
 
 Source: reading 2026-12-05 and 2026-12-06; [§FS-interfaces.4](FS-interfaces.md#4-the-command-line-for-programs), [§FS-privacy.2.2](FS-privacy.md#22-akoes-own-unix-user).
 

@@ -3,7 +3,8 @@
 //! moved, and a refusal writes nothing (§AR-ledger.2, §AR-ledger.3,
 //! §AR-store.3).
 
-use akoe_ledger::{Admission, Clock, admit, follow_up, mark, record};
+use akoe_daemon::ledger_store::LedgerDb;
+use akoe_ledger::{Admission, Asked, Clock, LedgerStore, LedgerTx, admit, follow_up, mark, record};
 use akoe_model::{Generation, OperationNumber, OperationState, Outcome, Room};
 use akoe_net::send::Attempt;
 use akoe_store::FollowUpKind;
@@ -210,4 +211,33 @@ async fn own_mail_read_back_before_its_outcome_advances_the_thread_once() {
     let again = h.observe_from(k, message_id.as_str(), "owner@example.org", 5, false);
     assert_eq!((again.new, again.generation), (false, None));
     assert_eq!(h.generation(k), Generation(2));
+}
+
+/// A label that names no room, such as an empty one, places nothing: noting
+/// it never fails the transaction, so the Record of an operation the network
+/// accepted and a finding of `sent` never depend on the label's spelling
+/// (§AR-ledger.3.1, §FS-names.3.1).
+#[tokio::test]
+async fn a_label_that_names_no_room_places_nothing_and_fails_no_record() {
+    let mut h = Harness::mail();
+    let mut request = send("order-12", "Ten crates, please.");
+    if let Asked::Send { payload, .. } = &mut request.asked {
+        payload.label = None;
+    }
+    answered(h.press(&request).await);
+    let key = {
+        let tx = h.store.read().unwrap();
+        tx.operation(OperationNumber(1))
+            .unwrap()
+            .unwrap()
+            .conversation
+    };
+    let mut db = LedgerDb::new(&mut h.store, &h.clock, h.side.clone());
+    let mut tx = db.begin().unwrap();
+    tx.note_label(key, "").unwrap();
+    // The Record reads the thread back in the same transaction.
+    assert!(tx.conversation(key).unwrap().is_some());
+    tx.commit().unwrap();
+    let tx = h.store.read().unwrap();
+    assert_eq!(tx.conversation_known(key).unwrap().room, None);
 }

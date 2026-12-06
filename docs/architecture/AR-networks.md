@@ -391,7 +391,9 @@ all four messages.
 - **Labels.** A Gmail label is written into the `UID STORE` command line as a
   quoted string, which carries no CR or LF, so rendering refuses a label
   holding any control character, and a label follow-up never writes one
-  (reading 2026-12-06).
+  (reading 2026-12-06). Rendering also refuses an empty label, which names no
+  room ([§FS-interfaces.4.5](../functional-spec/FS-interfaces.md#45-what-akoe-prints-when-it-fails)), so no operation is admitted whose accepted
+  Record could not note its label (reading 2026-12-06).
 - **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
   SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 

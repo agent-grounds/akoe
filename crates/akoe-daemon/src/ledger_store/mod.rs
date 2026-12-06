@@ -187,10 +187,12 @@ impl LedgerTx for LedgerDbTx<'_> {
         let Some(address) = &self.side.mail_address else {
             return Ok(());
         };
-        let room = Room::Mail {
-            address: address.to_lowercase(),
-            label: label.to_owned(),
-        };
+        let room = Room::mail_label(address, label);
+        if room.to_string().parse::<Room>().is_err() {
+            // §AR-ledger.3.1: a label that spells no room places nothing; the Record still commits.
+            tracing::warn!("conv={} label names no room", key.get());
+            return Ok(());
+        }
         self.tx.set_label_room(key, &room).map_err(rows::fail)?;
         Ok(())
     }

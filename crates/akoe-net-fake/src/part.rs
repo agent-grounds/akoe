@@ -17,7 +17,7 @@ use async_trait::async_trait;
 
 use akoe_model::diagnosis::Refusal;
 use akoe_model::mail::MailHeaders;
-use akoe_model::payload::Identity;
+use akoe_model::payload::{Identity, Payload};
 use akoe_model::{NativeId, Network, Outcome, Scope};
 use akoe_net::cache::ReadCache;
 use akoe_net::conformance::SendFault;
@@ -147,6 +147,12 @@ const HANG_POLL: Duration = Duration::from_millis(5);
 #[async_trait]
 impl Sender for FakePart {
     fn render(&self, op: &Admitted) -> Result<Frozen, Refusal> {
+        if let Payload::Send(p) = &op.payload
+            && p.label.as_deref() == Some("")
+        {
+            // As the mail adapter: an empty label names no room (§AR-networks.4.1).
+            return Err(Refusal::Unrenderable("the label is empty".to_owned()));
+        }
         let mut s = self.synced();
         if let Some(refusal) = s.render_refusals.pop_front() {
             return Err(refusal);
