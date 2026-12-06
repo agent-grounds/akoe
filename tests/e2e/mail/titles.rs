@@ -1,5 +1,6 @@
 //! The rest of a mail thread's shape says what the mail says, and invents
-//! nothing: its title is its current first message's subject; it has no
+//! nothing: its title is its current first message's subject, Akoe's own first
+//! by its `Date` however late its Sent copy is filed; it has no
 //! link; a message's `when` is its `Date`, or its server's receipt where that
 //! is missing or unreadable; members are ordered, and the row moved, by the
 //! server's receipt; the words are the first plain part or else the HTML as
@@ -7,10 +8,17 @@
 //! (§FS-interfaces.3.4); a thread with no subject says so, and a message's
 //! words are whole, line ends included (§FS-interfaces.3.4.1).
 
-use akoe_testkit::Mail;
+use std::time::Duration;
+
+use akoe_testkit::imap::{Action, Fault};
+use akoe_testkit::{ImapConfig, Mail};
 use serde_json::{Value, json};
 
-use super::world::{OWNER, SUPPLIER, World, descriptor, find, ids, messages_of, words};
+use super::world::{
+    ALL_DELIVERED, OWNER, SUPPLIER, World, descriptor, find, from_now, ids, messages_of, to_owner,
+    words,
+};
+use crate::sending::eventually;
 
 fn mail(id: &str, subject: &str, text: &str) -> Mail {
     Mail::new()
@@ -58,6 +66,57 @@ fn the_title_is_the_subject_of_the_current_first_message() {
 }
 
 #[test]
+fn akoes_first_mail_titles_its_thread_however_late_its_sent_copy_is_filed() {
+    // §FS-interfaces.3.4.1: the first message by its place titles the thread, Akoe's own by
+    // its Date, so an auto-reply received before the late filing never takes the title.
+    let mut w = World::with(ImapConfig::default(), ALL_DELIVERED);
+    let refused = Action::No("[OVERQUOTA] try later".into());
+    w.peers.imap.fault(Fault::new("APPEND", refused));
+    w.d.start().unwrap();
+    let crates = ["--to", SUPPLIER, "--subject", "Crates"];
+    let (code, sent) = w.send("crates-1", "How many crates can you sell?", &crates);
+    assert_eq!(code, 0, "{sent}");
+    eventually("the failed filing", || {
+        w.peers.imap.log().count("APPEND") == 1
+    });
+    let data = String::from_utf8_lossy(&w.peers.smtp.submissions()[0].data).into_owned();
+    let id = data
+        .lines()
+        .find_map(|l| l.strip_prefix("Message-ID: "))
+        .expect("the mail carries its Message-ID")
+        .trim()
+        .to_owned();
+    let auto = to_owner(
+        "<auto1@supplier.example.org>",
+        SUPPLIER,
+        "Automatic reply: Crates",
+        "Away.",
+    )
+    .in_reply_to(&id)
+    .references(&id);
+    w.deliver("INBOX", &auto, &from_now(1));
+    let before = w.refresh();
+    assert_eq!(
+        words(find(&before, "k1")),
+        ["How many crates can you sell?", "Away."]
+    );
+    assert_eq!(find(&before, "k1")["title"], "Crates");
+    // The pass after a restart files the copy two seconds after the auto-reply arrived.
+    std::thread::sleep(Duration::from_millis(2100));
+    w.d.restart().unwrap();
+    eventually("the Sent copy", || {
+        let sent = w.peers.imap.folder("Sent");
+        sent.is_some_and(|f| !f.messages.is_empty())
+    });
+    let after = w.refresh();
+    assert_eq!(
+        words(find(&after, "k1")),
+        ["How many crates can you sell?", "Away."]
+    );
+    assert_eq!(find(&after, "k1")["title"], "Crates");
+}
+
+#[test]
 fn a_late_mail_comes_last_and_moves_the_row_whatever_its_date_says() {
     // §FS-interfaces.3.4: `when` is the Date header; order and updated_at the server's receipt.
     let w = World::started();
@@ -91,6 +150,25 @@ fn a_late_mail_comes_last_and_moves_the_row_whatever_its_date_says() {
         ]
     );
     assert_eq!(k1["updated_at"], "2026-12-01T12:00:00Z");
+}
+
+#[test]
+fn a_time_akoe_cannot_hold_leaves_no_read_unfinished() {
+    // §FS-interfaces.3.4.1: a Date past 2262 cannot be read, so `when` is the receipt; a
+    // receipt before 1677, from a broken import, is the earliest Akoe holds, so it comes first.
+    let w = World::started();
+    let future = mail("<t1@supplier.example.org>", "Crates", "From 2300.")
+        .date("Mon, 1 Jan 2300 00:00:00 +0000");
+    let imported = mail("<t2@supplier.example.org>", "Re: Crates", "Imported.")
+        .in_reply_to("<t1@supplier.example.org>")
+        .date("Tue, 01 Dec 2026 10:00:00 +0000");
+    w.deliver("INBOX", &future, "2026-12-01T09:00:00Z");
+    w.deliver("INBOX", &imported, "1601-01-01T00:00:00Z");
+    let answer = w.refresh();
+    let k1 = find(&answer, "k1");
+    assert_eq!(words(k1), ["Imported.", "From 2300."]);
+    assert_eq!(whens(k1), ["2026-12-01T10:00:00Z", "2026-12-01T09:00:00Z"]);
+    assert_eq!(k1["updated_at"], "2026-12-01T09:00:00Z");
 }
 
 #[test]

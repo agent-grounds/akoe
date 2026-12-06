@@ -3,11 +3,14 @@
 //! refused search no empty folder and no copy missing from Sent, a refused
 //! label `STORE` no label set, a refused `CAPABILITY` no server without
 //! `MOVE`, and a refused `LIST` no account without folders
-//! (§AR-networks.4.1, §FS-record.1.2).
+//! (§AR-networks.4.1, §FS-record.1.2). So no command carries what a server
+//! holding RFC 3501 refuses, such as an 8-bit id in a quoted string.
 
+use akoe_model::NativeId;
+use akoe_model::mail::MailLocation;
 use akoe_model::scope::MailSelection;
 use akoe_net::send::{FollowUp, FollowUpKind};
-use akoe_net::{Adapter, Sender, Settle, Settler};
+use akoe_net::{Adapter, Sender, Settle, Settler, ThreadRef};
 use akoe_net_mail::Server;
 use akoe_net_mail::pairing::{self, PairFailure};
 use akoe_testkit::imap::{Action, Fault};
@@ -163,4 +166,112 @@ async fn a_refused_list_fails_pairing_rather_than_offer_no_folder() {
         let e = pairing::verify(&w.settings()).await.unwrap_err();
         assert_eq!(e, PairFailure::Unfinished("a step was refused".into()));
     }
+}
+
+/// Spam to the owner whose ids hold 8-bit bytes: a raw UTF-8 `Message-ID`,
+/// a Latin-1 one, which mail-parser reads with U+FFFD in place of each byte,
+/// and a reply whose `References` names the Latin-1 one.
+fn spam(w: &World) -> [u32; 3] {
+    let mail = |head: &[u8]| -> Vec<u8> {
+        let mut m = head.to_vec();
+        m.extend_from_slice(
+            b"From: offers@spam.example.org\r\nTo: owner@example.org\r\n\
+              Subject: Offer\r\nDate: Tue, 10 Nov 2026 09:00:00 +0000\r\n\
+              Content-Type: text/plain\r\n\r\nBuy now.\r\n",
+        );
+        m
+    };
+    [
+        w.imap.deliver(
+            "INBOX",
+            mail("Message-ID: <123@m\u{fc}nchen.example.org>\r\n".as_bytes()),
+            "2026-11-10T09:00:01Z",
+        ),
+        w.imap.deliver(
+            "INBOX",
+            mail(b"Message-ID: <\xe9t\xe9@spam.example.org>\r\n"),
+            "2026-11-10T09:00:02Z",
+        ),
+        w.imap.deliver(
+            "INBOX",
+            mail(
+                b"Message-ID: <s3@spam.example.org>\r\n\
+                  In-Reply-To: <\xe9t\xe9@spam.example.org>\r\n\
+                  References: <\xe9t\xe9@spam.example.org>\r\n",
+            ),
+            "2026-11-10T09:00:03Z",
+        ),
+    ]
+}
+
+/// Every command the peer logged is 7-bit: none wrote an 8-bit id into a
+/// quoted string, which RFC 3501 section 9 does not allow.
+fn all_seven_bit(w: &World) {
+    let lines = w.log().lines();
+    assert!(lines.iter().all(|l| l.is_ascii()), "{lines:#?}");
+}
+
+/// An id holding a byte past 7-bit is never searched for, as a digest is not:
+/// a quoted string carries none, and a server holding to that refuses the
+/// search, which would fail every read of the folder until the spam left it.
+/// The read completes the threads from what it listed; settle finds such a
+/// message only through the index, and the header fetch reads none
+/// (§AR-networks.4.1).
+#[tokio::test]
+async fn an_id_with_eight_bit_bytes_is_never_searched_for() {
+    let w = World::new().await;
+    let [a, b, c] = spam(&w);
+    let filtered = scope(Some("2026-11-05"), MailSelection::Filtered);
+    let o = observe_fresh(&w, &filtered).await.unwrap();
+    let mut threads: Vec<Vec<String>> = o
+        .conversations
+        .iter()
+        .map(|c| c.messages.iter().map(|m| m.native_id.to_string()).collect())
+        .collect();
+    threads.sort();
+    assert_eq!(
+        threads,
+        [
+            vec!["<123@m\u{fc}nchen.example.org>".to_owned()],
+            vec![
+                "<\u{fffd}t\u{fffd}@spam.example.org>".to_owned(),
+                "<s3@spam.example.org>".to_owned()
+            ],
+        ]
+    );
+    all_seven_bit(&w);
+    let latin: NativeId = "<\u{fffd}t\u{fffd}@spam.example.org>".parse().unwrap();
+    let thread = |indexed: Vec<MailLocation>| ThreadRef {
+        message_ids: vec![latin.clone(), "<s3@spam.example.org>".parse().unwrap()],
+        indexed,
+        ..crate::settle::thread(Vec::new())
+    };
+    let mut settler = w.adapter().settler;
+    let s = settler.settle(&thread(Vec::new())).await;
+    assert_eq!(
+        s,
+        Settle::Failed("the thread's messages are not in the mail index".into())
+    );
+    all_seven_bit(&w);
+    let inbox = |uid| MailLocation {
+        folder: "INBOX".into(),
+        uidvalidity: 7,
+        uid,
+    };
+    let s = settler.settle(&thread(vec![inbox(b), inbox(c)])).await;
+    assert_eq!(s, Settle::Settled);
+    let left: Vec<u32> = w
+        .imap
+        .folder("INBOX")
+        .unwrap()
+        .messages
+        .iter()
+        .map(|m| m.uid)
+        .collect();
+    assert_eq!(left, [a]);
+    let mut sender = w.adapter().sender;
+    let eai: NativeId = "<123@m\u{fc}nchen.example.org>".parse().unwrap();
+    assert!(sender.headers_of(&eai).await.is_err());
+    assert_eq!(sender.words_of(&eai).await, None);
+    all_seven_bit(&w);
 }

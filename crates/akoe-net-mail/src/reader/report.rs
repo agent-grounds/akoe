@@ -28,7 +28,7 @@ use crate::headers::native_id;
 /// How many bodies one fetch asks for.
 const BODY_CHUNK: usize = 20;
 
-/// The author of a message with no usable `From`.
+/// The author of a message with no usable `From`, which names no one (§FS-names.4.4.1).
 const NO_FROM: &str = "(no-from)";
 
 enum Kind {

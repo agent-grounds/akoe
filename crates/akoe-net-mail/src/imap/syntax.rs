@@ -1,6 +1,7 @@
 //! How a command's arguments are written: a compact UID set, and a quoted
 //! string that can never end the command line it is written into (RFC 3501
-//! section 9, §AR-networks.4.1).
+//! section 9, §AR-networks.4.1). An id in a quoted string is 7-bit, since that
+//! grammar's `QUOTED-CHAR` is, and a server holding to it refuses the command.
 
 use akoe_model::NativeId;
 
@@ -32,10 +33,11 @@ fn escaped(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// A native id as an IMAP quoted string; a native id holds no control
-/// character, so it cannot end the command line it is written into.
-pub(crate) fn quote_id(id: &NativeId) -> String {
-    escaped(id.as_str())
+/// A native id as an IMAP quoted string, or `None` where it holds a byte
+/// past 7-bit, which a quoted string does not carry; a native id holds no
+/// control character, so it cannot end the command line it is written into.
+pub(crate) fn quote_id(id: &NativeId) -> Option<String> {
+    id.as_str().is_ascii().then(|| escaped(id.as_str()))
 }
 
 /// Text as an IMAP quoted string, or `None` where it holds a control
@@ -55,7 +57,9 @@ mod tests {
         assert_eq!(uid_set(&[7]), "7");
         assert_eq!(quote("<a\"1@x>").unwrap(), "\"<a\\\"1@x>\"");
         let id: NativeId = "<a\"1@x>".parse().unwrap();
-        assert_eq!(quote_id(&id), "\"<a\\\"1@x>\"");
+        assert_eq!(quote_id(&id).unwrap(), "\"<a\\\"1@x>\"");
+        let eai: NativeId = "<1@m\u{fc}nchen.example.org>".parse().unwrap();
+        assert_eq!(quote_id(&eai), None, "§AR-networks.4.1: 7-bit only");
     }
 
     #[test]

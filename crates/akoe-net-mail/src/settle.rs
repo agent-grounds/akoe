@@ -8,7 +8,8 @@
 //! `UID SEARCH HEADER Message-ID` for each `Message-ID` the record holds. A
 //! thread with nothing left to move, as those searches show, is `Settled`
 //! without a command, so a repeat is success. A message known by a digest
-//! alone is found only by the index, so such a thread is `Failed` only where
+//! alone, or by an id no search may name, is found only by the index, so such
+//! a thread is `Failed` only where
 //! the index locates none of it: no row in a folder settle moves from, under
 //! its UIDVALIDITY, nor in Sent or the archive (§AR-networks.4.1). A server without `MOVE` is
 //! refused rather than served by `COPY` and `EXPUNGE`, and `MOVE` carries
@@ -21,7 +22,7 @@ use akoe_model::diagnosis::SettleRefusal;
 use akoe_net::settle::{Settle, ThreadRef};
 
 use crate::MoveKnown;
-use crate::headers::is_digest;
+use crate::headers::searchable;
 use crate::imap::{Imap, ImapError, quote_id};
 use crate::settings::{MailSettings, Server};
 
@@ -41,11 +42,13 @@ fn not_indexed() -> Settle {
     Settle::Failed("the thread's messages are not in the mail index".to_owned())
 }
 
-/// `OR`ed `HEADER Message-ID` searches for `ids`.
+/// `OR`ed `HEADER Message-ID` searches for `ids`, leaving out an id a quoted
+/// string cannot carry.
 fn ids_query(ids: &[&NativeId]) -> String {
     let keys: Vec<String> = ids
         .iter()
-        .map(|id| format!("HEADER Message-ID {}", quote_id(id)))
+        .filter_map(|id| quote_id(id))
+        .map(|q| format!("HEADER Message-ID {q}"))
         .collect();
     let mut q = keys.last().cloned().unwrap_or_default();
     for k in keys.iter().rev().skip(1) {
@@ -106,9 +109,9 @@ async fn run(
     let searchable: Vec<&NativeId> = thread
         .message_ids
         .iter()
-        .filter(|id| !is_digest(id))
+        .filter(|id| searchable(id))
         .collect();
-    // Only the index can find a message without a Message-ID: a row where
+    // Only the index can find a message no search may name (§AR-networks.4.1): a row where
     // settle leaves messages, Sent or the archive, shows one already there.
     let digests = searchable.len() < thread.message_ids.len();
     if digests && thread.indexed.is_empty() {

@@ -4,7 +4,8 @@
 //!
 //! Addresses are kept in lower case. A message with no usable `Message-ID`
 //! gets a digest of its `Date`, `From`, `To`, `Cc`, `Subject` and
-//! `RFC822.SIZE`, which moving it between folders does not change.
+//! `RFC822.SIZE`, which moving it between folders does not change. A `Date`
+//! the record cannot hold is one that cannot be read (§AR-networks.4.1).
 
 use mail_parser::{Address, HeaderValue, MessageParser};
 use sha2::{Digest, Sha256};
@@ -25,9 +26,35 @@ pub(crate) fn fetch_items(sent: bool) -> String {
     format!("(UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS ({FIELDS}{bcc})])")
 }
 
+/// The nanoseconds since the Unix epoch a time the record holds is written as:
+/// a 64-bit count, from 1677-09-21 to 2262-04-11 (§AR-store.2).
+const HELD: std::ops::RangeInclusive<i128> = (i64::MIN as i128)..=(i64::MAX as i128);
+
+/// The time `nanos` after the Unix epoch, or none where the record cannot
+/// hold it, as for a `Date` that cannot be read (§AR-networks.4.1).
+pub(crate) fn held(nanos: i128) -> Option<Timestamp> {
+    HELD.contains(&nanos)
+        .then(|| Timestamp::from_unix_nanos(nanos))
+        .flatten()
+}
+
+/// The time the record holds nearest to `nanos` after the Unix epoch, for an
+/// `INTERNALDATE` outside the span (§AR-networks.4.1).
+pub(crate) fn nearest_held(nanos: i128) -> Timestamp {
+    let n = nanos.clamp(*HELD.start(), *HELD.end());
+    Timestamp::from_unix_nanos(n).expect("a 64-bit count of nanoseconds is a time")
+}
+
 /// Whether `id` is a digest Akoe made, which no server search can find.
 pub(crate) fn is_digest(id: &NativeId) -> bool {
     id.as_str().starts_with(DIGEST_PREFIX)
+}
+
+/// Whether a server search may name `id`: not a digest, and 7-bit, since a
+/// quoted string carries nothing else and a server holding to that refuses
+/// the search (§AR-networks.4.1).
+pub(crate) fn searchable(id: &NativeId) -> bool {
+    !is_digest(id) && id.as_str().is_ascii()
 }
 
 fn addresses(a: Option<&Address<'_>>) -> Vec<String> {
@@ -93,7 +120,7 @@ pub(crate) fn parse(bytes: &[u8], sent: bool) -> Parsed {
     let date = m
         .date()
         .filter(|d| d.is_valid())
-        .and_then(|d| Timestamp::from_unix_nanos(i128::from(d.to_timestamp()) * 1_000_000_000));
+        .and_then(|d| held(i128::from(d.to_timestamp()) * 1_000_000_000));
     let precedence = m.header_raw("Precedence").unwrap_or_default();
     let bulk = m.header_raw("List-Id").is_some()
         || m.header_raw("List-Unsubscribe").is_some()
@@ -217,6 +244,25 @@ mod tests {
         assert!(!p.bulk);
         assert!(p.bcc.is_empty());
         assert_eq!(parse(HEAD, true).bcc, vec!["hidden@example.org"]);
+    }
+
+    #[test]
+    fn a_date_the_record_cannot_hold_is_read_as_missing() {
+        // §AR-networks.4.1: a time past 2262-04-11 is no 64-bit count of nanoseconds.
+        for (date, held) in [
+            ("Mon, 1 Jan 2300 00:00:00 +0000", None),
+            (
+                "Fri, 11 Apr 2262 00:00:00 +0000",
+                Some("2262-04-11T00:00:00Z"),
+            ),
+        ] {
+            let p = parse(format!("Date: {date}\r\n\r\n").as_bytes(), false);
+            assert_eq!(p.date.map(|d| d.to_string()).as_deref(), held, "{date}");
+        }
+        assert_eq!(
+            nearest_held(-12_000_000_000_000_000_000).to_string(),
+            "1677-09-21T00:12:43.145224192Z"
+        );
     }
 
     #[test]

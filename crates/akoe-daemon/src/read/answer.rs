@@ -43,19 +43,30 @@ pub struct Answering<'a> {
     pub provenance: bool,
 }
 
-/// One unit's members as shown, with when the unit last moved.
+/// One unit's members as shown, with when the unit last moved and, for mail
+/// just read, the subject of its first member, which titles it.
 struct Shown {
     members: Vec<Member>,
     updated_at: Option<Timestamp>,
+    subject: Option<String>,
 }
 
-/// One member as shown: its view, what reasons read of it, and its place,
-/// a tie in its time broken by its native id (§AR-forge.2.1).
+/// One member as shown: its view, what reasons read of it, its place, a tie
+/// in its time broken by its native id (§AR-forge.2.1), and its subject's source.
 struct Member {
     view: MessageView,
     addresses_owner: bool,
     order: Option<Timestamp>,
     native: String,
+    subject: Subject,
+}
+
+/// Where a mail member's subject is read from.
+enum Subject {
+    /// A message the read found: the mail index, which the read refilled.
+    Indexed(NativeId),
+    /// Akoe's own mail no read has shown: its frozen bytes.
+    Own(Option<String>),
 }
 
 /// The unit's members: for mail, those this read found plus Akoe's own
@@ -98,6 +109,7 @@ fn shown(
             addresses_owner: addresses,
             order,
             native: m.native_id.as_str().to_owned(),
+            subject: Subject::Indexed(m.native_id.clone()),
         });
     }
     if read.is_some() {
@@ -107,9 +119,21 @@ fn shown(
         Some(_) => members.iter().filter_map(|m| m.order).max(),
         None => unit.updated_at,
     };
+    // The first member by its place titles a mail thread, Akoe's own by its Date
+    // whether or not its Sent copy is filed (§FS-interfaces.3.4.1, §AR-forge.2.1).
+    let first = members.first().filter(|_| read.is_some());
+    let subject = match first.map(|m| &m.subject) {
+        Some(Subject::Own(s)) => s.clone(),
+        Some(Subject::Indexed(id)) => match tx.mail_rows_of(id).map_err(failed)?.first() {
+            Some(row) => row.headers.subject.clone(),
+            None => found.and_then(|f| f.name.clone()),
+        },
+        None => None,
+    };
     Ok(Shown {
         members,
         updated_at,
+        subject,
     })
 }
 
@@ -143,11 +167,11 @@ fn own_unshown(
             continue;
         };
         let back = op.frozen.as_deref().and_then(akoe_net_mail::read_back);
-        let (at, text) = match back {
-            Some(back) => (back.when, back.words),
+        let (at, text, subject) = match back {
+            Some(back) => (back.when, back.words, back.subject),
             None => match payload {
-                Payload::Reply { text } => (at, text.clone()),
-                Payload::Send(s) => (at, s.body.clone()),
+                Payload::Reply { text } => (at, text.clone(), None),
+                Payload::Send(s) => (at, s.body.clone(), s.subject.clone()),
             },
         };
         let view = MessageView {
@@ -186,6 +210,7 @@ fn own_unshown(
                 addresses_owner: false,
                 order: Some(at),
                 native,
+                subject: Subject::Own(subject),
             },
         );
     }
@@ -260,7 +285,7 @@ fn reasons(room: Option<&Room>, members: &[Member]) -> Vec<Reason> {
     out
 }
 
-/// The unit's title: stored for a chat unit, the subject just read for mail,
+/// The unit's title: stored for a chat unit, for mail its first member's subject,
 /// else its first message's first line (§FS-interfaces.3.4).
 fn title_of(
     unit: &UnitRecord,
@@ -272,7 +297,7 @@ fn title_of(
         return t.clone();
     }
     if conv.venue == ConversationVenue::MailThread {
-        return title::mail(found.and_then(|f| f.name.as_deref()));
+        return title::mail(s.subject.as_deref());
     }
     if let Some(name) = found.and_then(|f| f.name.as_deref()) {
         return name.to_owned();

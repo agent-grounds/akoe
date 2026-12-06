@@ -5,6 +5,7 @@
 //! world they share is [`world`].
 
 mod activation;
+mod authors;
 mod cost;
 mod deleted;
 mod five_cases;

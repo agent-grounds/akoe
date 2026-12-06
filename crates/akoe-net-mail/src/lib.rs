@@ -43,25 +43,28 @@ use akoe_net::settle::{Settle, ThreadRef};
 pub use settings::{Endpoint, Login, MailFolders, MailSettings, Secret, Security, Server, Trust};
 
 /// Akoe's own accepted mail as a read will report its Sent copy, which holds
-/// its frozen bytes: its `when`, the `Date` it was rendered with, and its
-/// words, decoded as every read decodes them (§AR-networks.4,
-/// §FS-interfaces.3.4.1).
+/// its frozen bytes: its `when`, the `Date` it was rendered with, its words,
+/// decoded as every read decodes them, and its subject, which titles a thread
+/// it is first in (§AR-networks.4, §FS-interfaces.3.4.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadBack {
     /// The `Date` header.
     pub when: akoe_model::Timestamp,
     /// The words.
     pub words: String,
+    /// The `Subject` header.
+    pub subject: Option<String>,
 }
 
 /// What a read will report of the frozen bytes `frozen` once their Sent copy
 /// is read, so the message is reported the same before and after; none where
 /// they are no mail with a readable `Date`.
 pub fn read_back(frozen: &[u8]) -> Option<ReadBack> {
-    let when = headers::parse(frozen, true).date?;
+    let parsed = headers::parse(frozen, true);
     Some(ReadBack {
-        when,
+        when: parsed.date?,
         words: body::parse(frozen).words,
+        subject: parsed.headers.subject,
     })
 }
 

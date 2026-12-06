@@ -356,11 +356,19 @@ all four messages.
 - **Rooms.** The reader reports every mail thread as direct. Whether a thread
   is in a label room is the actor's, from the record ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)), since a
   plain IMAP server has no labels. A thread's venue name is its first message's
-  `Subject`.
+  `Subject` by `INTERNALDATE`; the title the actor gives the thread follows
+  each member's place instead ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07).
 - **Digest.** A message with no `Message-ID` is known as `akoe-digest:` and 32
   hex digits, the first 128 bits of SHA-256 over the length-prefixed fields,
   its addresses in lower case. A digest is never searched for on the server,
   and never written into a reply's `In-Reply-To` or `References`.
+- **8-bit ids.** An id holding a byte past 7-bit, a raw UTF-8 `Message-ID` or
+  one whose stray bytes were read as U+FFFD, is never searched for either,
+  completion, settle and the header and words reads alike: a quoted string
+  carries 7-bit only (RFC 3501 section 9), and a server holding to that
+  answers `BAD`, which would leave every read of the folder unfinished until
+  the message left it. Such a message is found as a digest is, through the
+  listing and the index (reading 2026-12-07).
 - **Retired threads** (step 4). An inbound message new to the store is one
   present on the server whose id is not among the thread's ids in the record
   and whose `From` is not one of the owner's identities. A retired thread with
@@ -398,6 +406,13 @@ all four messages.
   holds the moved UIDs under the incoming folder's UIDVALIDITY until the next
   read. A second settle before then moves those absent UIDs, which moves
   nothing, and answers `Settled`.
+- **Times.** The record keeps a time as a 64-bit count of nanoseconds since
+  the Unix epoch, which holds 1677-09-21 to 2262-04-11, and a row it cannot
+  write fails the whole header fetch it came in. So a `Date` header outside
+  that span is read as missing, as one that does not parse is, and an
+  `INTERNALDATE` outside it as the span's nearest end, rather than leave every
+  read of the folder unfinished while the message is there
+  ([§FS-interfaces.3.4.1](../functional-spec/FS-interfaces.md#341-titles-links-and-words-where-the-list-is-silent), reading 2026-12-07).
 - **Steps.** Each network step, a connection, a handshake, a command, may take
   20 seconds before it counts as not finished; the `QUIT` or `LOGOUT` that
   ends a session is a step too, and one unanswered changes no outcome
@@ -430,7 +445,7 @@ all four messages.
 - **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
   SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 
-Source: reading 2026-12-05 and 2026-12-06; [§AR-networks.4](AR-networks.md#4-mail), [§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room), [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act), [§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act).
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; [§AR-networks.4](AR-networks.md#4-mail), [§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room), [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act), [§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act).
 
 ## 5. Slack, Discord and Matrix
 
