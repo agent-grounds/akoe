@@ -2,8 +2,9 @@
 //! `"reasons": []` whoever it is addressed to (§FS-names.3.2); a label the
 //! sender applies with `akoe send --label` makes its thread a room, read
 //! from Akoe's own record with no label act at the server, set by the first
-//! such operation, and carrying the owner's part in it as reasons
-//! (§FS-names.3.3, §FS-names.3.2).
+//! such operation, and carrying the owner's part in it as reasons, while the
+//! project that sent stays provenance (§FS-names.3.3, §FS-names.3.2,
+//! §FS-names.3.4).
 
 use akoe_testkit::Mail;
 use serde_json::{Value, json};
@@ -97,6 +98,13 @@ fn a_label_the_sender_applies_puts_the_thread_and_the_reply_in_its_room() {
     assert_eq!(words(k1).last().map(String::as_str), Some("€4 a crate."));
     // The owner wrote its first message, and the supplier's reply names the owner in To.
     assert_eq!(reasons(k1), ["authored", "in-thread", "mentioned"]);
+    // §FS-names.3.4: the label places the thread; the project that sent is provenance only.
+    assert!(!k1.to_string().contains("crop-warden"), "{k1}");
+    let thread = w.akoe_json(&["thread", "--account", "mail-me", "k1"]);
+    assert_eq!(
+        thread["units"][0]["messages"][0]["as"], "crop-warden",
+        "{thread:#}"
+    );
     // A later operation with another label does not move the thread.
     let file = w.d.home().join("again.txt");
     std::fs::write(&file, "Forty, then.").unwrap();

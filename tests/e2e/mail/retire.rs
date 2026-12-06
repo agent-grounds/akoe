@@ -8,6 +8,18 @@ use akoe_testkit::Mail;
 
 use super::world::{OWNER, SUPPLIER, World, from_now, ids, to_owner, words};
 
+/// Whether the UID set of the `UID FETCH` line `line` names `uid`.
+fn names_uid(line: &str, uid: u32) -> bool {
+    let set = line.split_whitespace().nth(2).unwrap_or_default();
+    set.split(',').any(|part| match part.split_once(':') {
+        Some((a, b)) => {
+            let (a, b) = (a.parse().unwrap_or(0), b.parse().unwrap_or(u32::MAX));
+            (a.min(b)..=a.max(b)).contains(&uid)
+        }
+        None => part.parse() == Ok(uid),
+    })
+}
+
 #[test]
 fn a_retired_thread_leaves_the_answer_until_someone_else_writes_in_it() {
     // §FS-record.4.1: retirement is a person's act on one unit, undone by an inbound change.
@@ -24,7 +36,13 @@ fn a_retired_thread_leaves_the_answer_until_someone_else_writes_in_it() {
     assert_eq!(ids(&w.refresh()), ["k1", "k2"]);
     let (code, out, err) = w.akoe(&["retire", "mail-me:k1"]);
     assert_eq!(code, 0, "{out}{err}");
+    let before = w.peers.imap.log().0.len();
     assert_eq!(ids(&w.refresh()), ["k2"]);
+    // §FS-record.1.1: the read fetches the words only of what is not retired.
+    let read = w.peers.imap.log().lines().split_off(before);
+    let bodies: Vec<&String> = read.iter().filter(|l| l.contains("BODY.PEEK[]")).collect();
+    assert!(!bodies.is_empty(), "{read:?}");
+    assert!(bodies.iter().all(|l| !names_uid(l, uid)), "{bodies:?}");
     let thread = w.akoe_json(&["thread", "--account", "mail-me", "k1"]);
     assert_eq!(thread["units"][0]["retired"], true, "{thread:#}");
     // Nothing changed in the remote mailbox.
