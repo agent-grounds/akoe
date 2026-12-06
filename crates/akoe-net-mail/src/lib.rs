@@ -32,6 +32,7 @@ use async_trait::async_trait;
 
 use akoe_model::diagnosis::Refusal;
 use akoe_model::mail::{MailHeaders, MailIndexRow};
+use akoe_model::message::ObservedMessage;
 use akoe_model::{NativeId, PersonId, Scope};
 use akoe_net::adapter::{Adapter, AdapterSet, Reader, Sender, Settler};
 use akoe_net::cache::ReadCache;
@@ -81,6 +82,16 @@ pub fn speaking_copy<'a>(
         let in_sent = sent == Some(r.location.folder.as_str());
         headers::own_rank(r, in_sent, &owner)
     })
+}
+
+/// Whether a read reported `m` from the copy `row`: its author, its time and
+/// its server's receipt are that copy's, as the read takes them
+/// (§AR-networks.4.1). Copies that share all three are one delivery filed
+/// twice, and read the same.
+pub fn reported_from(row: &MailIndexRow, m: &ObservedMessage) -> bool {
+    m.received_at == Some(row.internal_date)
+        && m.sent_at == row.date.unwrap_or(row.internal_date)
+        && m.author == reader::author(row)
 }
 
 /// What the adapter last learned of the server's `MOVE`: 0 while unknown.

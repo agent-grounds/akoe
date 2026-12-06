@@ -126,9 +126,11 @@ messages and the descriptor.
   the frozen bytes carry no readable `Date`, its acceptance time stands in.
 - A mail thread's title is taken by the actor, from the first member by that
   place: the subject the mail index holds for a message the read found, from
-  the copy the read reports it from ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)), and
-  for Akoe's own mail, the `Subject` of its frozen bytes, or where no read
-  has shown it and they cannot be read the request's (reading 2026-12-07). The reader's
+  the copy the read reports it from ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)), the one whose author,
+  `Date` and `INTERNALDATE` the read reported, never another folder's copy
+  of it; and for Akoe's own mail, the `Subject` of its frozen bytes, or
+  where no read has shown it and they cannot be read the request's (reading
+  2026-12-07). The reader's
   venue name, the subject of its first message by `INTERNALDATE`, stands in
   only where the index holds no row of that member.
 

@@ -280,15 +280,9 @@ fn message(
         .find(|r| sent.contains(&r.location.folder))
         .map(|r| r.bcc.clone())
         .unwrap_or_default();
-    let author: PersonId = row
-        .headers
-        .from
-        .first()
-        .and_then(|f| f.parse().ok())
-        .unwrap_or_else(|| NO_FROM.parse().expect("a valid person id"));
     ObservedMessage {
         native_id: id.clone(),
-        author,
+        author: author(row),
         author_name: body.and_then(|b| b.author_name.clone()),
         sent_at: row.date.unwrap_or(row.internal_date),
         received_at: Some(row.internal_date),
@@ -305,4 +299,13 @@ fn message(
             bcc,
         }),
     }
+}
+
+/// A copy's author, its first `From`, or one that names no one.
+pub(crate) fn author(row: &MailIndexRow) -> PersonId {
+    row.headers
+        .from
+        .first()
+        .and_then(|f| f.parse().ok())
+        .unwrap_or_else(|| NO_FROM.parse().expect("a valid person id"))
 }

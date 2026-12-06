@@ -19,6 +19,8 @@ mod list;
 mod plan;
 mod report;
 
+pub(crate) use report::author;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use akoe_model::NativeId;
