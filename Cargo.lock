@@ -38,6 +38,7 @@ dependencies = [
  "akoe-daemon",
  "akoe-model",
  "akoe-rpc",
+ "akoe-store",
  "akoe-testkit",
  "jsonschema",
  "serde_json",
@@ -87,6 +88,7 @@ dependencies = [
  "akoe-units",
  "async-trait",
  "clap",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "tempfile",
@@ -218,6 +220,7 @@ name = "akoe-testkit"
 version = "0.1.0"
 dependencies = [
  "akoe-model",
+ "akoe-net-fake",
  "akoe-rpc",
  "jsonschema",
  "rcgen",

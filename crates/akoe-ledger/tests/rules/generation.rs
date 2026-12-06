@@ -1,6 +1,7 @@
 //! The generation advances once per fact, in the same transaction as the fact
 //! (§AR-ledger.5, §FS-sending.4).
 
+use akoe_ledger::{Admission, Clock, mark, record};
 use akoe_model::Generation;
 use akoe_net::send::Attempt;
 
@@ -59,6 +60,34 @@ async fn akoes_own_message_read_back_moves_nothing() {
     );
     assert_eq!(back, None);
     assert_eq!(h.store.generation(k), Generation(4));
+}
+
+/// §AR-ledger.5.1: Akoe's own message read back before its outcome is
+/// recorded is that message's first observation and advances the generation;
+/// the acceptance recorded after it advances nothing, so the message counts
+/// once.
+#[tokio::test]
+async fn own_message_read_back_before_its_outcome_counts_once() {
+    let mut h = Harness::mail(7);
+    let k = h.store.thread_at(3);
+    let Admission::Admitted { number, .. } = h.admit(&reply(k, 3, "Thanks, confirmed.")) else {
+        panic!("not admitted");
+    };
+    let frozen = mark(&mut h.store, number, h.clock.now()).unwrap();
+    let message_id = frozen.native_id.clone().unwrap();
+    let back = h.store.observe(
+        k,
+        message_id.as_str(),
+        "owner@example.org",
+        t("2026-10-13T14:00:01Z"),
+        None,
+        None,
+    );
+    assert_eq!(back, Some(Generation(4)));
+    let accepted = Attempt::Accepted { network_id: None };
+    record(&mut h.store, &h.account, number, &accepted, h.clock.now()).unwrap();
+    assert_eq!(h.store.generation(k), Generation(4));
+    assert_eq!(h.store.op(7).advanced_to, None);
 }
 
 /// §FS-sending.4: the read-back of an operation that is `unknown` is no

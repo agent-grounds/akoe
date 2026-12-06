@@ -8,8 +8,11 @@
 //! refusal writes nothing (§AR-ledger.2); its commits never check the record
 //! quota, which admission compares itself, and which the Mark, the Record and
 //! a follow-up are exempt from (§AR-store.5). Akoe's own chat message is
-//! placed by the cutter in the Record transaction (§AR-ledger.3).
+//! placed by the cutter in the Record transaction (§AR-ledger.3). An observed
+//! message is recorded through [`observe::message`], which takes its
+//! generation from the ledger's rule (§AR-ledger.5).
 
+pub mod observe;
 mod own;
 mod rows;
 
@@ -58,6 +61,14 @@ pub struct LedgerDbTx<'t> {
     tx: Tx<'t>,
     clock: &'t dyn Clock,
     side: &'t AccountSide,
+}
+
+impl<'t> LedgerDbTx<'t> {
+    /// The store transaction underneath, for the writes of the same
+    /// transaction that are not the ledger's, such as an observation's rows.
+    pub fn store(&self) -> &Tx<'t> {
+        &self.tx
+    }
 }
 
 impl LedgerStore for LedgerDb<'_> {

@@ -3,8 +3,10 @@
 //!
 //! The rules live in `akoe-ledger`; these calls are its transactions' writes,
 //! and each refuses a change the operation's state does not allow, so an
-//! outcome is never changed (§AR-ledger.1). The ledger is record: an identity
-//! reset, a retirement and a purge leave it untouched.
+//! outcome is never changed (§AR-ledger.1). Whether an acceptance or a finding
+//! advances the generation is the ledger's to decide too (§AR-ledger.5): these
+//! calls record the generation they are given. The ledger is record: an
+//! identity reset, a retirement and a purge leave it untouched.
 
 use akoe_model::payload::{Identity, Payload};
 use akoe_model::{
@@ -131,10 +133,9 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// The record: writes the outcome and the network's id, and on `accepted`
-    /// advances the conversation and returns the generation the acceptance
-    /// recorded (§AR-ledger.3 step 3), unless a message correlated with the
-    /// operation already advanced it.
+    /// The record: writes the outcome and the network's id (§AR-ledger.3 step
+    /// 3), and `advanced`, the generation the ledger advanced the conversation
+    /// to for an acceptance, or none where it advanced nothing (§AR-ledger.5).
     pub fn record_outcome(
         &self,
         number: OperationNumber,
@@ -142,9 +143,13 @@ impl Tx<'_> {
         network_id: Option<&NativeId>,
         diagnosis: Option<&str>,
         at: Timestamp,
-    ) -> Result<Option<Generation>> {
+        advanced: Option<Generation>,
+    ) -> Result<()> {
         let state = OperationState::from(outcome);
         let op = self.move_state(number, state)?;
+        if advanced.is_some() && outcome != Outcome::Accepted {
+            return Err(StoreError::Conflict("only an acceptance advances"));
+        }
         let seq = self.next_seq()?;
         self.conn().execute(
             "UPDATE operation SET state = ?1, outcome_at = ?2, network_id = ?3, diagnosis = ?4,
@@ -159,13 +164,9 @@ impl Tx<'_> {
                 i(number.0)
             ],
         )?;
-        let advanced = if outcome == Outcome::Accepted && !self.message_advanced(number)? {
-            Some(self.advance_for(number, op.conversation)?)
-        } else {
-            None
-        };
+        self.note_advanced(number, op.conversation, advanced)?;
         tracing::info!(conv = op.conversation.0, op = number.0, outcome = %outcome, "outcome recorded");
-        Ok(advanced)
+        Ok(())
     }
 
     /// Recovery before the sockets open, in one transaction: `attempting`
@@ -193,9 +194,9 @@ impl Tx<'_> {
     }
 
     /// Records a person's finding on an `unknown` operation with no finding,
-    /// with the evidence it was made on. `sent` advances the generation,
-    /// unless a message correlated with the operation already did; `not-sent`
-    /// does not (§AR-ledger.6).
+    /// with the evidence it was made on, and `advanced`, the generation the
+    /// ledger advanced the conversation to for a `sent`, or none
+    /// (§AR-ledger.5, §AR-ledger.6).
     pub fn resolve(
         &self,
         number: OperationNumber,
@@ -203,7 +204,8 @@ impl Tx<'_> {
         by_uid: u32,
         evidence: Option<&str>,
         at: Timestamp,
-    ) -> Result<Option<Generation>> {
+        advanced: Option<Generation>,
+    ) -> Result<()> {
         let op = self.operation_known(number)?;
         if op.state != OperationState::Unknown || op.finding.is_some() {
             return Err(StoreError::State {
@@ -212,39 +214,41 @@ impl Tx<'_> {
                 finding: op.found(),
             });
         }
+        if advanced.is_some() && finding != Finding::Sent {
+            return Err(StoreError::Conflict("only a finding of sent advances"));
+        }
         self.conn().execute(
             "UPDATE operation SET finding = ?1, finding_at = ?2, finding_by = ?3, evidence = ?4
              WHERE number = ?5",
             params![W(finding), T(at), by_uid, evidence, i(number.0)],
         )?;
-        let advanced = if finding == Finding::Sent && !self.message_advanced(number)? {
-            Some(self.advance_for(number, op.conversation)?)
-        } else {
-            None
-        };
+        self.note_advanced(number, op.conversation, advanced)?;
         tracing::info!(conv = op.conversation.0, op = number.0, finding = %finding, "resolved");
-        Ok(advanced)
+        Ok(())
     }
 
-    fn advance_for(&self, number: OperationNumber, key: ConversationKey) -> Result<Generation> {
-        let g = self.advance(key)?;
+    /// Records on the operation the generation the ledger advanced its
+    /// conversation to, which must be the conversation's now.
+    fn note_advanced(
+        &self,
+        number: OperationNumber,
+        key: ConversationKey,
+        advanced: Option<Generation>,
+    ) -> Result<()> {
+        let Some(g) = advanced else {
+            return Ok(());
+        };
+        if self.generation(key)? != g {
+            return Err(StoreError::Conflict(
+                "an operation records the generation it advanced its conversation to",
+            ));
+        }
         let seq = self.next_seq()?;
         self.conn().execute(
             "UPDATE operation SET advanced = ?1, advanced_seq = ?2 WHERE number = ?3",
             params![i(g.0), seq, i(number.0)],
         )?;
-        Ok(g)
-    }
-
-    /// Whether a message correlated with the operation advanced the
-    /// generation already (§AR-ledger.5).
-    fn message_advanced(&self, number: OperationNumber) -> Result<bool> {
-        Ok(self.conn().query_row(
-            "SELECT EXISTS (SELECT 1 FROM observed WHERE operation = ?1
-                            AND generation IS NOT NULL)",
-            [i(number.0)],
-            |r| r.get(0),
-        )?)
+        Ok(())
     }
 
     fn expect_state(&self, number: OperationNumber, state: OperationState) -> Result<()> {

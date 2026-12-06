@@ -13,10 +13,10 @@ mod recovery;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use akoe_daemon::ledger_store::{AccountSide, LedgerDb};
+use akoe_daemon::ledger_store::{AccountSide, LedgerDb, observe};
 use akoe_ledger::{
-    Account, Admission, Answer, Asked, Clock, Filing, KillSwitch, LedgerError, NoKill, Request,
-    admit_and_attempt,
+    Account, Admission, Answer, Asked, Clock, Filing, KillSwitch, LedgerError, LedgerStore,
+    LedgerTx, NoKill, Request, admit_and_attempt,
 };
 use akoe_model::mail::{MailHeaders, MailIndexRow, MailLocation};
 use akoe_model::message::{Addressing, Attachments, ObservedMessage};
@@ -25,7 +25,10 @@ use akoe_model::{AccountUuid, ConversationKey, Generation, NativeId, ReplyDescri
 use akoe_net::AdapterSet;
 use akoe_net::facts::NetworkFacts;
 use akoe_net_fake::FakeNetwork;
-use akoe_store::{ConversationVenue, NewConversation, NewMessage, Store};
+use akoe_store::{ConversationVenue, NewConversation, NewMessage, Recorded, Store};
+
+/// The supplier every fixture thread hears from.
+pub const SUPPLIER: &str = "orders@supplier.example.org";
 
 /// A timestamp from RFC 3339.
 pub fn t(s: &str) -> Timestamp {
@@ -157,10 +160,25 @@ impl Harness {
 
     /// The supplier's message `native`, `minute` minutes after nine.
     pub fn observe(&mut self, key: ConversationKey, native: &str, minute: u64, indexed: bool) {
+        let recorded = self.observe_from(key, native, SUPPLIER, minute, indexed);
+        assert!(recorded.new);
+    }
+
+    /// `author`'s message `native`, `minute` minutes after nine, recorded as
+    /// the actor records a read: its generation from the ledger's rule, in one
+    /// transaction (§AR-ledger.5, §AR-overview.4.1).
+    pub fn observe_from(
+        &mut self,
+        key: ConversationKey,
+        native: &str,
+        author: &str,
+        minute: u64,
+        indexed: bool,
+    ) -> Recorded {
         let at = t("2026-10-13T09:00:00Z").plus(Duration::from_secs(60 * minute));
         let message = ObservedMessage {
             native_id: id(native),
-            author: "orders@supplier.example.org".parse().unwrap(),
+            author: author.parse().unwrap(),
             author_name: None,
             sent_at: at,
             received_at: Some(at),
@@ -171,26 +189,23 @@ impl Harness {
             thread_mark: None,
             recipients: None,
         };
-        let tx = self.store.begin().unwrap();
-        let unit = tx.newest_unit(key).unwrap();
-        let recorded = tx
-            .record_message(
-                key,
-                unit,
-                &NewMessage {
-                    message: &message,
-                    mine: false,
-                    addresses_owner: false,
-                    keep_words: false,
-                },
-            )
-            .unwrap();
-        assert!(recorded.new);
+        let mut db = LedgerDb::new(&mut self.store, &self.clock, self.side.clone());
+        let mut tx = db.begin().unwrap();
+        let unit = tx.store().newest_unit(key).unwrap();
+        let new = NewMessage {
+            message: &message,
+            mine: author == "owner@example.org",
+            addresses_owner: false,
+            keep_words: false,
+        };
+        let recorded = observe::message(&mut tx, key, unit, &new).unwrap();
         if indexed {
-            tx.put_mail_row(&index_row(native, minute as u32 + 1, at))
+            tx.store()
+                .put_mail_row(&index_row(native, minute as u32 + 1, at))
                 .unwrap();
         }
         tx.commit().unwrap();
+        recorded
     }
 
     /// The generation of `key`'s merge set.

@@ -33,6 +33,7 @@ akoe-rpc.workspace = true
 akoe-store.workspace = true
 akoe-units.workspace = true
 async-trait.workspace = true
+rustls-pki-types.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

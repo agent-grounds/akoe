@@ -1,7 +1,8 @@
 //! Test helpers for every layer: scripted IMAP and SMTP peers, temporary
 //! daemons and ephor request builders (§AR-crates.1, §AR-testing.4). A
-//! dev-dependency only. The mail peers are here (§AR-testing.3); the
-//! temporary daemons land with the daemon.
+//! dev-dependency only. The mail peers are here (§AR-testing.3), and
+//! [`akoed::Akoed`] runs the built daemon in a temporary home for the
+//! integration and end-to-end suites (§AR-testing.4.1).
 //!
 //! The peers speak TLS with a certificate from a [`TestCa`] the test makes,
 //! and log every command they receive, so a test counts submissions and
@@ -14,6 +15,7 @@
 //! writes to `akoe-forge`, and [`ephor_schema`] holds every answer to ephor's
 //! vendored schemas (§AR-testing.6).
 
+pub mod akoed;
 mod conn;
 pub mod ephor;
 pub mod ephor_schema;
@@ -26,6 +28,7 @@ pub mod smtp;
 pub mod stub;
 pub mod tls;
 
+pub use akoed::{Akoed, FakeAccount, HarnessError};
 pub use conn::Security;
 pub use fixture::Mail;
 pub use imap::{ImapConfig, ImapPeer};

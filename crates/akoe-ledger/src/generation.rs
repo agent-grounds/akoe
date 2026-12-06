@@ -9,10 +9,16 @@
 //! ([`crate::resolve`]); once per revision and per tombstone, whichever unit
 //! holds the message; and once per merge, to one past the greater of the two.
 //! Akoe's own message read back under the native id it assigned does not
-//! advance it again. The functions here run inside the caller's transaction,
-//! which also writes the fact with the generation they return.
+//! advance it again, and read back before its outcome is recorded it is the
+//! message's first observation, so the acceptance then advances nothing
+//! (§AR-ledger.5.1): either way it counts once. The functions here run inside
+//! the caller's transaction, which also writes the fact with the generation
+//! they return. This is the one place the rule lives: the store records the
+//! generation it is handed and decides none (§AR-crates.1).
 
 use akoe_model::{ConversationKey, Generation, NativeId};
+
+use crate::record::OperationRecord;
 
 use crate::error::LedgerError;
 use crate::store::LedgerTx;
@@ -44,6 +50,43 @@ pub fn message_observed<T: LedgerTx>(
         return Ok(None);
     }
     advance(tx, key).map(Some)
+}
+
+/// An operation recorded `accepted`: the generation it advances its
+/// conversation to, which the operation keeps, or none where its own message
+/// was read back before the outcome and advanced it then (§AR-ledger.5.1).
+pub fn operation_accepted<T: LedgerTx>(
+    tx: &mut T,
+    op: &OperationRecord,
+) -> Result<Option<Generation>, LedgerError> {
+    if own_message_counted(tx, op)? {
+        return Ok(None);
+    }
+    advance(tx, op.conversation).map(Some)
+}
+
+/// A person's finding of `sent` on an `unknown` operation: the generation it
+/// advances to, or none where a message correlated with the operation already
+/// advanced it (§AR-ledger.5, §AR-ledger.6).
+pub fn found_sent<T: LedgerTx>(
+    tx: &mut T,
+    op: &OperationRecord,
+) -> Result<Option<Generation>, LedgerError> {
+    if own_message_counted(tx, op)? {
+        return Ok(None);
+    }
+    advance(tx, op.conversation).map(Some)
+}
+
+/// Whether the operation's own message, by the native id Akoe assigned or
+/// the network returned, was observed and advanced the generation then.
+fn own_message_counted<T: LedgerTx>(tx: &mut T, op: &OperationRecord) -> Result<bool, LedgerError> {
+    for id in [&op.native_id, &op.network_id].into_iter().flatten() {
+        if tx.observed(id)?.is_some_and(|row| row.generation.is_some()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// A revision of a message in `key`'s conversation, whichever unit holds it

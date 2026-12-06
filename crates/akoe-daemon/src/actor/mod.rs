@@ -1,0 +1,136 @@
+//! One actor per account: a task that owns the account's store connection,
+//! its adapter and, for a keeper, its lease, and does every read and write of
+//! the account through its inbox (§AR-overview.3).
+//!
+//! A method runs in its connection's task and reaches the account through an
+//! [`AccountHandle`]: [`AccountHandle::run`] runs a closure on the actor, alone
+//! with the [`AccountCtx`], and [`AccountHandle::run_async`] an async one, such
+//! as a read of the network whose observation is written in the same visit
+//! (§AR-overview.4.1). Work that must not hold the account, such as an attempt
+//! in flight, takes what it needs off the actor and comes back to record
+//! (§AR-ledger.3). Accounts share nothing but the process: one actor stopping
+//! leaves the others answering (§FS-interfaces.2.1).
+
+mod context;
+
+pub use context::AccountCtx;
+
+use std::future::Future;
+use std::pin::Pin;
+
+use akoe_model::{AccountName, Network};
+use akoe_rpc::RpcError;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+
+use crate::log::Line;
+
+/// A boxed future that may cross threads, borrowing for `'a`.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// One visit to the actor: a job run alone with the account's state.
+pub(crate) type Job = Box<dyn for<'a> FnOnce(&'a mut AccountCtx) -> BoxFuture<'a, ()> + Send>;
+
+/// How many requests may wait in one account's inbox.
+const INBOX: usize = 64;
+
+/// A handle on one account's actor; clones reach the same actor.
+#[derive(Clone)]
+pub struct AccountHandle {
+    name: AccountName,
+    network: Network,
+    tx: mpsc::Sender<Job>,
+}
+
+impl std::fmt::Debug for AccountHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccountHandle")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl AccountHandle {
+    /// The account's name.
+    pub fn name(&self) -> &AccountName {
+        &self.name
+    }
+
+    /// Its network.
+    pub fn network(&self) -> Network {
+        self.network
+    }
+
+    /// Runs `f` on the actor, alone with the account's state, and returns its
+    /// answer; one store transaction at a time, and nothing else meanwhile.
+    pub async fn run<R, F>(&self, f: F) -> Result<R, RpcError>
+    where
+        F: FnOnce(&mut AccountCtx) -> R + Send + 'static,
+        R: Send + 'static,
+    {
+        self.run_async(move |ctx: &mut AccountCtx| -> BoxFuture<'_, R> {
+            let r = f(ctx);
+            Box::pin(async move { r })
+        })
+        .await
+    }
+
+    /// Runs the async `f` on the actor, alone with the account's state until
+    /// it finishes, such as a read of the network and the transaction that
+    /// records it. Write it as `|ctx| Box::pin(async move { … })`.
+    pub async fn run_async<R, F>(&self, f: F) -> Result<R, RpcError>
+    where
+        F: for<'a> FnOnce(&'a mut AccountCtx) -> BoxFuture<'a, R> + Send + 'static,
+        R: Send + 'static,
+    {
+        let (answer, back) = oneshot::channel();
+        let job: Job = Box::new(move |ctx: &mut AccountCtx| -> BoxFuture<'_, ()> {
+            Box::pin(async move {
+                let _ = answer.send(f(ctx).await);
+            })
+        });
+        self.tx.send(job).await.map_err(|_| self.stopped())?;
+        back.await.map_err(|_| self.stopped())
+    }
+
+    fn stopped(&self) -> RpcError {
+        RpcError::internal(format!("{}: the account's actor has stopped", self.name))
+    }
+}
+
+/// A running actor: its handle, and its task, which ends once every handle is
+/// dropped and its inbox is empty.
+#[derive(Debug)]
+pub struct Running {
+    /// The handle requests go through.
+    pub handle: AccountHandle,
+    task: JoinHandle<()>,
+}
+
+impl Running {
+    /// Lets the account go and waits for its actor to finish what it holds;
+    /// the store closes with it.
+    pub async fn stop(self) {
+        let name = self.handle.name.clone();
+        drop(self.handle);
+        let _ = self.task.await;
+        Line::new("actor stopped").account(&name).info();
+    }
+}
+
+/// Starts the actor that owns `ctx` (§AR-overview.3).
+pub fn spawn(mut ctx: AccountCtx) -> Running {
+    let (tx, mut rx) = mpsc::channel::<Job>(INBOX);
+    ctx.inbox = Some(tx.downgrade());
+    let handle = AccountHandle {
+        name: ctx.config.name.clone(),
+        network: ctx.config.network,
+        tx,
+    };
+    let task = tokio::spawn(async move {
+        while let Some(job) = rx.recv().await {
+            job(&mut ctx).await;
+        }
+    });
+    Running { handle, task }
+}

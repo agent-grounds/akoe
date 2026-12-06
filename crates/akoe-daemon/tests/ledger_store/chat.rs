@@ -70,17 +70,16 @@ fn ana_stream(h: &mut Harness) -> ConversationKey {
         })
         .unwrap()
         .key;
+    let new = NewMessage {
+        message: &message,
+        mine: false,
+        addresses_owner: true,
+        keep_words: true,
+    };
+    // Ana's message is the stream's first fact: the ledger's rule advances it to 1.
+    tx.set_generation(key, Generation(1)).unwrap();
     let recorded = tx
-        .record_message(
-            key,
-            None,
-            &NewMessage {
-                message: &message,
-                mine: false,
-                addresses_owner: true,
-                keep_words: true,
-            },
-        )
+        .record_message(key, None, &new, Some(Generation(1)))
         .unwrap();
     let unit = tx
         .open_unit(

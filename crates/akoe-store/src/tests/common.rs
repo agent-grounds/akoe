@@ -132,3 +132,35 @@ pub(crate) fn reply(key: ConversationKey, generation: u64, text: &str, when: &st
 pub(crate) fn reply_hash(text: &str) -> akoe_model::payload::IdentityHash {
     Identity::reply(text).hash()
 }
+
+/// What the ledger does for a fact that advances `key`'s set: one past its
+/// generation, set in the fact's transaction, which the fact then records
+/// (§AR-ledger.5). The store decides no advance itself.
+pub(crate) fn advance(tx: &Tx<'_>, key: ConversationKey) -> Option<Generation> {
+    let g = tx.generation(key).unwrap().next();
+    tx.set_generation(key, g).unwrap();
+    Some(g)
+}
+
+/// Records `m` as the actor does, with the generation `akoe-ledger`'s rule
+/// gives it, which these fixtures stand in for (§AR-ledger.5): one advance
+/// for a message not recorded before, unless it is an operation's own message
+/// whose acceptance or finding already advanced the conversation.
+pub(crate) fn observe(
+    tx: &Tx<'_>,
+    key: ConversationKey,
+    unit: Option<UnitId>,
+    m: &NewMessage<'_>,
+) -> crate::Result<crate::Recorded> {
+    let id = &m.message.native_id;
+    let seen = tx.observed_id(key, id)?.is_some();
+    let counted = tx
+        .operation_by_native_id(id)?
+        .is_some_and(|op| op.advanced.is_some());
+    let generation = if seen || counted {
+        None
+    } else {
+        advance(tx, key)
+    };
+    tx.record_message(key, unit, m, generation)
+}

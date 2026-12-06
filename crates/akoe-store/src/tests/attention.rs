@@ -90,8 +90,15 @@ fn an_unresolved_unknown_is_listed_until_a_finding() {
     r.unit = Some(unit);
     let n = tx.admit(&r).unwrap();
     tx.mark_attempting(n, at("2026-11-01T09:00:01Z")).unwrap();
-    tx.record_outcome(n, Outcome::Unknown, None, None, at("2026-11-01T09:00:30Z"))
-        .unwrap();
+    tx.record_outcome(
+        n,
+        Outcome::Unknown,
+        None,
+        None,
+        at("2026-11-01T09:00:30Z"),
+        None,
+    )
+    .unwrap();
     let a = tx.attention(at("2026-11-01T10:00:00Z")).unwrap();
     assert_eq!(a.operations.len(), 1);
     assert_eq!(
@@ -105,6 +112,7 @@ fn an_unresolved_unknown_is_listed_until_a_finding() {
         1000,
         None,
         at("2026-11-01T11:00:00Z"),
+        None,
     )
     .unwrap();
     let a = tx.attention(at("2026-11-01T12:00:00Z")).unwrap();

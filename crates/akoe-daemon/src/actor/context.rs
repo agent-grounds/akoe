@@ -1,0 +1,165 @@
+//! What an account's actor owns, and what a method sees of it while it runs
+//! on the actor (§AR-overview.3).
+//!
+//! [`AccountCtx`] is the account's whole state: its configuration, its one
+//! store connection, its adapter's capabilities, a keeper's lease, the clocks
+//! and the kill switch. Only the actor holds it, so the store has exactly one
+//! writer and admission needs no lock beyond the actor itself (§AR-ledger.2).
+//! A method reaches it through [`super::AccountHandle::run`]; the ledger
+//! reaches the store through [`AccountCtx::ledger`].
+
+use std::sync::Arc;
+
+use akoe_ledger::{Account as LedgerAccount, Filing};
+use akoe_model::{AccountName, Network, PersonId, Timestamp};
+use akoe_net::lease::{Lease, LeaseStatus, MonoTime};
+use akoe_net::{AdapterSet, NetworkFacts};
+use akoe_rpc::RpcError;
+use akoe_store::Store;
+use tokio::sync::mpsc;
+
+use crate::clock::DaemonClock;
+use crate::kill::Kill;
+use crate::ledger_store::{AccountSide, Cutting, LedgerDb};
+
+use super::{AccountHandle, Job};
+
+/// One account's state, owned by its actor.
+pub struct AccountCtx {
+    /// The account's file, as loaded (§FS-privacy.2.1.1).
+    pub config: akoe_config::Account,
+    /// The owner's identities on its network, across every account
+    /// (§FS-names.4.2).
+    pub owner: Vec<PersonId>,
+    /// The account's one store connection (§AR-store.1).
+    pub store: Store,
+    /// Its adapter's capabilities; a method may take the sender out for an
+    /// attempt and put it back (§AR-ledger.3).
+    pub adapters: AdapterSet,
+    /// Its network's facts, where an adapter states them.
+    pub facts: Option<NetworkFacts>,
+    /// Why it has no adapter, where it has none.
+    pub missing: Option<String>,
+    /// A keeper's lease, which every keeper starts without (§AR-networks.3,
+    /// §AR-overview.5); none on a reader.
+    pub lease: Option<Lease>,
+    /// The wall and monotonic clocks.
+    pub clock: Arc<dyn DaemonClock>,
+    /// The kill switch (§AR-testing.5).
+    pub kill: Kill,
+    /// The fake network the account runs on, where it runs on one
+    /// (§AR-testing.4.1).
+    #[cfg(feature = "fake-network")]
+    pub fake: Option<akoe_net_fake::FakeNetwork>,
+    pub(crate) inbox: Option<mpsc::WeakSender<Job>>,
+}
+
+impl AccountCtx {
+    /// The account's name.
+    pub fn name(&self) -> &AccountName {
+        &self.config.name
+    }
+
+    /// Its network.
+    pub fn network(&self) -> Network {
+        self.config.network
+    }
+
+    /// The wall clock.
+    pub fn now(&self) -> Timestamp {
+        self.clock.now()
+    }
+
+    /// The monotonic clock.
+    pub fn mono(&self) -> MonoTime {
+        self.clock.mono()
+    }
+
+    /// A handle on this actor, for work a method finishes off the actor and
+    /// brings back to it, such as an attempt (§AR-ledger.3); none once the
+    /// daemon has let the account go.
+    pub fn handle(&self) -> Option<AccountHandle> {
+        let tx = self.inbox.as_ref()?.upgrade()?;
+        Some(AccountHandle {
+            name: self.config.name.clone(),
+            network: self.config.network,
+            tx,
+        })
+    }
+
+    /// The keeper's lease now; none on a reader (§AR-networks.3).
+    pub fn lease_status(&self) -> Option<LeaseStatus> {
+        self.lease.as_ref().map(|l| l.status(self.mono()))
+    }
+
+    /// What the store side of the ledger needs: the mail address a label room
+    /// is spelled with, and how Akoe's own chat message is cut.
+    pub fn side(&self, cutting: Option<Cutting>) -> AccountSide {
+        AccountSide {
+            mail_address: self.config.mail.as_ref().map(|m| m.address.clone()),
+            cutting,
+        }
+    }
+
+    /// The ledger's view of the store, for admission, the attempt, recovery
+    /// and resolving (§AR-ledger); `cutting` places Akoe's own chat message.
+    pub fn ledger(&mut self, cutting: Option<Cutting>) -> LedgerDb<'_> {
+        let side = self.side(cutting);
+        LedgerDb::new(&mut self.store, &*self.clock, side)
+    }
+
+    /// The account as admission reads it (§AR-ledger.2). An account with no
+    /// adapter, or with no identity of its own yet, cannot be admitted to.
+    pub fn ledger_account(&mut self) -> Result<LedgerAccount, RpcError> {
+        let why = || {
+            self.missing
+                .clone()
+                .unwrap_or_else(|| "no adapter".to_owned())
+        };
+        let facts = self
+            .facts
+            .clone()
+            .ok_or_else(|| RpcError::internal(why()))?;
+        let record = self
+            .store
+            .read()
+            .and_then(|tx| tx.account())
+            .map_err(|e| RpcError::internal(format!("the store cannot be read: {e}")))?;
+        let from = self
+            .config
+            .identity
+            .clone()
+            .or_else(|| record.identity.clone())
+            .or_else(|| {
+                let address = &self.config.mail.as_ref()?.address;
+                address.parse().ok()
+            })
+            .ok_or_else(|| RpcError::internal("the account has no identity: pair it first"))?;
+        let lease_held = matches!(self.lease_status(), Some(LeaseStatus::Held(_)));
+        let mail = self.config.mail.as_ref();
+        let sent_folder = mail.filter(|m| !m.gmail).and_then(|_| {
+            self.config
+                .sources
+                .iter()
+                .find_map(|s| match &s.scope.network {
+                    akoe_model::scope::NetworkScope::Mail(m) => m.sent.clone(),
+                    _ => None,
+                })
+        });
+        Ok(LedgerAccount {
+            name: self.config.name.clone(),
+            uuid: record.uuid,
+            facts,
+            lease_held,
+            senders: self.config.senders.clone(),
+            replies: self.config.replies,
+            quota: self.config.quota.as_ref().map(|q| q.bytes),
+            from,
+            owner: self.owner.clone(),
+            filing: Filing {
+                sent_folder,
+                server_labels: mail.is_some_and(|m| m.gmail),
+            },
+        })
+    }
+}

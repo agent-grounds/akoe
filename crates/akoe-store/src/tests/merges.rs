@@ -5,7 +5,7 @@
 use akoe_model::diagnosis::StaleCause;
 use akoe_model::{ConversationId, Generation, PersonId};
 
-use super::common::{at, inbound, mail_thread, msg, p, reply, reply_hash, store};
+use super::common::{at, inbound, mail_thread, msg, observe, p, reply, reply_hash, store};
 use crate::{AliasOutcome, ConversationVenue};
 
 #[test]
@@ -21,10 +21,10 @@ fn a_merge_joins_two_threads_into_one_set() {
             "bo@example.com",
             "2026-11-01T08:00:00Z",
         );
-        tx.record_message(a, Some(ua), &inbound(&m)).unwrap();
+        observe(&tx, a, Some(ua), &inbound(&m)).unwrap();
     }
     let m = msg("b1@example.com", "bo@example.com", "2026-11-02T08:00:00Z");
-    tx.record_message(b, Some(ub), &inbound(&m)).unwrap();
+    observe(&tx, b, Some(ub), &inbound(&m)).unwrap();
     // A send saved through b's descriptor, before anyone knew.
     let op = tx
         .admit(&reply(b, 1, "Noted", "2026-11-02T09:00:00Z"))
@@ -66,7 +66,7 @@ fn a_merge_joins_two_threads_into_one_set() {
 
     // A later message goes to the canonical and both units report it.
     let late = msg("a3@example.com", "bo@example.com", "2026-11-04T08:00:00Z");
-    let rec = tx.record_message(b, Some(ub), &inbound(&late)).unwrap();
+    let rec = observe(&tx, b, Some(ub), &inbound(&late)).unwrap();
     assert_eq!(rec.generation, Some(Generation(4)));
     assert_eq!(tx.message_unit(rec.id).unwrap(), Some(ua));
     let both: Vec<_> = tx
@@ -89,9 +89,9 @@ fn an_inbound_message_after_a_merge_brings_back_either_retired_row() {
     let (a, ua) = mail_thread(&tx, "2026-11-01T08:00:00Z");
     let (b, ub) = mail_thread(&tx, "2026-11-02T08:00:00Z");
     let m = msg("a1@example.com", "bo@example.com", "2026-11-01T08:00:00Z");
-    tx.record_message(a, Some(ua), &inbound(&m)).unwrap();
+    observe(&tx, a, Some(ua), &inbound(&m)).unwrap();
     let m = msg("b1@example.com", "bo@example.com", "2026-11-02T08:00:00Z");
-    tx.record_message(b, Some(ub), &inbound(&m)).unwrap();
+    observe(&tx, b, Some(ub), &inbound(&m)).unwrap();
     tx.retire_unit(ub, 1000, at("2026-11-02T10:00:00Z"))
         .unwrap();
     tx.merge(a, b, at("2026-11-03T08:00:00Z")).unwrap();
@@ -100,7 +100,7 @@ fn an_inbound_message_after_a_merge_brings_back_either_retired_row() {
         "a merge asks nothing of a person"
     );
     let late = msg("a2@example.com", "cy@example.com", "2026-11-04T08:00:00Z");
-    tx.record_message(a, Some(ua), &inbound(&late)).unwrap();
+    observe(&tx, a, Some(ua), &inbound(&late)).unwrap();
     assert!(!tx.unit_known(ub).unwrap().retired);
 }
 
@@ -118,7 +118,7 @@ fn an_alias_names_one_conversation_and_finds_it_again() {
     assert_eq!(tx.add_alias(&gmail, b, t).unwrap(), AliasOutcome::Other(a));
     assert_eq!(tx.conversation_of(&gmail).unwrap(), Some(a));
     let m = msg("a1@example.com", "bo@example.com", "2026-11-01T08:00:00Z");
-    tx.record_message(a, Some(ua), &inbound(&m)).unwrap();
+    observe(&tx, a, Some(ua), &inbound(&m)).unwrap();
     assert_eq!(tx.conversation_of(&p("a1@example.com")).unwrap(), Some(a));
     assert_eq!(tx.conversation_of(&p("none@example.com")).unwrap(), None);
     assert_eq!(tx.aliases(a).unwrap(), [gmail]);

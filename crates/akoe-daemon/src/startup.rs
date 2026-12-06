@@ -1,0 +1,176 @@
+//! Startup and recovery: load the configuration, open each account's store,
+//! run the ledger's recovery, start one actor per account, and open the
+//! sockets last, so no client is answered from a state recovery has not
+//! settled (§AR-overview.5, §AR-ledger.4).
+//!
+//! Recovery never resubmits: an operation still `attempting` becomes
+//! `unknown`, one still `admitted` becomes `rejected` (§FS-sending.9). Each
+//! keeper starts without a lease and earns one (§FS-record.3.2). A store that
+//! cannot be opened stops the start, naming its account, because its ledger
+//! cannot be settled.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use akoe_config::{Config, Layout};
+use akoe_model::network::Shape;
+use akoe_net::lease::{Lease, MaxLeaseAge};
+use akoe_rpc::SocketDir;
+use akoe_store::{STORE_FILE, Store};
+
+use crate::actor::{self, AccountCtx};
+use crate::adapters;
+use crate::clock::{DaemonClock, SystemClock};
+use crate::daemon::Daemon;
+use crate::kill::Kill;
+use crate::log::Line;
+use crate::server::{self, Listeners};
+
+/// The interval of a keeper's harmless exchange with its network, whose
+/// double is its maximum lease age unless the account sets one
+/// (§FS-record.3.7, §AR-networks.3).
+pub const KEEPER_EXCHANGE: Duration = Duration::from_secs(60);
+
+/// Where `akoed` finds its home and sockets, and what kills it.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    /// The home: `AKOE_HOME`, else `/var/lib/akoe` (§AR-testing.4.1).
+    pub layout: Layout,
+    /// The socket directory: `AKOE_SOCKET_DIR`, else `/run/akoe`.
+    pub sockets: SocketDir,
+    /// The kill switch (§AR-testing.5).
+    pub kill: Kill,
+}
+
+impl Settings {
+    /// The settings the environment gives; a kill point that is not one is
+    /// refused.
+    pub fn from_env() -> Result<Self, StartError> {
+        Ok(Self {
+            layout: Layout::from_env(),
+            sockets: SocketDir::from_env(),
+            kill: Kill::from_env().map_err(StartError::Kill)?,
+        })
+    }
+}
+
+/// Why `akoed` did not start; each names no content (§FS-privacy.2.3).
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// `AKOE_KILL_AT` names no point.
+    #[error("{0}")]
+    Kill(String),
+    /// The configuration is refused whole (§FS-privacy.2.3.1).
+    #[error("the configuration is refused:\n{0}")]
+    Config(#[from] akoe_config::ConfigError),
+    /// An account's store did not open or recover.
+    #[error("{account}: the store at {path} cannot be used: {why}")]
+    Store {
+        /// The account.
+        account: String,
+        /// The store's file.
+        path: PathBuf,
+        /// What went wrong.
+        why: String,
+    },
+    /// A socket could not be opened.
+    #[error("{0}")]
+    Socket(#[from] server::BindError),
+}
+
+/// A started daemon: its state, and its sockets, open and not yet served.
+pub struct Started {
+    /// The shared state.
+    pub daemon: Daemon,
+    /// The three listeners.
+    pub listeners: Listeners,
+}
+
+/// Starts `akoed` (§AR-overview.5): every step but serving.
+pub async fn start(settings: Settings) -> Result<Started, StartError> {
+    let began = Instant::now();
+    let clock: Arc<dyn DaemonClock> = Arc::new(SystemClock);
+    let config = Config::load(&settings.layout)?;
+    let mut running = Vec::new();
+    for account in &config.accounts {
+        let ctx = open_account(&settings.layout, &config, account, &clock, settings.kill)?;
+        running.push(actor::spawn(ctx));
+    }
+    let daemon = Daemon::new(
+        settings.layout,
+        settings.sockets.clone(),
+        clock,
+        settings.kill,
+        config,
+        running,
+    );
+    // Last: nothing is answered before every account has recovered.
+    let listeners = server::bind_all(&settings.sockets)?;
+    Line::new("ready")
+        .count("accounts", daemon.accounts().len() as u64)
+        .duration(began.elapsed())
+        .info();
+    Ok(Started { daemon, listeners })
+}
+
+/// Opens `account`'s store, runs its recovery and builds its actor's state;
+/// `reload` starts an added account the same way.
+pub fn open_account(
+    layout: &Layout,
+    config: &Config,
+    account: &akoe_config::Account,
+    clock: &Arc<dyn DaemonClock>,
+    kill: Kill,
+) -> Result<AccountCtx, StartError> {
+    let path = layout.record_dir(&account.name).join(STORE_FILE);
+    let failed = |why: String| StartError::Store {
+        account: account.name.to_string(),
+        path: path.clone(),
+        why,
+    };
+    let store = Store::open(&path).map_err(|e| failed(e.to_string()))?;
+    let now = clock.now();
+    let built = adapters::build(layout, account, now);
+    let lease = built
+        .facts
+        .as_ref()
+        .filter(|f| f.shape == Shape::Keeper)
+        .map(|_| Lease::new(MaxLeaseAge(account.max_lease_age(KEEPER_EXCHANGE))));
+    let mut ctx = AccountCtx {
+        config: account.clone(),
+        owner: config.owner_identities(account.network),
+        store,
+        adapters: built.set,
+        facts: built.facts,
+        missing: built.missing,
+        lease,
+        clock: Arc::clone(clock),
+        kill,
+        #[cfg(feature = "fake-network")]
+        fake: built.fake,
+        inbox: None,
+    };
+    let recovered =
+        akoe_ledger::recover(&mut ctx.ledger(None), now).map_err(|e| failed(e.to_string()))?;
+    for n in &recovered.unknown {
+        Line::new("recovered")
+            .account(&account.name)
+            .op(*n)
+            .outcome("unknown")
+            .warn();
+    }
+    for n in &recovered.rejected {
+        Line::new("recovered")
+            .account(&account.name)
+            .op(*n)
+            .outcome("rejected")
+            .info();
+    }
+    let mut started = Line::new("account started").account(&account.name);
+    if ctx.missing.is_some() {
+        started = started.outcome("no-adapter");
+    }
+    started.info();
+    Ok(ctx)
+}

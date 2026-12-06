@@ -6,7 +6,9 @@ use akoe_model::diagnosis::StaleCause;
 use akoe_model::unit::{Seal, SealReason};
 use akoe_model::{Generation, Outcome, UnitKind};
 
-use super::common::{at, inbound, kept, mail_thread, msg, p, reply, said, store, stream};
+use super::common::{
+    advance, at, inbound, kept, mail_thread, msg, observe, p, reply, said, store, stream,
+};
 use crate::NewUnit;
 
 #[test]
@@ -38,7 +40,7 @@ fn a_draft_in_4_is_stale_after_ana_edits_in_3() {
             "2026-10-01T08:00:00Z",
             "€100",
         );
-        tx.record_message(chat, Some(u), &kept(&m)).unwrap();
+        observe(&tx, chat, Some(u), &kept(&m)).unwrap();
         tx.seal_unit(u, seal).unwrap();
         units.push(u);
     }
@@ -46,7 +48,7 @@ fn a_draft_in_4_is_stale_after_ana_edits_in_3() {
         .open_unit(chat, &episode("2026-11-04T09:30:00Z"))
         .unwrap();
     let lunch = said("m4", "+15550142", "2026-11-04T09:30:00Z", "Lunch?");
-    tx.record_message(chat, Some(u4), &kept(&lunch)).unwrap();
+    observe(&tx, chat, Some(u4), &kept(&lunch)).unwrap();
     let g = tx.generation(chat).unwrap();
     assert_eq!(g, Generation(4));
     assert!(tx.stale_fact(chat, g).unwrap().is_none());
@@ -85,8 +87,15 @@ fn a_mail_fact_is_named_without_words_and_an_acceptance_by_its_number() {
         .admit(&reply(key, 0, "Thanks", "2026-12-01T09:00:00Z"))
         .unwrap();
     tx.mark_attempting(n, at("2026-12-01T09:00:01Z")).unwrap();
-    tx.record_outcome(n, Outcome::Accepted, None, None, at("2026-12-01T09:00:02Z"))
-        .unwrap();
+    tx.record_outcome(
+        n,
+        Outcome::Accepted,
+        None,
+        None,
+        at("2026-12-01T09:00:02Z"),
+        advance(&tx, key),
+    )
+    .unwrap();
     let stale = tx.stale_fact(key, Generation(0)).unwrap().unwrap();
     assert_eq!(
         stale.cause,
@@ -96,7 +105,7 @@ fn a_mail_fact_is_named_without_words_and_an_acceptance_by_its_number() {
         }
     );
     let m = msg("m2@example.com", "bo@example.com", "2026-12-01T10:00:00Z");
-    tx.record_message(key, Some(unit), &inbound(&m)).unwrap();
+    observe(&tx, key, Some(unit), &inbound(&m)).unwrap();
     let stale = tx.stale_fact(key, Generation(1)).unwrap().unwrap();
     assert_eq!(stale.message, Some(p("m2@example.com")));
     assert!(matches!(

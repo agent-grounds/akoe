@@ -7,7 +7,7 @@ use akoe_model::unit::{Seal, SealReason};
 use akoe_model::{Finding, Generation, Outcome, UnitKind};
 use sha2::{Digest, Sha256};
 
-use super::common::{at, inbound, msg, reply, reply_hash, store, stream};
+use super::common::{advance, at, inbound, msg, observe, reply, reply_hash, store, stream};
 use crate::{FollowUpKind, NewUnit, PurgeRefusal, StoreError};
 
 #[test]
@@ -26,7 +26,7 @@ fn a_purge_refuses_then_deletes_words_and_keeps_every_hash() {
     };
     let u1 = tx.open_unit(chat, &unit).unwrap();
     let m = msg("1733.0001", "U0ANA", "2026-11-01T08:00:00Z");
-    let rec = tx.record_message(chat, Some(u1), &inbound(&m)).unwrap();
+    let rec = observe(&tx, chat, Some(u1), &inbound(&m)).unwrap();
     tx.put_chat_cache(rec.id, Some("the offer is €100"), &Attachments::default())
         .unwrap();
     let edit = akoe_model::message::Revision {
@@ -49,6 +49,7 @@ fn a_purge_refuses_then_deletes_words_and_keeps_every_hash() {
         None,
         Some("timeout"),
         at("2026-11-01T10:00:30Z"),
+        None,
     )
     .unwrap();
     tx.seal_unit(
@@ -70,8 +71,15 @@ fn a_purge_refuses_then_deletes_words_and_keeps_every_hash() {
         .unwrap();
     let e = tx.purge_unit(u1, at("2026-11-20T08:00:00Z")).err().unwrap();
     assert_eq!(refused(e), PurgeRefusal::Unknown(op));
-    tx.resolve(op, Finding::Sent, 1000, None, at("2026-11-20T08:01:00Z"))
-        .unwrap();
+    tx.resolve(
+        op,
+        Finding::Sent,
+        1000,
+        None,
+        at("2026-11-20T08:01:00Z"),
+        advance(&tx, chat),
+    )
+    .unwrap();
     // A finding of `sent` advanced the generation; the unit stays retired.
     assert!(tx.unit_known(u1).unwrap().retired);
     let n2 = tx.admit(&{
@@ -88,6 +96,7 @@ fn a_purge_refuses_then_deletes_words_and_keeps_every_hash() {
         None,
         None,
         at("2026-11-20T09:00:02Z"),
+        advance(&tx, chat),
     )
     .unwrap();
     let f = tx.add_follow_up(n2, FollowUpKind::Label, "Deals", at("2026-11-20T09:00:02Z"));

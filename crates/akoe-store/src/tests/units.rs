@@ -6,7 +6,7 @@ use akoe_model::message::{Revision, Tombstone};
 use akoe_model::unit::{Seal, SealReason};
 use akoe_model::{ConversationId, Generation, UnitKind};
 
-use super::common::{at, inbound, kept, msg, own, p, said, store, stream};
+use super::common::{at, inbound, kept, msg, observe, own, p, said, store, stream};
 use crate::{NewUnit, StoreError, UnitId};
 
 fn episode(when: &str, title: &str) -> NewUnit {
@@ -32,7 +32,7 @@ fn ana_s_chat_seals_one_episode_and_opens_the_next() {
             .open_unit(chat, &episode("2026-11-01T08:00:00Z", "Ana: hi"))
             .unwrap();
         let m = said(&format!("m{n}"), "+15550142", "2026-11-01T08:00:00Z", "hi");
-        tx.record_message(chat, Some(u), &kept(&m)).unwrap();
+        observe(&tx, chat, Some(u), &kept(&m)).unwrap();
         if n < 3 {
             let seal = Seal {
                 at: at("2026-11-02T08:00:00Z"),
@@ -43,7 +43,7 @@ fn ana_s_chat_seals_one_episode_and_opens_the_next() {
         last = u;
     }
     let answer = said("m4", "+15550100", "2026-11-03T21:00:00Z", "See you Friday");
-    tx.record_message(chat, Some(last), &own(&answer)).unwrap();
+    observe(&tx, chat, Some(last), &own(&answer)).unwrap();
     tx.commit().unwrap();
 
     let tx = s.begin().unwrap();
@@ -64,7 +64,7 @@ fn ana_s_chat_seals_one_episode_and_opens_the_next() {
         "2026-11-04T09:30:00Z",
         "Lunch on Friday?",
     );
-    let rec = tx.record_message(chat, Some(u4), &kept(&lunch)).unwrap();
+    let rec = observe(&tx, chat, Some(u4), &kept(&lunch)).unwrap();
     tx.commit().unwrap();
     assert_eq!(rec.generation, Some(Generation(5)));
 
@@ -110,7 +110,7 @@ fn a_stream_has_one_unsealed_unit_and_a_sealed_one_takes_no_member() {
     tx.seal_unit(u1, seal).unwrap();
     assert!(tx.seal_unit(u1, seal).is_err(), "a seal is once");
     let late = msg("late", "+15550152", "2026-11-02T09:00:00Z");
-    assert!(tx.record_message(chat, Some(u1), &inbound(&late)).is_err());
+    assert!(observe(&tx, chat, Some(u1), &inbound(&late)).is_err());
     let u2 = tx
         .open_unit(chat, &episode("2026-11-02T09:00:00Z", "G: c"))
         .unwrap();
@@ -127,12 +127,12 @@ fn a_membership_is_written_once_and_left_out_traffic_still_advances() {
     ex.kind = UnitKind::Exchange;
     let u = tx.open_unit(room, &ex).unwrap();
     let bo = msg("bo", "+15550152", "2026-11-01T10:02:00Z");
-    tx.record_message(room, Some(u), &inbound(&bo)).unwrap();
+    observe(&tx, room, Some(u), &inbound(&bo)).unwrap();
     let cy = msg("cy", "+15550153", "2026-11-01T10:03:00Z");
-    let cy = tx.record_message(room, None, &inbound(&cy)).unwrap();
+    let cy = observe(&tx, room, None, &inbound(&cy)).unwrap();
     assert_eq!(cy.generation, Some(Generation(2)));
     let football = msg("fb", "+15550153", "2026-11-01T10:25:00Z");
-    let fb = tx.record_message(room, None, &inbound(&football)).unwrap();
+    let fb = observe(&tx, room, None, &inbound(&football)).unwrap();
     assert_eq!(
         fb.generation,
         Some(Generation(3)),
@@ -167,9 +167,9 @@ fn a_retired_unit_comes_back_on_an_inbound_change_in_it_alone() {
         .open_unit(chat, &episode("2026-11-01T08:00:00Z", "Ana: €100"))
         .unwrap();
     let offer = said("m1", "+15550142", "2026-11-01T08:00:00Z", "€100");
-    tx.record_message(chat, Some(u3), &kept(&offer)).unwrap();
+    observe(&tx, chat, Some(u3), &kept(&offer)).unwrap();
     let mine = said("m2", "+15550100", "2026-11-01T09:00:00Z", "ok");
-    tx.record_message(chat, Some(u3), &own(&mine)).unwrap();
+    observe(&tx, chat, Some(u3), &own(&mine)).unwrap();
     let seal = Seal {
         at: at("2026-11-02T09:00:00Z"),
         reason: SealReason::Closed,
@@ -179,7 +179,7 @@ fn a_retired_unit_comes_back_on_an_inbound_change_in_it_alone() {
         .open_unit(chat, &episode("2026-11-03T08:00:00Z", "Ana: x"))
         .unwrap();
     let next = said("m3", "+15550142", "2026-11-03T08:00:00Z", "x");
-    tx.record_message(chat, Some(u4), &kept(&next)).unwrap();
+    observe(&tx, chat, Some(u4), &kept(&next)).unwrap();
     let r = tx
         .retire_unit(u3, 1001, at("2026-11-20T08:00:00Z"))
         .unwrap();
@@ -188,7 +188,7 @@ fn a_retired_unit_comes_back_on_an_inbound_change_in_it_alone() {
 
     // Traffic in another unit, and the owner's own edit, leave it retired.
     let more = said("m4", "+15550142", "2026-11-21T08:00:00Z", "y");
-    tx.record_message(chat, Some(u4), &kept(&more)).unwrap();
+    observe(&tx, chat, Some(u4), &kept(&more)).unwrap();
     let mine_edit = Revision {
         message: p("m2"),
         words: Some("okay".into()),
@@ -239,7 +239,7 @@ fn a_title_follows_the_message_it_was_taken_from() {
     let tx = s.begin().unwrap();
     let chat = stream(&tx, "15550142@s.whatsapp.net", "2026-11-01T08:00:00Z");
     let m = said("m1", "+15550142", "2026-11-01T08:00:00Z", "Lunch?");
-    let rec = tx.record_message(chat, None, &kept(&m)).unwrap();
+    let rec = observe(&tx, chat, None, &kept(&m)).unwrap();
     let mut first = episode("2026-11-01T08:00:00Z", "Ana: Lunch?");
     first.title_from = Some(rec.id);
     let u = tx.open_unit(chat, &first).unwrap();

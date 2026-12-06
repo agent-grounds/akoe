@@ -113,6 +113,7 @@ path = "tests/integration/main.rs"
 [dev-dependencies]
 akoe-model.workspace = true
 akoe-rpc.workspace = true
+akoe-store.workspace = true
 akoe-daemon = { workspace = true, features = ["fake-network", "fault-injection"] }
 akoe-testkit.workspace = true
 jsonschema.workspace = true

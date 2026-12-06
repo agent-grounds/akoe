@@ -5,7 +5,7 @@
 use akoe_model::message::Reaction;
 use akoe_model::{Network, Outcome};
 
-use super::common::{at, kept, mail_thread, msg, p, reply, said, store, stream};
+use super::common::{advance, at, kept, mail_thread, msg, observe, p, reply, said, store, stream};
 use crate::{Store, StoreError, quota_reached};
 
 #[test]
@@ -30,7 +30,7 @@ fn a_commit_that_would_pass_the_quota_is_not_made() {
     let chat = stream(&tx, "15550142@s.whatsapp.net", "2026-12-01T08:00:00Z");
     let words = "x".repeat(64 * 1024);
     let m = said("m1", "+15550142", "2026-12-01T10:00:00Z", &words);
-    tx.record_message(chat, None, &kept(&m)).unwrap();
+    observe(&tx, chat, None, &kept(&m)).unwrap();
     let e = tx.commit_within(Some(full)).err().unwrap();
     assert!(matches!(e, StoreError::QuotaFull { .. }));
     let tx = s.read().unwrap();
@@ -44,8 +44,15 @@ fn a_commit_that_would_pass_the_quota_is_not_made() {
     drop(tx);
 
     let tx = s.begin().unwrap();
-    tx.record_outcome(n, Outcome::Accepted, None, None, at("2026-12-01T10:00:00Z"))
-        .unwrap();
+    tx.record_outcome(
+        n,
+        Outcome::Accepted,
+        None,
+        None,
+        at("2026-12-01T10:00:00Z"),
+        advance(&tx, key),
+    )
+    .unwrap();
     tx.commit().unwrap();
     let tx = s.begin().unwrap();
     tx.raise_trouble(crate::TroubleKind::QuotaFull, at("2026-12-01T10:00:00Z"))
@@ -109,9 +116,7 @@ fn deleting_the_cache_changes_no_answer_but_the_cost() {
     let tx = s.begin().unwrap();
     let chat = stream(&tx, "C024BE91L", "2026-12-01T08:00:00Z");
     let m = msg("1733.0001", "U0ANA", "2026-12-01T08:00:00Z");
-    let rec = tx
-        .record_message(chat, None, &super::common::inbound(&m))
-        .unwrap();
+    let rec = observe(&tx, chat, None, &super::common::inbound(&m)).unwrap();
     let files = akoe_model::message::Attachments::default();
     tx.put_chat_cache(rec.id, Some("standup moved"), &files)
         .unwrap();
@@ -139,8 +144,7 @@ fn deleting_the_cache_changes_no_answer_but_the_cost() {
     // On a keeper reactions are record and stay.
     let wa = stream(&tx, "15550142@s.whatsapp.net", "2026-12-01T08:00:00Z");
     let m = msg("3EB0A2", "+15550142", "2026-12-01T08:00:00Z");
-    tx.record_message(wa, None, &super::common::inbound(&m))
-        .unwrap();
+    observe(&tx, wa, None, &super::common::inbound(&m)).unwrap();
     let r = Reaction {
         on: p("3EB0A2"),
         author: p("+15550100"),

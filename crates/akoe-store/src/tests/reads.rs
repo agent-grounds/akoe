@@ -7,7 +7,9 @@ use akoe_model::message::Reaction;
 use akoe_model::scope::ScopeVersion;
 use akoe_model::{NativeId, Outcome};
 
-use super::common::{at, inbound, kept, mail_thread, msg, own, p, reply, said, store, stream};
+use super::common::{
+    advance, at, inbound, kept, mail_thread, msg, observe, own, p, reply, said, store, stream,
+};
 
 fn row(folder: &str, uid: u32, id: &str, refs: &[&str], to: &[&str]) -> MailIndexRow {
     MailIndexRow {
@@ -103,6 +105,7 @@ fn the_people_written_to_come_from_sent_and_accepted_operations() {
         None,
         None,
         at("2026-11-01T09:00:02Z"),
+        advance(&tx, key),
     )
     .unwrap();
     let (other, _) = mail_thread(&tx, "2026-11-01T08:00:00Z");
@@ -119,6 +122,7 @@ fn the_people_written_to_come_from_sent_and_accepted_operations() {
         None,
         None,
         at("2026-11-01T09:00:02Z"),
+        None,
     )
     .unwrap();
     let people: Vec<String> = tx.written_to(Some("Sent")).unwrap().into_iter().collect();
@@ -145,7 +149,7 @@ fn what_moved_after_a_cursor_names_units_and_inbound() {
     };
     let u = tx.open_unit(chat, &unit).unwrap();
     let mine = said("m1", "+15550100", "2026-11-01T08:00:00Z", "Lunch?");
-    tx.record_message(chat, Some(u), &own(&mine)).unwrap();
+    observe(&tx, chat, Some(u), &own(&mine)).unwrap();
     let cursor = tx.sequence().unwrap();
     assert_eq!(tx.moved_since(cursor).unwrap().units, []);
     let r = Reaction {
@@ -159,7 +163,7 @@ fn what_moved_after_a_cursor_names_units_and_inbound() {
     let moved = tx.moved_since(cursor).unwrap();
     assert_eq!((moved.units, moved.inbound), (vec![u], false));
     let answer = said("m2", "+15550142", "2026-11-01T08:06:00Z", "Yes");
-    tx.record_message(chat, Some(u), &kept(&answer)).unwrap();
+    observe(&tx, chat, Some(u), &kept(&answer)).unwrap();
     assert!(tx.moved_since(cursor).unwrap().inbound);
     let members = tx.members(u).unwrap();
     assert_eq!(members[0].reactions[0].emoji, "👍");
@@ -173,7 +177,7 @@ fn a_selected_thread_stays_selected_by_its_row() {
     let tx = s.begin().unwrap();
     let (key, unit) = mail_thread(&tx, "2026-11-01T08:00:00Z");
     let m = msg("a1@example.com", "bo@example.com", "2026-11-01T08:00:00Z");
-    tx.record_message(key, Some(unit), &inbound(&m)).unwrap();
+    observe(&tx, key, Some(unit), &inbound(&m)).unwrap();
     tx.add_alias(&p("thread-18c2"), key, at("2026-11-01T08:00:00Z"))
         .unwrap();
     tx.mark_selected(key, ScopeVersion(3), at("2026-11-02T08:00:00Z"))

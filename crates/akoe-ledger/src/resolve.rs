@@ -10,7 +10,7 @@
 
 use akoe_model::{Finding, OperationNumber, OperationState, Timestamp};
 
-use crate::error::{LedgerError, ResolveError};
+use crate::error::ResolveError;
 use crate::record::Resolution;
 use crate::store::{LedgerStore, LedgerTx};
 
@@ -56,22 +56,13 @@ pub fn resolve<S: LedgerStore>(
         });
     }
     let mut evidence = Vec::new();
-    let mut advanced = false;
     for id in [&op.native_id, &op.network_id].into_iter().flatten() {
-        if let Some(row) = tx.observed(id)? {
-            advanced |= row.generation.is_some();
-            if !evidence.contains(id) {
-                evidence.push(id.clone());
-            }
+        if tx.observed(id)?.is_some() && !evidence.contains(id) {
+            evidence.push(id.clone());
         }
     }
     if finding == Finding::Sent {
-        if !advanced {
-            let conversation = tx.conversation(op.conversation)?.ok_or_else(|| {
-                LedgerError::Inconsistent(format!("operation {number} names no conversation"))
-            })?;
-            let generation = conversation.generation.next();
-            tx.set_generation(conversation.key, generation)?;
+        if let Some(generation) = crate::generation::found_sent(&mut tx, &op)? {
             op.advanced_to = Some(generation);
         }
         if let Some(label) = op.label().map(str::to_owned) {

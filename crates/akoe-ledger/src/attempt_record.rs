@@ -3,7 +3,8 @@
 //!
 //! The outcome and the network's own id; on `accepted`, the conversation's
 //! generation advanced once, with the operation keeping the generation it
-//! advanced to (§AR-ledger.5); on a chat network, Akoe's own message as an
+//! advanced to, unless its own message was read back first and advanced it
+//! then (§AR-ledger.5.1); on a chat network, Akoe's own message as an
 //! `observed` row of the owner's under the id the network returned or Akoe
 //! assigned, which the cutter gives its unit; on mail, the follow-ups the
 //! operation owes and its label for the thread's room.
@@ -65,9 +66,7 @@ fn accepted<T: LedgerTx>(
     let conversation = tx.conversation(op.conversation)?.ok_or_else(|| {
         LedgerError::Inconsistent(format!("operation {} names no conversation", op.number))
     })?;
-    let generation = conversation.generation.next();
-    tx.set_generation(conversation.key, generation)?;
-    op.advanced_to = Some(generation);
+    op.advanced_to = crate::generation::operation_accepted(tx, op)?;
     if account.on_stream() {
         let native_id = op.network_id.clone().or_else(|| op.native_id.clone());
         if let Some(native_id) = native_id {

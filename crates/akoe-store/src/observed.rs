@@ -1,10 +1,11 @@
 //! Recording what was observed: messages, memberships, revisions, tombstones,
 //! reactions and tasks (§AR-store.2, §AR-store.2.1).
 //!
-//! A message advances its conversation's generation once, the first time its
-//! native id is observed, and records the generation it advanced to; Akoe's own
-//! accepted message read back under the native id Akoe assigned advances
-//! nothing (§AR-ledger.5). A membership is written once and never changed or
+//! Whether a message advances its conversation's generation is the ledger's
+//! rule, `akoe_ledger::generation` (§AR-ledger.5, §AR-crates.1): the store
+//! records the generation the ledger advanced the conversation to, in the same
+//! transaction, and decides none itself, so one place counts each message once
+//! (§AR-ledger.5.1). A membership is written once and never changed or
 //! cleared, and a sealed unit takes no new member.
 
 use akoe_model::message::{ObservedMessage, Reaction, TaskState};
@@ -44,8 +45,8 @@ pub struct Recorded {
     pub id: ObservedId,
     /// False when the record already held it, which advances nothing.
     pub new: bool,
-    /// The generation it advanced its conversation to; none for a message
-    /// already held, or Akoe's own accepted message read back.
+    /// The generation it recorded, the one the ledger advanced its
+    /// conversation to; none where it advanced nothing (§AR-ledger.5).
     pub generation: Option<Generation>,
     /// The operation it was correlated with by native id, if any.
     pub operation: Option<OperationNumber>,
@@ -56,14 +57,26 @@ impl Tx<'_> {
     /// in the transaction that records the read or the keeper's event
     /// (§AR-overview.4.1). A thread's message goes to its merge set's
     /// canonical conversation, whose unit reports both rows (§AR-store.2).
+    ///
+    /// `generation` is what the ledger's rule advanced the conversation to for
+    /// this message, in this transaction, or none where it advanced nothing
+    /// (§AR-ledger.5); the row records it as given. A message the record
+    /// already holds records nothing, and refuses a generation. The message is
+    /// linked to the operation whose native id it carries, if any.
     pub fn record_message(
         &self,
         key: ConversationKey,
         unit: Option<UnitId>,
         m: &NewMessage<'_>,
+        generation: Option<Generation>,
     ) -> Result<Recorded> {
         let (key, unit) = self.placement(key, unit)?;
         if let Some((id, operation)) = self.held(key, &m.message.native_id)? {
+            if generation.is_some() {
+                return Err(StoreError::Conflict(
+                    "a message already recorded advances nothing",
+                ));
+            }
             return Ok(Recorded {
                 id,
                 new: false,
@@ -71,15 +84,14 @@ impl Tx<'_> {
                 operation,
             });
         }
-        let (operation, advanced) = match self.correlated(key, &m.message.native_id)? {
-            Some((op, advanced)) => (Some(op), advanced),
-            None => (None, false),
-        };
-        let generation = if advanced {
-            None
-        } else {
-            Some(self.advance(key)?)
-        };
+        if let Some(g) = generation
+            && self.generation(key)? != g
+        {
+            return Err(StoreError::Conflict(
+                "a message records the generation it advanced its conversation to",
+            ));
+        }
+        let operation = self.correlated(key, &m.message.native_id)?;
         let id = self.insert_observed(key, unit, m, generation, operation)?;
         Ok(Recorded {
             id,
@@ -238,23 +250,23 @@ impl Tx<'_> {
     }
 
     /// The operation of `key`'s set whose assigned or returned native id is
-    /// `native`, and whether a fact of it already advanced the generation.
+    /// `native`: the message is that operation's (§AR-ledger.5).
     fn correlated(
         &self,
         key: ConversationKey,
         native: &NativeId,
-    ) -> Result<Option<(OperationNumber, bool)>> {
+    ) -> Result<Option<OperationNumber>> {
         let sql = format!(
-            "SELECT number, advanced IS NOT NULL FROM operation
+            "SELECT number FROM operation
              WHERE (native_id = ?1 OR network_id = ?1) AND conversation IN {}
              ORDER BY number DESC LIMIT 1",
             self.set_list(key)?
         );
-        let row: Option<(i64, bool)> = self
+        let row: Option<i64> = self
             .conn()
-            .query_row(&sql, [S(native)], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(&sql, [S(native)], |r| r.get(0))
             .optional()?;
-        Ok(row.map(|(n, a)| (OperationNumber(u(n)), a)))
+        Ok(row.map(|n| OperationNumber(u(n))))
     }
 
     /// An `IN (…)` list of `key`'s merge set.

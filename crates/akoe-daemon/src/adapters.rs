@@ -1,0 +1,175 @@
+//! Choosing an account's adapter by its network (§AR-crates.1.1,
+//! §AR-networks.1).
+//!
+//! A mail account runs on `akoe-net-mail`, with its secret read from its
+//! secrets directory (§FS-privacy.2.1). An `akoed` built with the
+//! `fake-network` feature runs an account on `akoe-net-fake` instead when the
+//! account's fake directory exists: the fake follows it, applying the commands
+//! a test appends and appending what it saw (§AR-testing.4.1), and reads the
+//! daemon's monotonic clock. Any other network has no adapter in this build
+//! and starts with none, so its sources fail naming why.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use akoe_config::{Layout, MailAuth, Tls};
+use akoe_model::{AccountName, Network, Timestamp};
+use akoe_net::{AdapterSet, NetworkFacts};
+use akoe_net_mail::{
+    Endpoint, Login, MailAdapter, MailFolders, MailSettings, Secret, Security, Server, Trust,
+};
+use rustls_pki_types::CertificateDer;
+use rustls_pki_types::pem::PemObject;
+
+/// The file in an account's secrets directory holding its app password or
+/// OAuth token, written by `akoe pair` (§FS-privacy.1).
+pub const SECRET_FILE: &str = "secret";
+
+/// The directory under the home where a fake account's directory lives, one
+/// per account, named after it (§AR-testing.4.1).
+pub const FAKE_DIR: &str = "fake";
+
+/// How long one mail network step may take before it counts as unfinished.
+pub const MAIL_STEP_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The name the mail adapter gives in `EHLO`, which names no host of the owner's.
+pub const HELLO_NAME: &str = "localhost";
+
+/// An account's adapter, as its actor holds it.
+pub struct Built {
+    /// The capabilities; empty where the account has no adapter now.
+    pub set: AdapterSet,
+    /// Its network's facts, where an adapter states them.
+    pub facts: Option<NetworkFacts>,
+    /// Why the account has no adapter, where it has none.
+    pub missing: Option<String>,
+    /// The fake network, where the account runs on one.
+    #[cfg(feature = "fake-network")]
+    pub fake: Option<akoe_net_fake::FakeNetwork>,
+}
+
+impl Built {
+    fn none(why: impl Into<String>) -> Self {
+        Self {
+            set: AdapterSet::default(),
+            facts: None,
+            missing: Some(why.into()),
+            #[cfg(feature = "fake-network")]
+            fake: None,
+        }
+    }
+
+    fn of(set: AdapterSet) -> Self {
+        Self {
+            facts: set.facts(),
+            set,
+            missing: None,
+            #[cfg(feature = "fake-network")]
+            fake: None,
+        }
+    }
+}
+
+/// The fake directory of `account` under `layout`'s home.
+pub fn fake_dir(layout: &Layout, account: &AccountName) -> PathBuf {
+    layout.home().join(FAKE_DIR).join(account.as_str())
+}
+
+/// The adapter of `account`, chosen by its network.
+pub fn build(layout: &Layout, account: &akoe_config::Account, now: Timestamp) -> Built {
+    #[cfg(feature = "fake-network")]
+    {
+        let dir = fake_dir(layout, &account.name);
+        if dir.is_dir() {
+            return fake(account.network, &dir, now);
+        }
+    }
+    let _ = now;
+    match account.network {
+        Network::Mail => mail(layout, account),
+        other => Built::none(format!("no {} adapter in this build", other.as_str())),
+    }
+}
+
+#[cfg(feature = "fake-network")]
+fn fake(network: Network, dir: &Path, now: Timestamp) -> Built {
+    let net = akoe_net_fake::FakeNetwork::for_network(network, now);
+    net.script().clock = akoe_net_fake::Clock::Real(crate::clock::mono_now);
+    net.follow(dir);
+    let mut built = Built::of(net.adapter_set());
+    built.fake = Some(net);
+    built
+}
+
+fn mail(layout: &Layout, account: &akoe_config::Account) -> Built {
+    let Some(cfg) = &account.mail else {
+        return Built::none("no [mail] table");
+    };
+    let path = layout.secrets_dir(&account.name).join(SECRET_FILE);
+    let secret = match std::fs::read_to_string(&path) {
+        Ok(s) => s.trim_end_matches(['\r', '\n']).to_owned(),
+        Err(_) => return Built::none("not paired: no secret"),
+    };
+    let trust = match &cfg.ca_file {
+        None => Trust::WebPki,
+        Some(file) => match roots(file) {
+            Some(roots) => Trust::Roots(roots),
+            None => return Built::none("ca_file holds no certificate"),
+        },
+    };
+    let scopes: Vec<_> = account.sources.iter().map(|s| s.scope.clone()).collect();
+    let settings = MailSettings {
+        imap: endpoint(&cfg.imap),
+        smtp: cfg
+            .smtp
+            .as_ref()
+            .map_or_else(|| endpoint(&cfg.imap), endpoint),
+        login: Login {
+            user: cfg.login.clone(),
+            secret: match cfg.auth {
+                MailAuth::AppPassword => Secret::AppPassword(secret),
+                MailAuth::OAuth => Secret::OAuth(secret),
+            },
+        },
+        trust,
+        timeout: MAIL_STEP_TIMEOUT,
+        folders: MailFolders::from_scopes(&scopes),
+        server: if cfg.gmail {
+            Server::Gmail
+        } else {
+            Server::Imap
+        },
+        hello_name: HELLO_NAME.to_owned(),
+    };
+    let mut set = MailAdapter::new(settings).into_set();
+    if cfg.smtp.is_none() {
+        // An account with no SMTP server cannot send (§FS-sending.8).
+        set.sender = None;
+    }
+    let mut built = Built::of(set);
+    if let Some(facts) = built.facts.as_mut() {
+        facts.can_send = cfg.smtp.is_some();
+    }
+    built
+}
+
+fn endpoint(s: &akoe_config::MailServer) -> Endpoint {
+    Endpoint {
+        host: s.host.clone(),
+        port: s.port,
+        security: match s.tls {
+            Tls::Implicit => Security::Implicit,
+            Tls::StartTls => Security::StartTls,
+        },
+    }
+}
+
+/// The certificates of a PEM file, each in DER.
+fn roots(file: &Path) -> Option<Vec<Vec<u8>>> {
+    let pem = std::fs::read(file).ok()?;
+    let roots: Vec<Vec<u8>> = CertificateDer::pem_slice_iter(&pem)
+        .filter_map(Result::ok)
+        .map(|c| c.as_ref().to_vec())
+        .collect();
+    (!roots.is_empty()).then_some(roots)
+}

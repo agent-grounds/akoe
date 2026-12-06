@@ -3,8 +3,9 @@
 //! moved, and a refusal writes nothing (§AR-ledger.2, §AR-ledger.3,
 //! §AR-store.3).
 
-use akoe_ledger::{Admission, Clock, admit, follow_up};
+use akoe_ledger::{Admission, Clock, admit, follow_up, mark, record};
 use akoe_model::{Generation, OperationNumber, OperationState, Outcome, Room};
+use akoe_net::send::Attempt;
 use akoe_store::FollowUpKind;
 
 use crate::{Harness, answered, refused, reply, send};
@@ -137,4 +138,45 @@ async fn a_refusal_and_a_missing_header_write_nothing() {
             .unwrap()
             .is_none()
     );
+}
+
+/// The disagreeing case, decided for the ledger (§AR-ledger.5.1): Akoe's own
+/// mail read back from Sent after the mark and before its outcome is recorded
+/// is that message's first observation, so the read advances the thread and
+/// links the message to its operation, and the acceptance recorded after it
+/// advances nothing. The message counts once, on the real store.
+#[tokio::test]
+async fn own_mail_read_back_before_its_outcome_advances_the_thread_once() {
+    let mut h = Harness::mail();
+    let k = h.thread(&["<m1@supplier.example.org>"], true);
+    assert_eq!(h.generation(k), Generation(1));
+    let now = h.clock.now();
+    let request = reply(&h, k, 1, "Ten crates.");
+    let (account, sender) = (h.account.clone(), h.set.sender.take());
+    let admitted = admit(&mut h.db(), &account, sender.as_deref(), &request, now);
+    let Admission::Admitted { number, .. } = admitted.unwrap() else {
+        panic!("not admitted");
+    };
+    let now = h.clock.now();
+    let frozen = mark(&mut h.db(), number, now).unwrap();
+    let message_id = frozen.native_id.unwrap();
+
+    let back = h.observe_from(k, message_id.as_str(), "owner@example.org", 5, false);
+    assert_eq!(
+        (back.generation, back.operation),
+        (Some(Generation(2)), Some(number))
+    );
+    let now = h.clock.now();
+    let accepted = Attempt::Accepted { network_id: None };
+    record(&mut h.db(), &account, number, &accepted, now).unwrap();
+
+    assert_eq!(h.generation(k), Generation(2));
+    let tx = h.store.read().unwrap();
+    let op = tx.operation(number).unwrap().unwrap();
+    assert_eq!((op.state, op.advanced), (OperationState::Accepted, None));
+    drop(tx);
+    // Read back again on the next refresh, it is held and moves nothing.
+    let again = h.observe_from(k, message_id.as_str(), "owner@example.org", 5, false);
+    assert_eq!((again.new, again.generation), (false, None));
+    assert_eq!(h.generation(k), Generation(2));
 }

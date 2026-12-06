@@ -4,7 +4,7 @@
 use akoe_model::message::TaskState;
 use akoe_model::{Generation, Room};
 
-use super::common::{at, inbound, mail_thread, msg, p, store};
+use super::common::{at, inbound, mail_thread, msg, observe, p, store};
 use crate::{ConversationVenue, NewConversation};
 
 #[test]
@@ -55,7 +55,7 @@ fn a_task_state_moves_no_generation() {
     let tx = s.begin().unwrap();
     let (key, unit) = mail_thread(&tx, "2026-11-01T08:00:00Z");
     let m = msg("a1@example.com", "bo@example.com", "2026-11-01T08:00:00Z");
-    tx.record_message(key, Some(unit), &inbound(&m)).unwrap();
+    observe(&tx, key, Some(unit), &inbound(&m)).unwrap();
     assert!(tx.set_task(key, &m.native_id, TaskState::Open).unwrap());
     assert!(
         !tx.set_task(key, &p("none@example.com"), TaskState::Open)

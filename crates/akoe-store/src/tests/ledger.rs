@@ -7,7 +7,9 @@ use akoe_model::{
     CallerKey, Finding, Generation, OperationKind, OperationNumber, OperationState, Outcome,
 };
 
-use super::common::{at, inbound, mail_thread, msg, own, p, reply, reply_hash, said};
+use super::common::{
+    advance, at, inbound, mail_thread, msg, observe, own, p, reply, reply_hash, said,
+};
 use super::common::{store, stream};
 use crate::{FollowUpKind, NewOperation, StoreError};
 
@@ -44,7 +46,7 @@ fn operation_7_read_back_from_sent_leaves_the_generation_at_4() {
             "bo@example.com",
             "2026-12-01T08:00:00Z",
         );
-        tx.record_message(key, Some(unit), &inbound(&m)).unwrap();
+        observe(&tx, key, Some(unit), &inbound(&m)).unwrap();
     }
     let n = tx
         .admit(&reply(key, 3, "Thanks, Bo", "2026-12-01T09:00:00Z"))
@@ -58,8 +60,17 @@ fn operation_7_read_back_from_sent_leaves_the_generation_at_4() {
     tx.mark_attempting(n, at("2026-12-01T09:00:01Z")).unwrap();
     tx.commit().unwrap();
     let tx = s.begin().unwrap();
-    let g = tx.record_outcome(n, Outcome::Accepted, None, None, at("2026-12-01T09:00:02Z"));
-    assert_eq!(g.unwrap(), Some(Generation(4)));
+    let g = advance(&tx, key);
+    assert_eq!(g, Some(Generation(4)));
+    tx.record_outcome(
+        n,
+        Outcome::Accepted,
+        None,
+        None,
+        at("2026-12-01T09:00:02Z"),
+        g,
+    )
+    .unwrap();
     tx.add_follow_up(
         n,
         FollowUpKind::SentFiling,
@@ -75,7 +86,7 @@ fn operation_7_read_back_from_sent_leaves_the_generation_at_4() {
         "owner@example.org",
         "2026-12-01T09:00:02Z",
     );
-    let rec = tx.record_message(key, Some(unit), &own(&copy)).unwrap();
+    let rec = observe(&tx, key, Some(unit), &own(&copy)).unwrap();
     assert_eq!(
         (rec.new, rec.generation, rec.operation),
         (true, None, Some(n))
@@ -102,8 +113,8 @@ fn operation_7_read_back_from_sent_leaves_the_generation_at_4() {
 }
 
 #[test]
-fn an_echo_read_before_the_record_advances_once() {
-    // §AR-ledger.5: a finding or acceptance a correlated message advanced moves nothing more.
+fn an_echo_read_before_the_record_is_linked_and_the_acceptance_records_what_it_is_given() {
+    // §AR-ledger.5.1: the ledger counts the echo, and its acceptance advances nothing.
     let (_dir, mut s) = store();
     let tx = s.begin().unwrap();
     let chat = stream(&tx, "15550142@s.whatsapp.net", "2026-12-01T08:00:00Z");
@@ -118,14 +129,38 @@ fn an_echo_read_before_the_record_advances_once() {
         "2026-12-01T09:00:01Z",
         "See you Friday",
     );
-    let rec = tx.record_message(chat, None, &own(&echo)).unwrap();
+    let rec = observe(&tx, chat, None, &own(&echo)).unwrap();
     assert_eq!(
         (rec.generation, rec.operation),
         (Some(Generation(1)), Some(n))
     );
-    let g = tx.record_outcome(n, Outcome::Accepted, None, None, at("2026-12-01T09:00:02Z"));
-    assert_eq!(g.unwrap(), None);
+    tx.record_outcome(
+        n,
+        Outcome::Accepted,
+        None,
+        None,
+        at("2026-12-01T09:00:02Z"),
+        None,
+    )
+    .unwrap();
     assert_eq!(tx.generation(chat).unwrap(), Generation(1));
+    assert_eq!(tx.operation_known(n).unwrap().advanced, None);
+    // A generation the conversation is not at is refused, so no fact records a guess.
+    let other = tx
+        .admit(&reply(chat, 1, "Bye", "2026-12-01T09:01:00Z"))
+        .unwrap();
+    tx.mark_attempting(other, at("2026-12-01T09:01:01Z"))
+        .unwrap();
+    let wrong = Some(Generation(7));
+    let e = tx.record_outcome(
+        other,
+        Outcome::Accepted,
+        None,
+        None,
+        at("2026-12-01T09:01:02Z"),
+        wrong,
+    );
+    assert!(matches!(e, Err(StoreError::Conflict(_))));
 }
 
 #[test]
@@ -165,23 +200,31 @@ fn recovery_moves_attempting_to_unknown_and_admitted_to_rejected() {
         None,
         None,
         at("2026-12-01T10:00:01Z"),
+        None,
     );
     assert!(matches!(late, Err(StoreError::State { .. })));
 
-    let g = tx.resolve(
+    let g = advance(&tx, key);
+    tx.resolve(
         marked,
         Finding::Sent,
         1000,
         Some("in Sent"),
         at("2026-12-01T11:00:00Z"),
+        g,
+    )
+    .unwrap();
+    assert_eq!(
+        tx.operation_known(marked).unwrap().advanced,
+        Some(Generation(1))
     );
-    assert_eq!(g.unwrap(), Some(Generation(1)));
     let again = tx.resolve(
         marked,
         Finding::NotSent,
         1000,
         None,
         at("2026-12-01T11:00:01Z"),
+        None,
     );
     let e = again.err().unwrap();
     assert_eq!(
@@ -213,6 +256,7 @@ fn a_caller_key_names_one_live_operation_and_a_failure_frees_it() {
         None,
         Some("refused"),
         at("2026-12-01T09:00:02Z"),
+        None,
     )
     .unwrap();
     let second = tx.admit(&send(key, "lead-12-outreach-1", "Hello")).unwrap();
