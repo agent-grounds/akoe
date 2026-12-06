@@ -1,24 +1,28 @@
-//! Settle: the thread's messages moved into the account's archive folder by
-//! `UID MOVE`, on a connection of the settle's own, between observations
-//! (§AR-networks.4, §FS-interfaces.3.3).
+//! Settle: the thread's messages moved into the archive folder of the
+//! request's own scope by `UID MOVE`, on a connection of the settle's own,
+//! between observations (§AR-networks.4, §FS-interfaces.3.3.1).
 //!
-//! Each declared folder other than Sent and the archive is opened with
+//! Each declared folder other than Sent and that archive is opened with
 //! `SELECT`. Where the mail index holds the thread's messages in it under its
 //! current UIDVALIDITY they are moved from there; otherwise they are found by
 //! `UID SEARCH HEADER Message-ID` for each `Message-ID` the record holds. A
 //! thread with nothing left to move, as those searches show, is `Settled`
-//! without a command, so a repeat is success. A server without `MOVE` is
+//! without a command, so a repeat is success. A message known by a digest
+//! alone is found only by the index, so such a thread is `Failed` only where
+//! the index locates none of it: no row in a folder settle moves from, under
+//! its UIDVALIDITY, nor in Sent or the archive (§AR-networks.4.1). A server without `MOVE` is
 //! refused rather than served by `COPY` and `EXPUNGE`, and `MOVE` carries
 //! each message's flags, so `\Seen` stays as it was.
 
 use std::collections::BTreeSet;
 
+use akoe_model::NativeId;
 use akoe_model::diagnosis::SettleRefusal;
 use akoe_net::settle::{Settle, ThreadRef};
 
 use crate::MoveKnown;
 use crate::headers::is_digest;
-use crate::imap::{Imap, ImapError, quote};
+use crate::imap::{Imap, ImapError, quote_id};
 use crate::settings::{MailSettings, Server};
 
 /// How many ids one settle search names.
@@ -32,11 +36,16 @@ fn failed(e: &ImapError) -> Settle {
     })
 }
 
+/// A thread with a message only the index can find, and no row of it there.
+fn not_indexed() -> Settle {
+    Settle::Failed("the thread's messages are not in the mail index".to_owned())
+}
+
 /// `OR`ed `HEADER Message-ID` searches for `ids`.
-fn ids_query(ids: &[&str]) -> String {
+fn ids_query(ids: &[&NativeId]) -> String {
     let keys: Vec<String> = ids
         .iter()
-        .map(|id| format!("HEADER Message-ID {}", quote(id)))
+        .map(|id| format!("HEADER Message-ID {}", quote_id(id)))
         .collect();
     let mut q = keys.last().cloned().unwrap_or_default();
     for k in keys.iter().rev().skip(1) {
@@ -46,7 +55,7 @@ fn ids_query(ids: &[&str]) -> String {
 }
 
 /// The folders settle moves from: every declared folder but Sent and the
-/// archive.
+/// archive it moves into.
 fn sources(s: &MailSettings, archive: &str) -> Vec<String> {
     let sent = s.folders.sent.as_deref();
     let mut out: Vec<String> = Vec::new();
@@ -63,7 +72,10 @@ pub(crate) async fn settle(s: &MailSettings, moves: &MoveKnown, thread: &ThreadR
     if s.server == Server::Gmail {
         return Settle::Refused(SettleRefusal::GmailUnproven);
     }
-    let Some(archive) = s.folders.archive.as_deref() else {
+    // Into the archive of the request's own scope, one the account declares
+    // (§FS-interfaces.3.3.1).
+    let declared = |a: &&str| s.folders.archives.iter().any(|d| d == a);
+    let Some(archive) = thread.archive.as_deref().filter(declared) else {
         return Settle::Refused(SettleRefusal::NoArchiveFolder);
     };
     let mut imap = match Imap::connect(s).await {
@@ -91,12 +103,23 @@ async fn run(
     if !offered {
         return Settle::Refused(SettleRefusal::NoMove);
     }
-    let searchable: Vec<&str> = thread
+    let searchable: Vec<&NativeId> = thread
         .message_ids
         .iter()
         .filter(|id| !is_digest(id))
-        .map(|id| id.as_str())
         .collect();
+    // Only the index can find a message without a Message-ID: a row where
+    // settle leaves messages, Sent or the archive, shows one already there.
+    let digests = searchable.len() < thread.message_ids.len();
+    if digests && thread.indexed.is_empty() {
+        // Nothing moved: what the index cannot find stays where it is.
+        return not_indexed();
+    }
+    let sent = s.folders.sent.as_deref();
+    let mut located = thread
+        .indexed
+        .iter()
+        .any(|l| l.folder == archive || Some(l.folder.as_str()) == sent);
     let mut moved_any = false;
     for folder in sources(s, archive) {
         let v = match imap.select(&folder).await {
@@ -109,11 +132,7 @@ async fn run(
             .filter(|l| l.folder == folder && l.uidvalidity == v)
             .map(|l| l.uid)
             .collect();
-        let digests = searchable.len() < thread.message_ids.len();
-        if indexed.is_empty() && digests && searchable.is_empty() {
-            // Only the index can find a message without a Message-ID.
-            return Settle::Failed("the thread's messages are not in the mail index".to_owned());
-        }
+        located |= !indexed.is_empty();
         let uids: Vec<u32> = if indexed.is_empty() {
             let mut found = BTreeSet::new();
             for chunk in searchable.chunks(SEARCH_CHUNK) {
@@ -137,6 +156,10 @@ async fn run(
             Err(e) => return failed(&e),
         }
     }
+    if digests && !located {
+        // §AR-networks.4: an empty mail index never shows a thread settled.
+        return not_indexed();
+    }
     Settle::Settled
 }
 
@@ -146,8 +169,12 @@ mod tests {
 
     #[test]
     fn settle_searches_every_id_it_holds() {
+        let (a, b) = (
+            "<a@example.org>".parse().unwrap(),
+            "<b@example.org>".parse().unwrap(),
+        );
         assert_eq!(
-            ids_query(&["<a@example.org>", "<b@example.org>"]),
+            ids_query(&[&a, &b]),
             "OR HEADER Message-ID \"<a@example.org>\" HEADER Message-ID \"<b@example.org>\""
         );
     }

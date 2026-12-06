@@ -7,7 +7,8 @@
 //! archive of the owner's own, a Gmail account until the move is proven, a
 //! scope that reads no archive folder. It then resolves the reported id to
 //! the thread, names its messages by every `Message-ID` the record holds and
-//! by where the mail index holds them, and lends them to the settler, whose
+//! by where the mail index holds them, and lends them to the settler with the
+//! archive folder of the request's own scope (§FS-interfaces.3.3.1), whose
 //! `UID MOVE` runs on a connection of its own (§AR-networks.4). It runs as one
 //! visit to the actor, so it never overlaps a read, and writes nothing to the
 //! record: no generation, no unit, no ledger row.
@@ -130,5 +131,6 @@ fn prepare(ctx: &mut AccountCtx, req: &SettleRequest) -> Result<ThreadRef, RpcEr
         conversation: key,
         message_ids: ids.into_iter().collect(),
         indexed,
+        archive: scope.scope.archive_folder().map(str::to_owned),
     })
 }

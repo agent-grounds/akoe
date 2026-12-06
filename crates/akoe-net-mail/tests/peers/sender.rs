@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use akoe_model::diagnosis::Refusal;
 use akoe_model::mail::MailHeaders;
 use akoe_model::operation::OperationKind;
 use akoe_model::payload::{Payload, SendPayload};
@@ -114,6 +115,33 @@ async fn a_new_mail_takes_its_recipients_and_a_bad_one_is_refused() {
     assert!(sender.render(&bare).is_err());
 }
 
+/// A label is written into an IMAP command line on Gmail, which a line break
+/// would end; one holding a control character is refused at rendering, so
+/// nothing is admitted (§AR-networks.4, §AR-ledger.2 step 8).
+#[tokio::test]
+async fn a_label_holding_a_control_character_is_refused_at_rendering() {
+    let w = World::new().await;
+    let sender = w.adapter().sender;
+    for label in ["Leads\r\nA1 UID MOVE 1:* Trash\r\nX", "Leads\n", "Le\0ads"] {
+        let mut op = reply(10);
+        op.kind = OperationKind::Send;
+        op.context = None;
+        op.payload = Payload::Send(SendPayload {
+            to: vec!["orders@supplier.example.org".into()],
+            cc: vec![],
+            subject: Some("Seed potatoes".into()),
+            label: Some(label.into()),
+            body: "Do you have 40 kg?".into(),
+            reply_to: None,
+        });
+        assert_eq!(
+            sender.render(&op).unwrap_err(),
+            Refusal::Unrenderable("the label holds a control character".into()),
+            "{label:?}"
+        );
+    }
+}
+
 /// One attempt, one connection: the server's 250 to the final dot is
 /// `Accepted`, and exactly the frozen bytes went (§AR-networks.2).
 #[tokio::test]
@@ -188,6 +216,54 @@ async fn no_reply_to_the_final_dot_is_unknown() {
     let f = sender.render(&reply(7)).unwrap();
     let a = sender.attempt(&f).await;
     assert!(matches!(a, Attempt::Unknown { .. }), "{a:?}");
+}
+
+/// A plain SMTP peer that offers no `STARTTLS`, as a stripping middlebox or
+/// a tarpit does, and never answers `QUIT`; answers its port.
+async fn tarpit() -> u16 {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let Ok((tcp, _)) = listener.accept().await else {
+            return;
+        };
+        let (read, mut write) = tcp.into_split();
+        let mut lines = BufReader::new(read).lines();
+        let _ = write.write_all(b"220 peer.example.org ESMTP\r\n").await;
+        while let Ok(Some(line)) = lines.next_line().await {
+            if line.to_ascii_uppercase().starts_with("EHLO") {
+                let _ = write
+                    .write_all(b"250-peer.example.org\r\n250 SIZE 1000000\r\n")
+                    .await;
+            }
+            // QUIT, and anything else, is never answered.
+        }
+    });
+    port
+}
+
+/// A STARTTLS account whose server offers none is `Rejected` within the
+/// step's timeout, even when the server never answers the `QUIT` that ends
+/// the session: sending it is a network step like any other (§AR-networks.4.1).
+#[tokio::test]
+async fn a_server_offering_no_starttls_is_rejected_though_it_never_answers_quit() {
+    let w = World::new().await;
+    let f = frozen(&w, 7);
+    let mut settings = w.settings();
+    settings.smtp.port = tarpit().await;
+    settings.smtp.security = akoe_net_mail::Security::StartTls;
+    settings.timeout = Duration::from_millis(300);
+    let mut sender = akoe_net_mail::MailAdapter::new(settings).sender;
+    let a = tokio::time::timeout(Duration::from_secs(5), sender.attempt(&f))
+        .await
+        .expect("the attempt ends within its steps' timeouts");
+    assert_eq!(
+        a,
+        Attempt::Rejected {
+            why: "the SMTP server offers no STARTTLS".into()
+        }
+    );
 }
 
 fn filing(f: &Frozen) -> FollowUp {
@@ -281,4 +357,36 @@ async fn gmail_files_its_own_copy_and_takes_a_label() {
     );
     let stored = w.imap.folder("Sent").unwrap();
     assert!(stored.messages[0].labels.contains("suppliers"));
+}
+
+/// A label already owed that holds a line break, as one admitted before
+/// rendering refused it, never reaches the command line: the follow-up does
+/// not finish, and no command but the reader's own reaches the server
+/// (§AR-networks.4, §FS-privacy.2.2).
+#[tokio::test]
+async fn a_label_with_a_line_break_never_reaches_the_imap_line() {
+    let w = World::with(
+        akoe_testkit::ImapConfig {
+            gmail: true,
+            ..Default::default()
+        },
+        Default::default(),
+    )
+    .await;
+    let f = frozen(&w, 7);
+    w.imap
+        .deliver("Sent", f.bytes.clone(), "2026-11-12T10:00:00Z");
+    let mut settings = w.settings();
+    settings.server = Server::Gmail;
+    let mut sender = akoe_net_mail::MailAdapter::new(settings).sender;
+    let label = FollowUp {
+        kind: FollowUpKind::Label {
+            label: "Leads\r\nA1 UID MOVE 1:* Trash\r\nX".into(),
+        },
+        ..filing(&f)
+    };
+    assert!(sender.follow_up(&label).await.is_err());
+    let log = w.log();
+    assert!(log.lines().is_empty(), "{:?}", log.lines());
+    assert_eq!(w.imap.folder("Sent").unwrap().messages.len(), 1);
 }

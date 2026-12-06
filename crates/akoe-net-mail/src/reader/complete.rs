@@ -18,7 +18,7 @@ use akoe_net::observation::ReadFailure;
 
 use super::{Plan, Read, store_failed, unfinished};
 use crate::headers::is_digest;
-use crate::imap::quote;
+use crate::imap::quote_id;
 
 /// How many ids one completion search names.
 const SEARCH_CHUNK: usize = 8;
@@ -29,7 +29,7 @@ pub(crate) fn naming_query(ids: &[&NativeId]) -> String {
     let keys: Vec<String> = ids
         .iter()
         .flat_map(|id| {
-            let q = quote(id.as_str());
+            let q = quote_id(id);
             [
                 format!("HEADER Message-ID {q}"),
                 format!("HEADER References {q}"),

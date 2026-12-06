@@ -8,9 +8,10 @@
 //! is a Gmail label set by `UID STORE +X-GM-LABELS`; a server without labels
 //! owes nothing for it.
 
+use akoe_model::NativeId;
 use akoe_net::send::{FollowUp, FollowUpKind, Transient};
 
-use crate::imap::{Imap, ImapError, quote};
+use crate::imap::{Imap, ImapError, quote, quote_id};
 use crate::settings::{MailSettings, Server};
 
 fn transient(what: &str) -> impl Fn(ImapError) -> Transient + '_ {
@@ -18,8 +19,8 @@ fn transient(what: &str) -> impl Fn(ImapError) -> Transient + '_ {
 }
 
 /// The search for the operation's copy in the open folder.
-fn by_id(id: &str) -> String {
-    format!("HEADER Message-ID {}", quote(id))
+fn by_id(id: &NativeId) -> String {
+    format!("HEADER Message-ID {}", quote_id(id))
 }
 
 /// Runs one follow-up (§AR-ledger.3).
@@ -34,21 +35,29 @@ pub(crate) async fn run(s: &MailSettings, f: &FollowUp) -> Result<(), Transient>
     let Some(id) = &f.frozen.native_id else {
         return Err(Transient("the operation has no Message-ID".to_owned()));
     };
+    if let FollowUpKind::Label { label } = &f.kind
+        && quote(label).is_none()
+    {
+        // Rendering refuses such a label; one owed from before reaches no line.
+        return Err(Transient(
+            "the label holds a control character, which no IMAP command carries".to_owned(),
+        ));
+    }
     let mut imap = Imap::connect(s)
         .await
         .map_err(transient("the IMAP connection"))?;
     let r = match &f.kind {
-        FollowUpKind::SentFiling { folder } => file(&mut imap, folder, id.as_str(), f).await,
+        FollowUpKind::SentFiling { folder } => file(&mut imap, folder, id, f).await,
         FollowUpKind::Label { label } => {
             let folder = s.folders.sent.as_deref().unwrap_or("[Gmail]/Sent Mail");
-            labelled(&mut imap, folder, id.as_str(), label).await
+            labelled(&mut imap, folder, id, label).await
         }
     };
     imap.logout().await;
     r
 }
 
-async fn file(imap: &mut Imap, folder: &str, id: &str, f: &FollowUp) -> Result<(), Transient> {
+async fn file(imap: &mut Imap, folder: &str, id: &NativeId, f: &FollowUp) -> Result<(), Transient> {
     imap.examine(folder)
         .await
         .map_err(transient("opening the Sent folder"))?;
@@ -64,7 +73,15 @@ async fn file(imap: &mut Imap, folder: &str, id: &str, f: &FollowUp) -> Result<(
         .map_err(transient("appending to the Sent folder"))
 }
 
-async fn labelled(imap: &mut Imap, folder: &str, id: &str, label: &str) -> Result<(), Transient> {
+async fn labelled(
+    imap: &mut Imap,
+    folder: &str,
+    id: &NativeId,
+    label: &str,
+) -> Result<(), Transient> {
+    let Some(label) = quote(label) else {
+        return Err(Transient("the label cannot be quoted".to_owned()));
+    };
     imap.select(folder)
         .await
         .map_err(transient("opening the Sent folder"))?;
@@ -77,7 +94,7 @@ async fn labelled(imap: &mut Imap, folder: &str, id: &str, label: &str) -> Resul
     if found.is_empty() {
         return Err(Transient("the sent copy is not there yet".to_owned()));
     }
-    imap.uid_store(&found, &format!("+X-GM-LABELS ({})", quote(label)))
+    imap.uid_store(&found, &format!("+X-GM-LABELS ({label})"))
         .await
         .map_err(transient("setting the label"))
 }
@@ -89,7 +106,7 @@ mod tests {
     #[test]
     fn the_copy_is_searched_by_its_message_id() {
         assert_eq!(
-            by_id("<akoe.7.3f9c@example.org>"),
+            by_id(&"<akoe.7.3f9c@example.org>".parse().unwrap()),
             "HEADER Message-ID \"<akoe.7.3f9c@example.org>\""
         );
     }

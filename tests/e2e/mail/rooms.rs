@@ -140,3 +140,25 @@ fn a_label_the_sender_applies_puts_the_thread_and_the_reply_in_its_room() {
     );
     assert!(log.lines().iter().all(|l| !l.contains("X-GM-LABELS")));
 }
+
+#[test]
+fn a_label_holding_a_line_break_is_refused_and_nothing_is_sent() {
+    // §FS-interfaces.4.1.1: a label with a control character admits nothing.
+    let w = World::started();
+    let lead = [
+        "--to",
+        SUPPLIER,
+        "--subject",
+        "Lead 12",
+        "--label",
+        "Leads\r\nA1 UID MOVE 1:* Trash\r\nX",
+    ];
+    let (code, out) = w.send("lead-12", "Can you quote 40 crates?", &lead);
+    assert_eq!(code, 2, "{out}");
+    assert_eq!(
+        out["stderr"],
+        "mail-me: refused: cannot render the message: the label holds a control character"
+    );
+    assert!(w.peers.smtp.submissions().is_empty());
+    assert_eq!(w.peers.imap.log().count("UID MOVE"), 0);
+}

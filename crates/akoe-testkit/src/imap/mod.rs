@@ -3,7 +3,8 @@
 //!
 //! A test makes the folders and messages it needs, chooses the faults
 //! (drop the connection at a command, never answer it, answer `NO`, carry it
-//! out and then drop or hang), lets the adapter run, and then reads the
+//! out and then drop or hang, or tell of another session's change before its
+//! answer, or expunge a message just before it), lets the adapter run, and then reads the
 //! command log of each connection and the folders' state: an observe that
 //! logs a `SELECT`, a `STORE` or a fetch without `.PEEK` fails the test
 //! (§AR-networks.4). It serves what the reader, the sender's Sent filing and
@@ -52,6 +53,18 @@ pub enum Action {
     ApplyThenDrop,
     /// Carry the command out, then never answer.
     ApplyThenHang,
+    /// Carry the command out, and write this untagged line, such as another
+    /// session's flag change, before its answer, as RFC 3501 lets a server
+    /// do during any command.
+    Unsolicited(String),
+    /// Remove message `uid` from `folder`, as another client's expunge does
+    /// while the command is on its way, then carry the command out.
+    Expunge {
+        /// The folder the message leaves.
+        folder: String,
+        /// Its UID.
+        uid: u32,
+    },
 }
 
 /// A fault at a chosen command, fired once.

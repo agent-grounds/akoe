@@ -61,7 +61,7 @@ impl World {
             folders: MailFolders {
                 incoming: vec!["INBOX".to_owned()],
                 sent: Some("Sent".to_owned()),
-                archive: Some("Archive".to_owned()),
+                archives: vec!["Archive".to_owned()],
             },
             server: Server::Imap,
             hello_name: "client.example.org".to_owned(),

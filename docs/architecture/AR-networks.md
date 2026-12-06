@@ -294,8 +294,9 @@ passes the filter; step 5 finds Ana's October message through the reply's
 because it names Ana's message in `In-Reply-To`. The thread is reported with
 all three.
 
-Settle moves a thread to the account's archive folder ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)).
-That folder is named in the account's configuration and read by its declared
+Settle moves a thread to the archive folder of the request's own scope
+([§FS-interfaces.3.3.1](../functional-spec/FS-interfaces.md#331-what-a-refused-settle-says)).
+That folder is named in the account's configuration and read by that
 scope, so the moved messages are still read and a later reply brings the thread
 back whole; an account whose scope reads no archive folder refuses settle. The
 actor runs a settle between observations, never while one is in flight, so no
@@ -352,11 +353,18 @@ all four messages.
 - **Author's name.** `author_name` is read from the `From` display name only
   where the body was read, so a retired or held thread's message has none; the
   index keeps no display name.
-- **Settle** carries no scope, so it works in the folders of every mail scope
-  of the account. In each it moves the UIDs the index holds under the current
-  UIDVALIDITY, and searches a folder with none by `Message-ID`, so a repeat
-  with nothing found is `Settled` with no command. A folder with no index rows
-  where every id is a digest answers `Failed`, never `Settled`.
+- **Settle** carries the archive folder of the request's own scope, which the
+  actor reads from the configuration, and moves into it; the adapter refuses
+  one its account does not declare (reading 2026-12-06). It works in the
+  folders of every mail scope of the account. In each it moves the UIDs the
+  index holds under the current UIDVALIDITY, and searches a folder with none
+  by `Message-ID`, so a repeat with nothing found is `Settled` with no command.
+  A message known by a digest alone is found only through the index, so a
+  folder with no rows and no `Message-ID` to search is passed over, and a
+  thread with a digest answers `Failed`, never `Settled`, only where the index
+  locates none of it: no row under the current UIDVALIDITY in a folder settle
+  moves from, and none in Sent or the archive, where a row shows the message
+  already put away (reading 2026-12-06).
 - **`can_settle`** is true until a settle learns the server lacks `MOVE`, then
   false. On Gmail it stays true, so the Gmail refusal reaches the caller.
 - **Settle again.** Settle writes nothing, so after a move the index still
@@ -364,8 +372,26 @@ all four messages.
   read. A second settle before then moves those absent UIDs, which moves
   nothing, and answers `Settled`.
 - **Steps.** Each network step, a connection, a handshake, a command, may take
-  20 seconds before it counts as not finished. The adapter names itself
-  `localhost` in `EHLO`, a name that is no host of the owner's.
+  20 seconds before it counts as not finished; the `QUIT` or `LOGOUT` that
+  ends a session is a step too, and one unanswered changes no outcome
+  (reading 2026-12-06). The adapter names itself `localhost` in `EHLO`, a
+  name that is no host of the owner's.
+- **Untagged answers.** A server may tell of another session's change, such
+  as a flag the owner set on the phone, by an untagged `FETCH` inside the
+  reader's own `UID FETCH`. Every answer for one UID is taken together, each
+  item from whichever answer carries it, so an answer of flags alone is no
+  unfinished step, and a UID counts as returning nothing only where no answer
+  for it carries the item asked for (reading 2026-12-06).
+- **Copies** (step 6). A message listed in more than one place, delivered
+  twice or in both INBOX and the archive, has its body read from its first
+  present copy in reading order. Where that copy's `BODY.PEEK` returns
+  nothing, the copy is gone from its folder and the next present copy is read,
+  so a live thread leaves a message out only when none of its copies is left
+  (reading 2026-12-06).
+- **Labels.** A Gmail label is written into the `UID STORE` command line as a
+  quoted string, which carries no CR or LF, so rendering refuses a label
+  holding any control character, and a label follow-up never writes one
+  (reading 2026-12-06).
 - **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
   SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 

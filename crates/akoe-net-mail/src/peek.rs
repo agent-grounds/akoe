@@ -5,7 +5,7 @@
 //! names (§AR-ledger.2, §AR-store.4).
 //!
 //! Both find the message by `UID SEARCH HEADER Message-ID` in each declared
-//! folder, the incoming ones first, then Sent and the archive, and read the
+//! folder, the incoming ones first, then Sent and every scope's archive, and read the
 //! first copy found. A digest is never searched for (§AR-networks.4.1), so a
 //! message known only by one cannot be read here. No log line carries the id,
 //! a header or a word (§FS-privacy.2.3).
@@ -15,7 +15,7 @@ use akoe_model::mail::MailHeaders;
 use akoe_net::observation::ReadFailure;
 
 use crate::headers::{self, is_digest};
-use crate::imap::{Imap, quote};
+use crate::imap::{Imap, quote_id};
 use crate::settings::MailSettings;
 
 /// The folders searched, in order, each with whether it is Sent.
@@ -23,7 +23,8 @@ fn folders(s: &MailSettings) -> Vec<(String, bool)> {
     let mut out: Vec<(String, bool)> = Vec::new();
     let sent = s.folders.sent.as_deref();
     let all = s.folders.incoming.iter().map(String::as_str);
-    for f in all.chain(sent).chain(s.folders.archive.as_deref()) {
+    let archives = s.folders.archives.iter().map(String::as_str);
+    for f in all.chain(sent).chain(archives) {
         if !out.iter().any(|(o, _)| o == f) {
             out.push((f.to_owned(), Some(f) == sent));
         }
@@ -34,7 +35,7 @@ fn folders(s: &MailSettings) -> Vec<(String, bool)> {
 /// The first folder holding `id`, whether it is Sent, and the message's UID;
 /// the folder is left open.
 async fn find(imap: &mut Imap, s: &MailSettings, id: &NativeId) -> Option<(bool, u32)> {
-    let query = format!("HEADER Message-ID {}", quote(id.as_str()));
+    let query = format!("HEADER Message-ID {}", quote_id(id));
     for (folder, sent) in folders(s) {
         imap.examine(&folder).await.ok()?;
         let found = imap.search(&query).await.ok()?;
@@ -111,7 +112,7 @@ mod tests {
             folders: MailFolders {
                 incoming: vec!["INBOX".into(), "Archive".into()],
                 sent: Some("Sent".into()),
-                archive: Some("Archive".into()),
+                archives: vec!["Archive".into()],
             },
             server: Server::Imap,
             hello_name: "localhost".into(),

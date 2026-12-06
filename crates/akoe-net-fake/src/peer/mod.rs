@@ -276,6 +276,7 @@ impl ScriptedPeer for FakePeer {
             conversation: ConversationKey(12),
             message_ids: vec![first_id, answer_id],
             indexed: Vec::new(),
+            archive: Some("Archive".into()),
         })
     }
 

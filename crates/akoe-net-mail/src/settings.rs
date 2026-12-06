@@ -99,8 +99,9 @@ pub struct MailFolders {
     pub incoming: Vec<String>,
     /// The Sent folder.
     pub sent: Option<String>,
-    /// The archive folder settle moves threads into.
-    pub archive: Option<String>,
+    /// Every scope's archive folder, in order; settle moves a thread into the
+    /// one of the request's own scope (§FS-interfaces.3.3.1).
+    pub archives: Vec<String>,
 }
 
 impl MailFolders {
@@ -117,7 +118,9 @@ impl MailFolders {
                 }
             }
             out.sent = out.sent.or_else(|| m.sent.clone());
-            out.archive = out.archive.or_else(|| m.archive.clone());
+            if let Some(a) = m.archive.as_ref().filter(|a| !out.archives.contains(a)) {
+                out.archives.push(a.clone());
+            }
         }
         out
     }
@@ -184,9 +187,11 @@ mod tests {
         let f = MailFolders::from_scopes(&[
             scope(&["INBOX"], None),
             scope(&["INBOX", "Suppliers"], Some("Archive")),
+            scope(&["INBOX"], Some("Archive/Sourcing")),
+            scope(&["INBOX"], Some("Archive")),
         ]);
         assert_eq!(f.incoming, vec!["INBOX", "Suppliers"]);
-        assert_eq!(f.archive.as_deref(), Some("Archive"));
+        assert_eq!(f.archives, vec!["Archive", "Archive/Sourcing"]);
         assert_eq!(f.sent.as_deref(), Some("Sent"));
     }
 }

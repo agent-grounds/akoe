@@ -7,8 +7,30 @@
 //! §FS-interfaces.3.3.1, §FS-record.1.1).
 
 use akoe_testkit::ImapConfig;
+use akoe_testkit::ephor::source_block;
 
-use super::world::{ALL_DELIVERED, SUPPLIER, World, descriptor, find, ids, to_owner, words};
+use super::world::{
+    ALL_DELIVERED, SUPPLIER, World, descriptor, find, from_now, ids, to_owner, words,
+};
+
+/// `mail-me` split by label room, each scope with an archive of its own; the
+/// `all` scope, declared first, holds the threads in no label room.
+const SPLIT: &str = r#"name = "all"
+folders = ["INBOX"]
+sent = "Sent"
+archive = "Archive"
+selection = "all-delivered"
+labels = "none"
+
+[[scope]]
+provider = "mail-me-sourcing"
+name = "sourcing"
+folders = ["INBOX"]
+sent = "Sent"
+archive = "Archive/Sourcing"
+selection = "all-delivered"
+labels = ["suppliers"]
+"#;
 
 #[test]
 fn s_moves_the_thread_to_archive_and_the_suppliers_reply_brings_it_back() {
@@ -120,4 +142,57 @@ fn settle_is_refused_without_an_archive_folder_or_move_and_nothing_moves() {
         );
         assert_eq!(w.refresh(), before, "the next answer is unchanged");
     }
+}
+
+#[test]
+fn s_moves_the_thread_into_the_archive_of_the_requests_own_source() {
+    // §FS-interfaces.3.3.1: settle on mail-me-sourcing moves into Archive/Sourcing,
+    // never into Archive, the archive of the scope declared first.
+    let mut w = World::with(ImapConfig::default(), SPLIT);
+    w.peers.imap.create("Archive/Sourcing", 10);
+    w.d.start().unwrap();
+    let sourcing = source_block("mail-me-sourcing", "akoe-forge", "mail-me", "sourcing", 60);
+    let lead = [
+        "--to",
+        SUPPLIER,
+        "--subject",
+        "Lead 12",
+        "--label",
+        "suppliers",
+    ];
+    let (code, sent) = w.send("lead-12", "Can you quote 40 crates?", &lead);
+    assert_eq!(code, 0, "{sent}");
+    let data = String::from_utf8_lossy(&w.peers.smtp.submissions()[0].data).into_owned();
+    let id = data
+        .lines()
+        .find_map(|l| l.strip_prefix("Message-ID: "))
+        .expect("the mail carries its Message-ID")
+        .trim()
+        .to_owned();
+    let quote = to_owner(
+        "<q1@supplier.example.org>",
+        SUPPLIER,
+        "Re: Lead 12",
+        "Four euros a crate.",
+    )
+    .in_reply_to(&id)
+    .references(&id);
+    w.deliver("INBOX", &quote, &from_now(60));
+    let before = w.messages_of(&sourcing).unwrap();
+    assert_eq!(ids(&before), ["k1"]);
+    let (code, out, err) = w.settle_in(&sourcing, "k1");
+    assert_eq!((code, out.trim()), (0, "{}"), "{err}");
+    let count = |f: &str| w.peers.imap.folder(f).unwrap().messages.len();
+    assert_eq!(
+        (count("INBOX"), count("Archive"), count("Archive/Sourcing")),
+        (0, 0, 1)
+    );
+    // The thread stays in its own source's answer, whole, under the same id.
+    let after = w.messages_of(&sourcing).unwrap();
+    assert_eq!(ids(&after), ["k1"]);
+    assert_eq!(words(find(&after, "k1")), words(find(&before, "k1")));
+    assert_eq!(
+        descriptor(find(&after, "k1")),
+        descriptor(find(&before, "k1"))
+    );
 }

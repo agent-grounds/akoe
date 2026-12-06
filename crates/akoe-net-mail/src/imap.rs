@@ -16,7 +16,7 @@ use futures::TryStreamExt;
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
 
-use akoe_model::Timestamp;
+use akoe_model::{NativeId, Timestamp};
 
 use crate::settings::{MailSettings, Secret, Security};
 use crate::tls::{self, TlsError};
@@ -118,9 +118,46 @@ pub(crate) fn uid_set(uids: &[u32]) -> String {
     out.join(",")
 }
 
-/// A string as an IMAP quoted string.
-pub(crate) fn quote(s: &str) -> String {
+fn escaped(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// A native id as an IMAP quoted string; a native id holds no control
+/// character, so it cannot end the command line it is written into.
+pub(crate) fn quote_id(id: &NativeId) -> String {
+    escaped(id.as_str())
+}
+
+/// Text as an IMAP quoted string, or `None` where it holds a control
+/// character: a quoted string carries no CR or LF (RFC 3501 section 9), and
+/// one written raw would end the command and start another.
+pub(crate) fn quote(s: &str) -> Option<String> {
+    (!s.chars().any(char::is_control)).then(|| escaped(s))
+}
+
+/// The answers of one `UID FETCH` with one entry per UID, in the order the
+/// UIDs first came. A server may send another session's change to a message
+/// as an untagged `FETCH` of its own during the command (RFC 3501 7.4.2),
+/// carrying only `FLAGS`, so each item is taken from whichever answer carries
+/// it, and the flags from the last answer that carries any or nothing else.
+fn merge(fetched: Vec<Fetched>) -> Vec<Fetched> {
+    let mut out: Vec<Fetched> = Vec::with_capacity(fetched.len());
+    for f in fetched {
+        let Some(m) = out.iter_mut().find(|m| m.uid == f.uid) else {
+            out.push(f);
+            continue;
+        };
+        let bare =
+            f.header.is_none() && f.body.is_none() && f.internal_date.is_none() && f.size.is_none();
+        if !f.flags.is_empty() || bare {
+            m.flags = f.flags;
+        }
+        m.internal_date = m.internal_date.or(f.internal_date);
+        m.size = m.size.or(f.size);
+        m.header = m.header.take().or(f.header);
+        m.body = m.body.take().or(f.body);
+    }
+    out
 }
 
 fn flag_text(f: Flag<'_>) -> String {
@@ -289,7 +326,7 @@ impl Imap {
     }
 
     /// `UID FETCH <uids> <items>` in the open folder; answers for UIDs not
-    /// asked for are dropped.
+    /// asked for are dropped, and those for one UID are merged into one.
     pub(crate) async fn fetch(
         &mut self,
         uids: &[u32],
@@ -324,7 +361,7 @@ impl Imap {
                 body: f.body().map(<[u8]>::to_vec),
             });
         }
-        Ok(out)
+        Ok(merge(out))
     }
 
     /// `UID MOVE <uids> <dest>` from the open folder.
@@ -385,9 +422,67 @@ mod tests {
     use super::*;
 
     #[test]
+    fn answers_for_one_uid_are_merged_whichever_comes_first() {
+        // §AR-networks.4: a flags-only answer neither hides a header nor a body.
+        let full = Fetched {
+            uid: 4012,
+            flags: vec![],
+            internal_date: Some("2026-11-10T09:14:03Z".parse().unwrap()),
+            size: Some(900),
+            header: Some(b"Subject: Crates\r\n".to_vec()),
+            body: Some(b"Ten crates.".to_vec()),
+        };
+        let seen = Fetched {
+            uid: 4012,
+            flags: vec!["\\Seen".into()],
+            ..Fetched::default()
+        };
+        let other = Fetched {
+            uid: 4013,
+            ..full.clone()
+        };
+        for answers in [
+            vec![seen.clone(), full.clone(), other.clone()],
+            vec![full.clone(), seen.clone(), other.clone()],
+        ] {
+            let m = merge(answers);
+            assert_eq!(m.iter().map(|f| f.uid).collect::<Vec<_>>(), [4012, 4013]);
+            assert_eq!(m[0].header, full.header);
+            assert_eq!(m[0].body, full.body);
+            assert_eq!(m[0].internal_date, full.internal_date);
+            assert_eq!(m[0].size, Some(900));
+            assert_eq!(m[0].flags, ["\\Seen"]);
+        }
+        // A later answer that clears every flag is the newest word on them.
+        let unseen = Fetched {
+            uid: 4012,
+            ..Fetched::default()
+        };
+        let m = merge(vec![full.clone(), seen, unseen]);
+        assert!(m[0].flags.is_empty());
+    }
+
+    #[test]
     fn uid_sets_are_compact() {
         assert_eq!(uid_set(&[4015, 4012, 4016, 4017]), "4012,4015:4017");
         assert_eq!(uid_set(&[7]), "7");
-        assert_eq!(quote("<a\"1@x>"), "\"<a\\\"1@x>\"");
+        assert_eq!(quote("<a\"1@x>").unwrap(), "\"<a\\\"1@x>\"");
+        let id: NativeId = "<a\"1@x>".parse().unwrap();
+        assert_eq!(quote_id(&id), "\"<a\\\"1@x>\"");
+    }
+
+    #[test]
+    fn no_quoted_string_carries_a_line_break() {
+        // §AR-networks.4.1: a label with CR LF would start a command of its own.
+        for s in [
+            "Leads\r\nA1 UID MOVE 1:* Trash",
+            "a\nb",
+            "a\rb",
+            "a\0b",
+            "a\tb",
+        ] {
+            assert_eq!(quote(s), None, "{s:?}");
+        }
+        assert_eq!(quote("Café \\ \"x\"").unwrap(), "\"Café \\\\ \\\"x\\\"\"");
     }
 }
