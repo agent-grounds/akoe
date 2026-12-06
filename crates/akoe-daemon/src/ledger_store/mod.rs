@@ -26,12 +26,26 @@ use akoe_model::{
     StreamId, Timestamp, UnitKey,
 };
 use akoe_net::send::FollowUpKind;
-use akoe_store::{AliasOutcome, ConversationVenue, NewConversation, Store, Tx};
+use akoe_store::{AliasOutcome, ConversationVenue, NewConversation, NewestMail, Store, Tx};
 
 pub use own::Cutting;
 // The cutter's view of a stream and the writing of its cut, which a read shares
 // (§AR-overview.4.1).
 pub(crate) use own::{apply as apply_cut, load as load_stream};
+
+/// The message a reply in `key`'s merge set answers, Akoe's own unshown mail
+/// placed by the `Date` a read of its Sent copy will report, as the answer
+/// places it: the one call the ledger's headers and the actor's fetch both
+/// read, so they never answer different messages (§AR-networks.4,
+/// §AR-forge.2.1).
+pub(crate) fn newest_mail(
+    tx: &Tx<'_>,
+    key: ConversationKey,
+) -> akoe_store::Result<Option<NewestMail>> {
+    tx.newest_mail(key, &|frozen| {
+        akoe_net_mail::read_back(frozen).map(|b| b.when)
+    })
+}
 
 /// What the store side needs of the account beyond its file.
 #[derive(Debug, Clone, Default)]
@@ -127,7 +141,10 @@ impl LedgerTx for LedgerDbTx<'_> {
         set: &[ConversationKey],
     ) -> Result<Option<MailHeaders>, StoreError> {
         match set.first() {
-            Some(key) => self.tx.newest_headers(*key).map_err(rows::fail),
+            Some(key) => match newest_mail(&self.tx, *key).map_err(rows::fail)? {
+                Some(NewestMail::Headers(headers)) => Ok(Some(headers)),
+                Some(NewestMail::Unindexed(_)) | None => Ok(None),
+            },
             None => Ok(None),
         }
     }

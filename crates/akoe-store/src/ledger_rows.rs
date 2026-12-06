@@ -10,7 +10,9 @@
 
 use akoe_model::mail::MailHeaders;
 use akoe_model::payload::Identity;
-use akoe_model::{ConversationKey, Generation, NativeId, OperationNumber, UnitKey, UnitOrdinal};
+use akoe_model::{
+    ConversationKey, Generation, NativeId, OperationNumber, Timestamp, UnitKey, UnitOrdinal,
+};
 use rusqlite::{OptionalExtension, params};
 
 use crate::codec::{J, S, T, W, i, ot, u, u32_of};
@@ -19,6 +21,18 @@ use crate::error::{Result, StoreError};
 use crate::operation::OperationRecord;
 use crate::store::Tx;
 use crate::unit::{UnitId, is_unique_violation};
+
+/// The newest message of a mail merge set, which a reply answers
+/// (§AR-networks.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NewestMail {
+    /// Its headers: its mail index row's, or the frozen bytes' of Akoe's own
+    /// accepted operation no read has shown yet.
+    Headers(MailHeaders),
+    /// A message the mail index holds no row of, as after the cache was
+    /// deleted: its native id, whose headers are fetched from the server.
+    Unindexed(NativeId),
+}
 
 impl Tx<'_> {
     /// Sets the generation of `key`'s merge set, on its canonical
@@ -236,37 +250,54 @@ impl Tx<'_> {
         })
     }
 
-    /// The headers a reply in `key`'s merge set is rendered against: the
-    /// newest message's by its place (§AR-forge.2.1), from the mail index, or from the frozen bytes of an
-    /// accepted operation no read has shown yet when that is newer. None when
-    /// the index lacks the newest message's row, which the actor then fetches
-    /// (§AR-networks.4).
-    pub fn newest_headers(&self, key: ConversationKey) -> Result<Option<MailHeaders>> {
-        let newest = self
+    /// The message a reply in `key`'s merge set answers: the newest by its
+    /// place (§AR-forge.2.1), Akoe's own accepted operation no read has shown
+    /// yet included, placed by the `Date` its frozen bytes carry, as `date_of`
+    /// reads it, or else by its acceptance time. Its headers come from the
+    /// mail index, or from that operation's frozen bytes; where the index
+    /// lacks the newest message's row, its native id, whose headers the actor
+    /// fetches (§AR-networks.4). The ledger and the actor both ask this one
+    /// call, so the headers fetched are always the newest message's.
+    pub fn newest_mail(
+        &self,
+        key: ConversationKey,
+        date_of: &dyn Fn(&[u8]) -> Option<Timestamp>,
+    ) -> Result<Option<NewestMail>> {
+        let observed = self
             .messages_of(key)?
             .into_iter()
             .max_by(|m, n| m.mail_place().cmp(&n.mail_place()));
         let own = self
             .accepted_unshown(key)?
             .into_iter()
-            .filter(|op| op.frozen.is_some())
-            .max_by_key(|op| (op.outcome_at, op.number));
-        let message_at = newest.as_ref().map(|m| m.mail_place().0);
-        if let Some(op) = own
-            && op
-                .outcome_at
-                .is_some_and(|t| message_at.is_none_or(|m| t > m))
+            .filter_map(|op| {
+                let frozen = op.frozen?;
+                let at = date_of(&frozen).or(op.outcome_at)?;
+                let id = op
+                    .native_id
+                    .map(|n| n.as_str().to_owned())
+                    .unwrap_or_default();
+                Some((at, id, frozen))
+            })
+            .max_by(|(a, x, _), (b, y, _)| (a, x).cmp(&(b, y)));
+        if let Some((at, id, frozen)) = own
+            && observed
+                .as_ref()
+                .is_none_or(|m| (at, id.as_str()) > m.mail_place())
         {
-            return Ok(op.frozen.as_deref().map(crate::frozen::mail_headers));
+            return Ok(Some(NewestMail::Headers(crate::frozen::mail_headers(
+                &frozen,
+            ))));
         }
-        let Some(m) = newest else {
+        let Some(m) = observed else {
             return Ok(None);
         };
-        Ok(self
-            .mail_rows_of(&m.native_id)?
-            .into_iter()
-            .next()
-            .map(|row| row.headers))
+        Ok(Some(
+            match self.mail_rows_of(&m.native_id)?.into_iter().next() {
+                Some(row) => NewestMail::Headers(row.headers),
+                None => NewestMail::Unindexed(m.native_id),
+            },
+        ))
     }
 
     fn seq_if(&self, stamp: bool) -> Result<Option<i64>> {

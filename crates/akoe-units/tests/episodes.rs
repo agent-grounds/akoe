@@ -196,7 +196,7 @@ fn an_open_native_task_prevents_a_close() {
     assert_eq!(cut.placement, Placement::Joined(n(1)));
     // Resolved at 23:00, an hour after the owner's latest word: quiet runs from that word.
     fx.stream
-        .set_task(&task, TaskState::Resolved, t("12-03 23:00"));
+        .set_task(&task, TaskState::Resolved, Some(t("12-03 23:00")));
     assert_eq!(fx.check("12-04 09:59"), None);
     assert_eq!(fx.check("12-04 10:00"), closed(1, "12-04 10:00"));
     assert_eq!(fx.unit_of(&late), Some(n(1)));
@@ -210,10 +210,28 @@ fn a_task_resolved_after_the_quiet_closes_the_episode_when_resolved() {
     fx.put(fx.m(OWNER, "12-01 21:00"));
     assert!(
         fx.stream
-            .set_task(&task, TaskState::Resolved, t("12-02 12:00"))
+            .set_task(&task, TaskState::Resolved, Some(t("12-02 12:00")))
     );
     assert_eq!(fx.check("12-02 11:00"), None);
     assert_eq!(fx.check("12-02 12:30"), closed(1, "12-02 12:00"));
+}
+
+#[test]
+fn a_resolution_of_unknown_time_is_dated_by_the_quiet_and_a_repeat_keeps_the_time() {
+    // §FS-names.1.5.1: "Where a resolution's time is unknown, the quiet's end dates it", and
+    // a task's state read again as it stands moves no close.
+    let mut fx = Fx::direct();
+    let (task, _) = fx.put(fx.m(ANA, "12-01 20:00").task(TaskState::Open));
+    fx.put(fx.m(OWNER, "12-01 21:00"));
+    assert!(fx.stream.set_task(&task, TaskState::Resolved, None));
+    assert_eq!(fx.check("12-04 21:00"), closed(1, "12-02 09:00"));
+    let mut fx = Fx::direct();
+    let (task, _) = fx.put(fx.m(ANA, "12-01 20:00").task(TaskState::Open));
+    fx.put(fx.m(OWNER, "12-01 21:00"));
+    fx.stream
+        .set_task(&task, TaskState::Resolved, Some(t("12-02 12:00")));
+    fx.stream.set_task(&task, TaskState::Resolved, None);
+    assert_eq!(fx.check("12-04 21:00"), closed(1, "12-02 12:00"));
 }
 
 #[test]

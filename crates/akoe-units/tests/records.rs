@@ -114,6 +114,6 @@ fn a_task_on_a_message_the_stream_does_not_hold_changes_nothing() {
     // §FS-names.1.5: only a member's open task holds its unit open.
     let mut stream = Stream::new();
     let id = "m1".parse().unwrap();
-    assert!(!stream.set_task(&id, TaskState::Open, t("12-01 09:00")));
+    assert!(!stream.set_task(&id, TaskState::Open, Some(t("12-01 09:00"))));
     assert!(stream.messages().is_empty() && stream.newest().is_none());
 }

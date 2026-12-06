@@ -196,7 +196,7 @@ async fn take_in_place(
         None => return Err(RpcError::internal("the paired account no longer runs")),
     }
     let owner = next.owner_identities(Network::Mail);
-    for left in ctx.daemon.install(next, Vec::new()) {
+    for left in ctx.daemon.install(next, Vec::new(), Vec::new()) {
         left.stop().await;
     }
     let layout = ctx.daemon.layout().clone();

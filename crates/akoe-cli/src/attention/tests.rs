@@ -90,3 +90,34 @@ fn the_title_counts_only_what_asks() {
         "Akoe: 2 need you: mail-me operation 10 may have reached the network"
     );
 }
+
+#[test]
+fn an_account_whose_store_did_not_open_asks_for_a_reload() {
+    // §AR-rpc.2.4: an account whose store did not open again, resolved by `reload`.
+    let item = AttentionItem {
+        account: "mail-shop".parse().unwrap(),
+        since: "2026-12-06T09:00:00Z".parse().unwrap(),
+        resolve: "sudo -u akoe akoe reload".into(),
+        asks: true,
+        what: AttentionWhat::Unopened,
+    };
+    let printed = serde_json::to_value(&item).unwrap();
+    assert_eq!(
+        printed,
+        json!({"account": "mail-shop", "item": "unopened", "since": "2026-12-06T09:00:00Z",
+            "resolve": "sudo -u akoe akoe reload", "asks": true})
+    );
+    assert_eq!(
+        serde_json::from_value::<AttentionItem>(printed).unwrap(),
+        item
+    );
+    let e = envelope(AttentionAnswer {
+        items: vec![item],
+        changed_at: None,
+    });
+    assert_eq!(e.needs_response, Some(true));
+    assert_eq!(
+        e.matters[0].title,
+        "Akoe: 1 needs you: mail-shop store did not open"
+    );
+}

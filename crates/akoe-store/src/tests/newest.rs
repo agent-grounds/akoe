@@ -1,0 +1,177 @@
+//! The message a mail reply answers: the newest of its thread by its place,
+//! Akoe's own unshown mail by its `Date`, and the native id of one the mail
+//! index lacks, whose headers the actor fetches (§AR-networks.4,
+//! §AR-forge.2.1).
+
+use akoe_model::mail::{MailHeaders, MailIndexRow, MailLocation};
+use akoe_model::message::ObservedMessage;
+use akoe_model::{ConversationKey, OperationNumber, Outcome, Timestamp};
+
+use super::common::{advance, at, inbound, mail_thread, msg, observe, own, p, reply, store};
+use crate::{NewestMail, Tx};
+
+/// The supplier.
+const SUPPLIER: &str = "orders@supplier.example.org";
+
+/// The index row of the supplier's answer `<a2>` to `<a1>`, Cc Cy.
+fn a2_row() -> MailIndexRow {
+    MailIndexRow {
+        location: MailLocation {
+            folder: "INBOX".into(),
+            uidvalidity: 7,
+            uid: 2,
+        },
+        headers: MailHeaders {
+            message_id: Some(p("a2@supplier.example.org")),
+            references: vec![p("a1@supplier.example.org")],
+            in_reply_to: vec![p("a1@supplier.example.org")],
+            subject: Some("Re: Crates".into()),
+            from: vec![SUPPLIER.into()],
+            reply_to: Vec::new(),
+            to: vec!["owner@example.org".into()],
+            cc: vec!["cy@supplier.example.org".into()],
+        },
+        bcc: Vec::new(),
+        date: Some(at("2026-12-01T10:01:00Z")),
+        internal_date: at("2026-12-01T10:01:00Z"),
+        size: 2048,
+        flags: Vec::new(),
+        bulk: false,
+        list_post: None,
+    }
+}
+
+/// Admits, freezes and accepts a reply on `key`, rendered as `bytes` with the
+/// `Message-ID` `native`, accepted at `accepted`.
+fn accepted_reply(
+    tx: &Tx<'_>,
+    key: ConversationKey,
+    bytes: &[u8],
+    native: &str,
+    accepted: &str,
+) -> OperationNumber {
+    let n = tx.admit(&reply(key, 1, "Ten crates.", accepted)).unwrap();
+    tx.freeze(n, bytes, Some(&p(native))).unwrap();
+    tx.mark_attempting(n, at(accepted)).unwrap();
+    let g = advance(tx, key);
+    tx.record_outcome(n, Outcome::Accepted, None, None, at(accepted), g)
+        .unwrap();
+    n
+}
+
+/// A message from `author`, sent at `sent`, that its server received at
+/// `received`.
+fn received(native: &str, author: &str, sent: &str, received: &str) -> ObservedMessage {
+    ObservedMessage {
+        received_at: Some(at(received)),
+        ..msg(native, author, sent)
+    }
+}
+
+/// The `Date` the test's frozen bytes carry, as the mail adapter would read it.
+fn date_of(frozen: &[u8]) -> Option<Timestamp> {
+    String::from_utf8_lossy(frozen)
+        .contains("Date: Tue, 01 Dec 2026 10:00:00 +0000")
+        .then(|| at("2026-12-01T10:00:00Z"))
+}
+
+const REPLY: &[u8] = b"From: owner@example.org\r\nTo: orders@supplier.example.org\r\n\
+    Date: Tue, 01 Dec 2026 10:00:00 +0000\r\nMessage-ID: <akoe.1.ab@example.org>\r\n\
+    In-Reply-To: <a1@supplier.example.org>\r\n\r\nTen crates.";
+
+#[test]
+fn the_newest_mail_goes_by_place_and_names_the_message_the_index_lacks() {
+    // §AR-networks.4: where the index lacks the newest message's row, its id, by the
+    // place §AR-forge.2.1 gives it: Akoe's late-filed copy by its Date, not the
+    // INTERNALDATE the filing stamped, so the supplier's later answer is the newest.
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let (key, unit) = mail_thread(&tx, "2026-12-01T09:00:00Z");
+    let a1 = received(
+        "a1@supplier.example.org",
+        SUPPLIER,
+        "2026-12-01T09:00:00Z",
+        "2026-12-01T09:00:00Z",
+    );
+    observe(&tx, key, Some(unit), &inbound(&a1)).unwrap();
+    accepted_reply(
+        &tx,
+        key,
+        REPLY,
+        "akoe.1.ab@example.org",
+        "2026-12-01T10:00:00Z",
+    );
+    let a2 = received(
+        "a2@supplier.example.org",
+        SUPPLIER,
+        "2026-12-01T10:01:00Z",
+        "2026-12-01T10:01:00Z",
+    );
+    observe(&tx, key, Some(unit), &inbound(&a2)).unwrap();
+    let copy = received(
+        "akoe.1.ab@example.org",
+        "owner@example.org",
+        "2026-12-01T10:00:00Z",
+        "2026-12-01T10:02:00Z",
+    );
+    let rec = observe(&tx, key, Some(unit), &own(&copy)).unwrap();
+    assert!(rec.operation.is_some(), "the copy is Akoe's own");
+    let last = tx.messages_of(key).unwrap().pop().unwrap();
+    assert_eq!(last.native_id, copy.native_id, "last by INTERNALDATE");
+    assert_eq!(
+        tx.newest_mail(key, &date_of).unwrap(),
+        Some(NewestMail::Unindexed(a2.native_id.clone()))
+    );
+    let indexed = a2_row();
+    tx.put_mail_row(&indexed).unwrap();
+    assert_eq!(
+        tx.newest_mail(key, &date_of).unwrap(),
+        Some(NewestMail::Headers(indexed.headers))
+    );
+}
+
+#[test]
+fn an_unshown_reply_is_placed_by_its_date_and_else_by_its_acceptance() {
+    // §AR-forge.2.1: Akoe's own mail no read has shown is placed by its Date, "where the
+    // frozen bytes carry no readable Date, its acceptance time stands in".
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let (key, unit) = mail_thread(&tx, "2026-12-01T09:00:00Z");
+    let a1 = received(
+        "a1@supplier.example.org",
+        SUPPLIER,
+        "2026-12-01T09:00:00Z",
+        "2026-12-01T09:00:00Z",
+    );
+    observe(&tx, key, Some(unit), &inbound(&a1)).unwrap();
+    // Dated 10:00, accepted only at 10:05, after the supplier's answer reached the server.
+    accepted_reply(
+        &tx,
+        key,
+        REPLY,
+        "akoe.1.ab@example.org",
+        "2026-12-01T10:05:00Z",
+    );
+    let a2 = received(
+        "a2@supplier.example.org",
+        SUPPLIER,
+        "2026-12-01T10:01:00Z",
+        "2026-12-01T10:01:00Z",
+    );
+    observe(&tx, key, Some(unit), &inbound(&a2)).unwrap();
+    let indexed = a2_row();
+    tx.put_mail_row(&indexed).unwrap();
+    assert_eq!(
+        tx.newest_mail(key, &date_of).unwrap(),
+        Some(NewestMail::Headers(indexed.headers.clone())),
+        "by its Date the reply comes before the answer"
+    );
+    let Some(NewestMail::Headers(own)) = tx.newest_mail(key, &|_| None).unwrap() else {
+        panic!("no headers");
+    };
+    assert_eq!(
+        own.message_id,
+        Some(p("<akoe.1.ab@example.org>")),
+        "with no Date, its acceptance at 10:05 places it last"
+    );
+}

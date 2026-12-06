@@ -278,6 +278,9 @@ pub enum AttentionWhat {
         /// The copy's date.
         copy: CalendarDate,
     },
+    /// An account whose store did not open again at a `reload` or a
+    /// `restore`; it cannot vouch until a later `reload` opens it.
+    Unopened,
     /// An acknowledged gap's receipt.
     Receipt {
         /// The gap.

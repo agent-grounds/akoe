@@ -237,7 +237,14 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
 - A store that cannot be opened or recovered stops the whole start: `akoed`
   exits 71 with `akoed: <account>: the store at <path> cannot be used: <why>`,
   and no account starts. `reload` and `restore` open an account the same way,
-  and answer one that does not open as a defect naming it.
+  and answer one that does not open as a defect naming it. Such an account
+  stays in the configuration as not open, with no actor, until a later
+  `reload`, which starts it again, opens it (reading 2026-12-06): a request
+  for it is answered `cannot-vouch`, `cannot vouch: the store at <path> cannot
+  be used: <why>; akoe reload opens it again`, never `no such account`;
+  `status` says it does not vouch and why; `config-show` answers what its file
+  declares; `attention` lists it, since its own items cannot be read; and
+  `backup` refuses, writing nothing, rather than leave it out of the copy.
 - A restart by `reload` or `restore` waits for the account's actor at most 60
   seconds (reading 2026-12-06). An actor still held after that, as by an
   attempt that has not ended, is put back running with the configuration

@@ -177,6 +177,9 @@ a receipt, a release or the clearing of a pairing or quota trouble took one off
 - pairing or quota trouble on an account ([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source));
 - a restored account no person has released, from when it was restored until
   `release-restore`, which always asks for the person ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act));
+- an account whose store did not open again at a `reload` or a `restore`, from
+  then until a `reload` opens it, resolved with `sudo -u akoe akoe reload`,
+  which always asks for the person ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), reading 2026-12-06);
 - an acknowledged gap's receipt, for the period the person gave `ack-gap`,
   which never asks for the person.
 

@@ -20,6 +20,7 @@ use akoe_model::NativeId;
 use akoe_model::diagnosis::{Refusal, StaleCause};
 use akoe_net::Sender;
 use akoe_rpc::{NotFoundOf, RpcError};
+use akoe_store::NewestMail;
 use tokio::sync::oneshot;
 
 use crate::actor::{AccountCtx, AccountHandle};
@@ -157,11 +158,15 @@ fn shared(ctx: &AccountCtx) -> Option<Box<dyn Sender>> {
     ctx.adapters.sender.as_ref()?.share()
 }
 
-/// The newest message of `key`'s merge set, as the store orders them: the one
-/// whose headers a reply answers (§AR-networks.4).
+/// The newest message of `key`'s merge set by its place, whose row the mail
+/// index lacks: the one whose headers a reply answers, as admission chose it
+/// (§AR-networks.4, §AR-forge.2.1).
 fn newest_message(ctx: &mut AccountCtx, key: akoe_model::ConversationKey) -> Option<NativeId> {
     let tx = ctx.store.read().ok()?;
-    tx.messages_of(key).ok()?.pop().map(|m| m.native_id)
+    match crate::ledger_store::newest_mail(&tx, key).ok()? {
+        Some(NewestMail::Unindexed(id)) => Some(id),
+        Some(NewestMail::Headers(_)) | None => None,
+    }
 }
 
 /// Puts the words a read found into a stale refusal's diagnosis; without
