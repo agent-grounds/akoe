@@ -161,3 +161,53 @@ fn an_outcome_whose_record_did_not_commit_is_recorded_by_the_next_pass() {
     assert_eq!((code, &view["state"]), (0, &json!("accepted")), "{view}");
     assert_eq!(fake.submissions().unwrap(), 1);
 }
+
+/// Sends `key`, whose acceptance cannot be recorded while another writer
+/// holds the store, then lets the store go: the outcome is held, and the
+/// operation is still `attempting` in the store.
+fn held_acceptance(d: &akoe_testkit::Akoed, fake: &akoe_testkit::FakeAccount, key: &str) {
+    command(fake, json!({"do": "hang"}));
+    let first = {
+        let c = d.client();
+        let r = request(key);
+        std::thread::spawn(move || c.call(r))
+    };
+    eventually("the submission", || fake.submissions().unwrap() == 1);
+    let mut store = Store::open(&d.store_path("mail-me")).unwrap();
+    let held = store.begin().unwrap();
+    command(fake, json!({"do": "release", "outcome": "accepted"}));
+    assert!(first.join().unwrap().is_err(), "the record failed");
+    drop(held);
+    drop(store);
+    let (code, view) = akoe_operation(d, &["--key", key]);
+    assert_eq!((code, &view["state"]), (6, &json!("attempting")), "{view}");
+}
+
+#[test]
+fn an_outcome_held_when_its_account_restarts_is_recorded_before_the_store_reopens() {
+    // §AR-ledger.3.1: the actor records a held outcome as it stops, so a reload's
+    // recovery never settles a known acceptance `unknown`.
+    let (mut d, fake) = daemon();
+    d.start().unwrap();
+    held_acceptance(&d, &fake, "lead-11");
+    let edited = super::MAIL_ME.replace("archive = \"Archive\"", "archive = \"Old\"");
+    d.write_config(super::MAIN, &[("mail-me", &edited)])
+        .unwrap();
+    let out = d.akoe(&["reload"], None).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let (code, view) = akoe_operation(&d, &["--key", "lead-11"]);
+    assert_eq!((code, &view["state"]), (0, &json!("accepted")), "{view}");
+    assert_eq!(fake.submissions().unwrap(), 1);
+}
+
+#[test]
+fn an_outcome_held_when_akoed_stops_is_recorded_before_it_exits() {
+    // §AR-ledger.3.1: the same at a stop, so the next start's recovery finds it recorded.
+    let (mut d, fake) = daemon();
+    d.start().unwrap();
+    held_acceptance(&d, &fake, "lead-12");
+    d.restart().unwrap();
+    let (code, view) = akoe_operation(&d, &["--key", "lead-12"]);
+    assert_eq!((code, &view["state"]), (0, &json!("accepted")), "{view}");
+    assert_eq!(fake.submissions().unwrap(), 1);
+}

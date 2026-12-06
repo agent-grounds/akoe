@@ -26,6 +26,8 @@ mod state;
 
 pub use state::SendState;
 
+pub(crate) use attempt::record_unrecorded;
+
 use akoe_ledger::{Asked, Request};
 use akoe_model::payload::SendPayload;
 use akoe_model::{

@@ -12,8 +12,8 @@
 //!
 //! An operation the store holds in flight is always one this daemon is
 //! finishing: an outcome whose record did not commit is held and recorded
-//! again, when an identical request joins it and on each follow-up pass,
-//! since the record is no submission; and one no attempt will finish, as
+//! again, when an identical request joins it, on each follow-up pass and as
+//! the actor stops, since the record is no submission; and one no attempt will finish, as
 //! after a mark that did not commit, is settled as recovery settles it
 //! (§AR-ledger.4), so no request waits on an attempt nothing runs and no
 //! conversation stays blocked by one.
@@ -196,7 +196,8 @@ pub(crate) fn join(ctx: &mut AccountCtx, number: OperationNumber, waiter: Waiter
 }
 
 /// Records again every outcome whose record did not commit; each follow-up
-/// pass begins with it (§AR-ledger.3).
+/// pass begins with it, and the actor ends with it as it stops
+/// (§AR-ledger.3.1).
 pub(crate) fn record_unrecorded(ctx: &mut AccountCtx) {
     let held: Vec<_> = std::mem::take(&mut ctx.send.unrecorded)
         .into_iter()
