@@ -131,13 +131,9 @@ fn a_purge_refuses_then_deletes_words_and_keeps_every_hash() {
     );
     let o = tx.operation_known(op).unwrap();
     assert_eq!((o.payload, o.frozen), (None, None));
-    assert_eq!(o.identity_hash, reply_hash("Deal"));
-    let found = tx
-        .find_reply(chat, Generation(2), &reply_hash("Deal"))
-        .unwrap();
     assert_eq!(
-        found.unwrap().number,
-        op,
+        (o.conversation, o.generation, o.identity_hash),
+        (chat, Some(Generation(2)), reply_hash("Deal")),
         "an identical request is still found"
     );
 }

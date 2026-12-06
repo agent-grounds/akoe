@@ -1,15 +1,17 @@
-//! The ledger's reads in admission: the lookup, and what the Blocked, Stale
-//! and Used-generation steps find (§AR-ledger.2, §AR-store.3).
+//! The ledger's reads in admission: what the Blocked and Stale steps find
+//! (§AR-ledger.2, §AR-store.3).
 //!
-//! Each reads every operation of the conversation's merge set, so a key of two
-//! conversations a merge joined matches an operation recorded under either
+//! The Blocked step reads every operation of the conversation's merge set
 //! (§AR-store.2). The Stale step names the first fact after the request's
 //! generation, which records the generation it advanced to; a fact that
-//! advanced nothing is never named.
+//! advanced nothing is never named, and the rest of the set counts only from
+//! the merge's generation on. The lookup and the Used-generation step read the
+//! descriptor's counter the same way, which the ledger works out from the
+//! operations of each key and the set's merges (§AR-ledger.2.1).
 
 use akoe_model::diagnosis::StaleCause;
 use akoe_model::message::MESSAGE_DELETED;
-use akoe_model::payload::{IdentityHash, Payload};
+use akoe_model::payload::Payload;
 use akoe_model::{
     ConversationKey, Generation, NativeId, OperationNumber, PersonId, Timestamp, UnitKey,
 };
@@ -19,7 +21,6 @@ use crate::OperationRecord;
 use crate::codec::{S, T, i, u};
 use crate::conversation::ConversationVenue;
 use crate::error::Result;
-use crate::operation::{COLUMNS, record};
 use crate::store::Tx;
 use crate::unit::UnitId;
 
@@ -70,28 +71,6 @@ struct Changed {
 }
 
 impl Tx<'_> {
-    /// The lookup of a reply: the newest operation of the set at `generation`
-    /// with the same identity (§AR-ledger.2 step 1).
-    pub fn find_reply(
-        &self,
-        key: ConversationKey,
-        generation: Generation,
-        identity: &IdentityHash,
-    ) -> Result<Option<OperationRecord>> {
-        let sql = format!(
-            "SELECT {COLUMNS} FROM operation
-             WHERE conversation IN {} AND generation = ?1 AND identity_hash = ?2
-             ORDER BY number DESC LIMIT 1",
-            self.set_list(key)?
-        );
-        let mut st = self.conn().prepare_cached(&sql)?;
-        let mut rows = st.query(params![i(generation.0), identity.0.as_slice()])?;
-        Ok(match rows.next()? {
-            Some(r) => Some(record(r)?),
-            None => None,
-        })
-    }
-
     /// The first operation of the set in flight, or `unknown` with no finding
     /// (§AR-ledger.2 step 4).
     pub fn blocker(&self, key: ConversationKey) -> Result<Option<Blocker>> {
@@ -103,25 +82,6 @@ impl Tx<'_> {
                 operation: op.number,
                 attempting: op.state.outcome().is_none(),
             }))
-    }
-
-    /// The first operation of the set at `generation` with another identity
-    /// that uses it (§AR-ledger.2 step 6).
-    pub fn generation_used(
-        &self,
-        key: ConversationKey,
-        generation: Generation,
-        identity: &IdentityHash,
-    ) -> Result<Option<OperationNumber>> {
-        Ok(self
-            .operations_of(key)?
-            .into_iter()
-            .find(|op| {
-                op.generation == Some(generation)
-                    && op.identity_hash != *identity
-                    && op.state.uses_generation(op.found())
-            })
-            .map(|op| op.number))
     }
 
     /// What moved `key` past `generation`: none unless the set's generation

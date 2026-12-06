@@ -275,35 +275,23 @@ fn a_caller_key_names_one_live_operation_and_a_failure_frees_it() {
 }
 
 #[test]
-fn the_lookup_and_the_used_generation_read_the_identity_hash() {
-    // §AR-store.3: the (conversation, generation) lookup of §AR-ledger.2.
+fn an_operation_keeps_the_generation_and_identity_hash_the_lookup_reads() {
+    // §AR-store.3: the (conversation, generation) lookup of §AR-ledger.2, which the
+    // ledger makes over the descriptor's counter (§AR-ledger.2.1).
     let (_dir, mut s) = store();
     let tx = s.begin().unwrap();
     let (key, _) = mail_thread(&tx, "2026-12-01T08:00:00Z");
     let n = tx
         .admit(&reply(key, 0, "Yes", "2026-12-01T09:00:00Z"))
         .unwrap();
-    let found = tx
-        .find_reply(key, Generation(0), &reply_hash("Yes"))
-        .unwrap()
-        .unwrap();
-    assert_eq!(found.number, n);
+    let ops = tx.operations_of(key).unwrap();
+    assert_eq!(ops.len(), 1);
+    let found = &ops[0];
+    assert_eq!(
+        (found.number, found.conversation, found.generation),
+        (n, key, Some(Generation(0)))
+    );
     assert_eq!(found.identity_hash, reply_hash("Yes"));
-    assert!(
-        tx.find_reply(key, Generation(1), &reply_hash("Yes"))
-            .unwrap()
-            .is_none()
-    );
-    assert_eq!(
-        tx.generation_used(key, Generation(0), &reply_hash("No"))
-            .unwrap(),
-        Some(n)
-    );
-    assert_eq!(
-        tx.generation_used(key, Generation(0), &reply_hash("Yes"))
-            .unwrap(),
-        None
-    );
     let b = tx.blocker(key).unwrap().unwrap();
     assert!(b.attempting, "admitted is in flight");
     let missing = tx.mark_attempting(OperationNumber(99), at("2026-12-01T09:00:00Z"));
