@@ -157,6 +157,8 @@ fn an_akoed_that_closes_without_answering_is_unreachable_and_exits_69() {
     stub.silent(Method::Messages);
     let run = forge("messages", &ephor::messages(&block, ""), stub.path());
     assert_eq!(run.code, 69, "{run:?}");
-    assert!(run.stderr.starts_with("mail-me: "), "{run:?}");
-    assert!(run.stderr.contains("connection closed"), "{run:?}");
+    assert_eq!(
+        run.stderr.trim_end(),
+        "mail-me: the connection to akoed failed: connection closed before akoed answered"
+    );
 }

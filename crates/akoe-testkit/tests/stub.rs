@@ -59,7 +59,7 @@ fn nothing_scripted_is_a_loud_internal_error() {
     };
     assert_eq!(e.code, ErrorCode::Internal);
     assert!(e.message.contains("no answer scripted for status"));
-    // A connection closed with no answer reads as an akoed that stopped.
+    // A connection closed before the answer broke (§FS-interfaces.1.1.1).
     stub.silent(Method::Status);
     assert!(matches!(
         client.call(StatusRequest {}),

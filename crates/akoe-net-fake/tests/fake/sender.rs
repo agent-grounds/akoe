@@ -1,13 +1,15 @@
 //! The fake sender: one attempt is one submission, a fault is classified by
-//! where it fell, and a hang holds until the test answers it
-//! (§AR-networks.2, §AR-testing.2).
+//! where it fell, a hang holds until the test answers it, and a reply's
+//! headers are read from the mailbox (§AR-networks.2, §AR-networks.4,
+//! §AR-testing.2).
 
 use super::{now, reply, send};
 use akoe_model::diagnosis::Refusal;
+use akoe_model::message::Recipients;
 use akoe_model::{NativeId, OperationNumber, Outcome};
 use akoe_net::conformance::SendFault;
 use akoe_net::send::{Attempt, FollowUp, FollowUpKind};
-use akoe_net_fake::FakeNetwork;
+use akoe_net_fake::{FakeNetwork, fixture};
 
 #[tokio::test]
 async fn one_attempt_is_one_submission_whatever_it_answers() {
@@ -119,7 +121,6 @@ async fn a_render_refuses_once_when_scripted_and_a_follow_up_submits_nothing() {
 #[tokio::test]
 async fn a_mail_sender_reads_a_standing_message_s_headers_and_words() {
     // §AR-networks.4: a reply's header fetch, and a stale refusal's words, read the server.
-    use akoe_model::message::Recipients;
     use akoe_net_fake::fixture::{conversation, mail_thread, message};
     let net = FakeNetwork::mail(now());
     let id: NativeId = "<o1@supplier.example.org>".parse().unwrap();
@@ -142,5 +143,37 @@ async fn a_mail_sender_reads_a_standing_message_s_headers_and_words() {
     let gone: NativeId = "<o9@supplier.example.org>".parse().unwrap();
     assert!(sender.headers_of(&gone).await.is_err(), "not on the server");
     assert_eq!(sender.words_of(&gone).await, None);
+    assert!(net.submissions().is_empty(), "a read submits nothing");
+}
+
+#[tokio::test]
+async fn a_reply_reads_the_newest_message_s_headers_from_the_mailbox() {
+    // §AR-networks.4: the fake keeps no mail index, so a reply asks its sender.
+    let net = FakeNetwork::mail(now());
+    let first = fixture::message("<b1@example.com>", "Bo@Example.com", now(), "Crates?");
+    let mut second = fixture::message("<a2@example.org>", "owner@example.org", now(), "Ten.");
+    second.recipients = Some(Recipients {
+        to: vec!["Bo@Example.com".into()],
+        cc: vec!["cy@example.com".into()],
+        bcc: vec![],
+    });
+    let ids = [&first.native_id, &second.native_id];
+    let thread = fixture::conversation(fixture::mail_thread(&ids), vec![first, second]);
+    net.script().mailbox.push(thread);
+    let mut sender = net.adapter_set().sender.unwrap();
+    let id: NativeId = "<a2@example.org>".parse().unwrap();
+    let headers = sender.headers_of(&id).await.unwrap();
+    let b1: NativeId = "<b1@example.com>".parse().unwrap();
+    assert_eq!(headers.message_id, Some(id));
+    assert_eq!(headers.references, std::slice::from_ref(&b1));
+    assert_eq!(headers.in_reply_to, [b1]);
+    assert_eq!(headers.from, ["owner@example.org"]);
+    assert_eq!(headers.to, ["bo@example.com"]);
+    assert_eq!(headers.cc, ["cy@example.com"]);
+    let gone: NativeId = "<gone@example.org>".parse().unwrap();
+    assert!(
+        sender.headers_of(&gone).await.is_err(),
+        "a message the server lacks"
+    );
     assert!(net.submissions().is_empty(), "a read submits nothing");
 }

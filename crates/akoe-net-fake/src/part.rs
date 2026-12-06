@@ -17,7 +17,6 @@ use async_trait::async_trait;
 
 use akoe_model::diagnosis::Refusal;
 use akoe_model::mail::MailHeaders;
-use akoe_model::message::ObservedMessage;
 use akoe_model::payload::Identity;
 use akoe_model::{NativeId, Network, Outcome, Scope};
 use akoe_net::cache::ReadCache;
@@ -211,39 +210,14 @@ impl Sender for FakePart {
 
     async fn headers_of(&mut self, id: &NativeId) -> Result<MailHeaders, ReadFailure> {
         let s = self.synced();
-        let found = (s.facts.network == Network::Mail)
-            .then(|| standing(&s, id))
-            .flatten();
-        found
-            .map(|m| headers(id, m))
-            .ok_or_else(|| ReadFailure::incomplete("a read of mail headers"))
+        if s.facts.network != Network::Mail {
+            return Err(ReadFailure::incomplete("a read of mail headers"));
+        }
+        crate::headers::of(&s.mailbox, id)
     }
 
     async fn words_of(&mut self, id: &NativeId) -> Option<String> {
-        standing(&self.synced(), id)?.words.clone()
-    }
-}
-
-/// The mailbox's newest copy of message `id`, as the server holds it now.
-fn standing<'s>(s: &'s Script, id: &NativeId) -> Option<&'s ObservedMessage> {
-    let mut newest_first = s.mailbox.iter().rev().flat_map(|c| c.messages.iter().rev());
-    newest_first.find(|m| &m.native_id == id)
-}
-
-/// The headers a fetch of `m` would read: its author as `From`, and its
-/// recipients; the fake carries no subject.
-fn headers(id: &NativeId, m: &ObservedMessage) -> MailHeaders {
-    let lower = |v: &[String]| v.iter().map(|a| a.to_lowercase()).collect();
-    let (to, cc) = m
-        .recipients
-        .as_ref()
-        .map_or((vec![], vec![]), |r| (lower(&r.to), lower(&r.cc)));
-    MailHeaders {
-        message_id: Some(id.clone()),
-        from: vec![m.author.to_string().to_lowercase()],
-        to,
-        cc,
-        ..MailHeaders::default()
+        crate::headers::words_of(&self.synced().mailbox, id)
     }
 }
 

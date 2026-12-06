@@ -151,22 +151,17 @@ impl Client {
     }
 }
 
-/// One answer line. A connection closed before any byte of it is an `akoed`
-/// that stopped running, as one killed in the middle of the request, so the
-/// client exits 69 rather than report a defect (§AR-rpc.3); its words carry
-/// `connection closed`, which ephor reads as unreachable.
+/// One answer line. A connection that ends before the line does is one that
+/// broke, as when `akoed` is killed under the request, never an answer that
+/// cannot be read: it exits 69 (§FS-interfaces.1.1.1, §AR-rpc.3), and its words
+/// carry `connection closed`, which ephor reads as unreachable.
 fn read_line(reader: &mut impl BufRead) -> Result<String, ClientError> {
     let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 {
+    if reader.read_line(&mut line)? == 0 || !line.ends_with('\n') {
         return Err(ClientError::Io(io::Error::new(
             io::ErrorKind::UnexpectedEof,
             "connection closed before akoed answered",
         )));
-    }
-    if !line.ends_with('\n') {
-        return Err(ClientError::Malformed(
-            "akoed closed before its answer ended".to_owned(),
-        ));
     }
     Ok(line)
 }
@@ -200,6 +195,27 @@ mod tests {
             .call(crate::request::StatusRequest {})
             .unwrap_err();
         dies.join().unwrap();
+        assert!(matches!(err, ClientError::Io(_)), "{err:?}");
+        assert_eq!(err.exit_code(), 69);
+        assert!(err.to_string().contains("connection closed"), "{err}");
+    }
+
+    #[test]
+    fn an_answer_cut_off_by_a_closed_connection_broke_and_exits_69() {
+        // §FS-interfaces.1.1.1: a connection that breaks exits 69, as akoed dying would.
+        let dir = tempfile::tempdir().unwrap();
+        let sockets = SocketDir::new(dir.path());
+        let listener = std::os::unix::net::UnixListener::bind(sockets.path(Socket::Read)).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut request = String::new();
+            BufReader::new(&mut conn).read_line(&mut request).unwrap();
+            conn.write_all(b"{\"ok\":").unwrap();
+        });
+        let err = Client::new(sockets)
+            .call(crate::request::StatusRequest {})
+            .unwrap_err();
+        server.join().unwrap();
         assert!(matches!(err, ClientError::Io(_)), "{err:?}");
         assert_eq!(err.exit_code(), 69);
         assert!(err.to_string().contains("connection closed"), "{err}");

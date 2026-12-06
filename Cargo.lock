@@ -35,6 +35,7 @@ dependencies = [
 name = "akoe-acceptance"
 version = "0.1.0"
 dependencies = [
+ "akoe-config",
  "akoe-daemon",
  "akoe-model",
  "akoe-rpc",

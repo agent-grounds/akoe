@@ -21,9 +21,11 @@ use akoe_rpc::Method;
 /// The environment variable holding the log filter, `info` by default.
 pub const LOG_ENV: &str = "AKOE_LOG";
 
-/// Starts the log: plain lines to stderr, filtered by [`LOG_ENV`]. A second
-/// call does nothing.
+/// Starts the log: plain lines to stderr, filtered by [`LOG_ENV`], and only
+/// Akoe's own ([`own`]). A second call does nothing.
 pub fn init() {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
     let filter = tracing_subscriber::EnvFilter::try_from_env(LOG_ENV)
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     let _ = tracing_subscriber::fmt()
@@ -31,7 +33,17 @@ pub fn init() {
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .with_target(false)
+        .finish()
+        .with(tracing_subscriber::filter::filter_fn(|m| own(m.target())))
         .try_init();
+}
+
+/// Whether a line's target is one of Akoe's own crates. A library's line
+/// can quote what it carried, as an IMAP library's trace quotes a whole
+/// message, so none is written, whatever [`LOG_ENV`] asks (§FS-privacy.2.3).
+pub fn own(target: &str) -> bool {
+    let krate = target.split("::").next().unwrap_or(target);
+    krate == "akoed" || krate == "akoe" || krate.starts_with("akoe_")
 }
 
 /// One field of a log line; the only values a line can carry.
@@ -172,5 +184,26 @@ mod tests {
             line.to_string(),
             "recovered account=wa-me op=12 unknown=1 ms=3"
         );
+    }
+
+    #[test]
+    fn only_akoe_s_own_crates_reach_the_log() {
+        // §FS-privacy.2.3: a library's trace may quote a message; it is never written.
+        for target in [
+            "akoe_daemon::log",
+            "akoe_store::unit",
+            "akoe_net_mail",
+            "akoed",
+        ] {
+            assert!(own(target), "{target}");
+        }
+        for target in [
+            "async_imap::imap_stream",
+            "rustls::client",
+            "lettre",
+            "akoeish",
+        ] {
+            assert!(!own(target), "{target}");
+        }
     }
 }
