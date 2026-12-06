@@ -65,6 +65,7 @@ pub fn resolve<S: LedgerStore>(
         if let Some(generation) = crate::generation::found_sent(&mut tx, &op)? {
             op.advanced_to = Some(generation);
         }
+        // §FS-names.3.3: found `sent`, like `accepted`, puts the thread in its label room.
         if let Some(label) = op.label().map(str::to_owned) {
             tx.note_label(op.conversation, &label)?;
         }

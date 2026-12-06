@@ -1,7 +1,8 @@
 //! `akoe send` as crop-warden runs it: a new mail under its caller key, its
 //! replay answered from the ledger, an `unknown` rerun that sends nothing, a
-//! definite failure tried again into the same conversation, and a reply
-//! through `--reply-to` (§FS-interfaces.4.1, §FS-sending.7, §FS-sending.10.1).
+//! definite failure tried again into the same conversation, a reply through
+//! `--reply-to`, and the label room a mail found sent puts its thread in
+//! (§FS-interfaces.4.1, §FS-sending.7, §FS-sending.10.1, §FS-names.3.3).
 //! The account is `mail-sourcing`, as the examples name it.
 
 use serde_json::{Value, json};
@@ -199,6 +200,29 @@ fn a_send_found_sent_is_accepted_with_no_acceptance_time() {
     let note = "a person found operation 1 sent; the network never acknowledged it";
     assert_eq!(out["note"], note, "{out}");
     assert_eq!(w.submissions(), 1);
+}
+
+#[test]
+fn a_send_found_sent_puts_its_thread_in_its_label_room() {
+    // §FS-names.3.3: lead 12's first mail, with --label suppliers, ends unknown; the room
+    // waits for the person's finding, and the supplier's reply carries no label.
+    let w = world();
+    w.script(json!({"do": "unknown", "why": "no reply after the final dot"}));
+    assert_eq!(send(&w, KEY, b"Do you have seed potatoes?", &[]).0, 6);
+    let own = w.submitted_id(1);
+    let quote = "<q1@supplier.example.org>";
+    let words = "€4 a sack.";
+    let reply = supplier(quote, "2026-10-13T15:00:00Z", words);
+    w.deliver(&[own.as_str(), quote], vec![reply]);
+    let rows = w.refresh();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].get("room").is_none(), "{:#}", rows[0]);
+    assert_eq!(w.resolve(1, "sent"), 0);
+    let rows = w.refresh();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let room = format!("mail:{OWNER}/label/suppliers");
+    assert_eq!(rows[0]["room"], json!(room), "{:#}", rows[0]);
+    assert!(rows[0].to_string().contains(words), "{:#}", rows[0]);
 }
 
 #[test]
