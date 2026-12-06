@@ -384,6 +384,20 @@ The loop test also plays:
   draft ([§FS-privacy.5.5](../functional-spec/FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)).
 - Settle ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)): `s` on a mail row writes ephor's done mark,
   and the row comes back with the next reply; `s` on a chat row is refused.
+- The loop on GreenMail, the network layer's mail server ([§AR-testing.3](AR-testing.md#3-adapter-conformance)):
+  every other loop test runs on the test kit's scripted servers, and
+  `tests/e2e/loop_greenmail.rs` pairs `mail-me` to the container instead. The
+  supplier's mail, delivered over SMTP, is read at the next refresh
+  ([§FS-loop.2](../functional-spec/FS-loop.md#2-a-conversation-reaches-the-feed)). A reply typed in `ephor reply` is accepted, reaches the
+  supplier's mailbox, is filed in Sent ([§FS-sending.11](../functional-spec/FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)) and is read back as
+  operation 1's ([§FS-loop.3.3](../functional-spec/FS-loop.md#33-the-answer-comes-back-as-the-owners)). A reply a second IMAP client of the owner's
+  `APPEND`s to Sent is the owner's and stops the row waiting, with no
+  operation and no mail to the supplier ([§FS-record.6.1](../functional-spec/FS-record.md#61-the-owners-own-messages-from-other-clients)). `s` moves the
+  supplier's messages to Archive and leaves Sent as it was, and the
+  supplier's next mail lands in INBOX and brings the row back
+  ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)). The test includes the network layer's harness,
+  `tests/network/greenmail.rs` and `tests/network/plain.rs`, rather than a
+  copy of it (reading 2026-12-07).
 
 **Example.** `p` on "See you Monday" times out after the final `.` at the fake
 SMTP peer, and operation 10 is `unknown`. The next refresh shows
@@ -412,6 +426,16 @@ loop test plays nothing and says so on stderr, beside its `ok`
 so the ordinary `cargo test --workspace` passes without the loop.
 `AKOE_EPHOR_REQUIRED=1` makes a loop that cannot run fail, and a job that runs the loop
 ([§AR-testing.9](AR-testing.md#9-continuous-integration)) sets both.
+
+The loop on GreenMail needs the network layer's switch too ([§AR-testing.9.2](AR-testing.md#92-the-nightly-run)).
+It asks for `AKOE_NETWORK_TESTS=1` first and, without it, says it skipped,
+naming that switch, before it looks for ephor, so `AKOE_EPHOR_REQUIRED=1`
+alone never fails it; with the switch and no ephor it skips, or fails, as
+every loop test does. GreenMail stamps each message's `INTERNALDATE` to the
+second, and a mail thread is ordered by it while Akoe's own mail goes by its
+`Date` ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent)), so the test waits for the wall clock's next second
+after each message reaches the server, and no order rests on how fast a step
+ran (reading 2026-12-07).
 
 The pinned tree is exported into a cache beside the tests' target directory,
 which in a plain checkout is inside Akoe's own workspace, and its manifest is
@@ -511,7 +535,11 @@ switch that makes its layer run:
   directory rather than the checkout, so the repository scan
   ([§FS-privacy.3](../functional-spec/FS-privacy.md#3-the-repository-holds-nothing-personal)) never reads ephor's files. It sets `AKOE_EPHOR_SRC` to
   that clone and `AKOE_EPHOR_REQUIRED=1` ([§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send)), so a loop that
-  cannot run fails instead of passing as skipped.
+  cannot run fails instead of passing as skipped. It also sets
+  `AKOE_NETWORK_TESTS=1`, on a runner with podman and openssl, for the loop
+  on GreenMail ([§AR-testing.6](AR-testing.md#6-the-ephor-contract)), which would otherwise skip in every job: the
+  `network` job has no ephor. Its filter, `loop_`, selects that test and no
+  test of the network layer's own (reading 2026-12-07).
 - `network` sets `AKOE_NETWORK_TESTS=1` on a runner with podman and openssl.
 - `install` runs the install test of [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec) with `AKOE_INSTALL_TESTS=1`,
   on a runner whose C library is no newer than the image's, since the binaries
@@ -521,7 +549,7 @@ Every job runs `cargo test --workspace --locked`, narrowed by a test-name
 filter after `--` and never by `--test`: `--test` builds none of the binaries
 the harness starts, which belong to other crates of the workspace.
 
-Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send).
+Source: reading 2026-12-06 and 2026-12-07; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send).
 
 #### 9.2.1 A test server is ready when its users can log in
 

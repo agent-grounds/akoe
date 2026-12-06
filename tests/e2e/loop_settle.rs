@@ -16,7 +16,7 @@ const ROW: &str = "mail-me:k1";
 const O12: &str = "<o12@supplier.example.org>";
 
 /// How many matters ephor's overview counts unread.
-fn unread(w: &World) -> u64 {
+pub(crate) fn unread(w: &World) -> u64 {
     w.json(&["waiting"])["overview"]["unread"]
         .as_u64()
         .expect("the overview counts unread matters")

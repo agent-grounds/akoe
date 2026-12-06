@@ -1,19 +1,59 @@
-//! The loop world's Akoe configuration: `akoe.toml`, naming the world's
-//! `bin/akoe-forge` as the forge every printed block runs (§FS-interfaces.1.1.1),
-//! and the two accounts' files, `mail-me` on the test mail servers and `wa-me`
-//! on the fake network. Each account takes the `timeout_seconds` the test's
-//! [`Options`] set (§FS-interfaces.2.3.1), and `wa-me` its maximum lease age
-//! (§FS-record.3.7.1).
+//! The loop world's Akoe configuration: the [`Options`] a test makes a world
+//! with, and from them `akoe.toml`, naming the world's `bin/akoe-forge` as
+//! the forge every printed block runs (§FS-interfaces.1.1.1), and the two
+//! accounts' files, `mail-me` on the test mail servers or the ones
+//! [`MailAt`] names and `wa-me` on the fake network. Each account takes the
+//! `timeout_seconds` the test's [`Options`] set (§FS-interfaces.2.3.1), and
+//! `wa-me` its maximum lease age (§FS-record.3.7.1).
 
 use std::path::Path;
 
-use akoe_testkit::Served;
+use akoe_testkit::ImapConfig;
 
-use super::{OWNER, Options};
+use super::OWNER;
 
-/// `akoe.toml` and the two accounts' files.
+/// Mail servers other than the world's own, which `mail-me` is on instead.
+#[derive(Debug, Clone)]
+pub struct MailAt {
+    /// IMAP over TLS.
+    pub imap: u16,
+    /// SMTP over TLS.
+    pub smtp: u16,
+    /// The CA certificate the account trusts, PEM.
+    pub ca: String,
+}
+
+/// How a world is made.
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// The IMAP server's setup.
+    pub imap: ImapConfig,
+    /// The chat account's own `timeout_seconds`, where not its network's.
+    pub chat_timeout: Option<u32>,
+    /// The mail account's own `timeout_seconds`, where not its network's.
+    pub mail_timeout: Option<u32>,
+    /// The keeper's maximum lease age.
+    pub lease_seconds: u32,
+    /// The servers `mail-me` is on, where not the world's own.
+    pub mail: Option<MailAt>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            imap: ImapConfig::default(),
+            chat_timeout: None,
+            mail_timeout: None,
+            lease_seconds: 600,
+            mail: None,
+        }
+    }
+}
+
+/// `akoe.toml` and the two accounts' files, `mail-me` on the servers `at`
+/// names, trusting the CA in `ca`.
 pub(super) fn akoe_config(
-    peers: &Served,
+    at: &MailAt,
     ca: &Path,
     forge: &Path,
     options: &Options,
@@ -49,8 +89,8 @@ sent = "Sent"
 archive = "Archive"
 selection = "all-delivered"
 "#,
-        peers.imap.port(),
-        peers.smtp.port(),
+        at.imap,
+        at.smtp,
         ca.display()
     );
     let timeout = timeout(options.chat_timeout);

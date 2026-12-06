@@ -8,7 +8,9 @@
 //! - [`streams`] plays a keeper's streams on a fake WhatsApp account.
 //! - [`kill`] kills `akoed` at every kill point.
 //! - The `loop_` files play the ephor loop against the pinned ephor;
-//!   [`loop_world`] is their world.
+//!   [`loop_world`] is their world. [`loop_greenmail`] plays it with `mail-me`
+//!   on the network layer's GreenMail container, whose harness, [`greenmail`]
+//!   and [`plain`], it includes from `tests/network/` (§FS-loop).
 //! - [`programs`] plays the command line for programs and people, their exits
 //!   and a restored account (§FS-interfaces.4, §FS-interfaces.7,
 //!   §FS-record.2.3), and installs the packaging in a container when asked to
@@ -17,12 +19,15 @@
 //!   repository (§FS-privacy.2.3, §FS-privacy.3); [`surface`] holds the
 //!   workspace to its three programs (§FS-interfaces.6).
 
+#[path = "../network/greenmail.rs"]
+mod greenmail;
 mod kill;
 mod loop_attention;
 mod loop_contract;
 mod loop_conversation;
 mod loop_ephor;
 mod loop_five_cases;
+mod loop_greenmail;
 mod loop_keys;
 mod loop_lease;
 mod loop_own;
@@ -36,6 +41,8 @@ mod loop_unknown;
 mod loop_vouch;
 mod loop_world;
 mod mail;
+#[path = "../network/plain.rs"]
+mod plain;
 mod printer;
 mod privacy;
 mod programs;

@@ -1,7 +1,7 @@
-//! The loop's world: `akoed` with `mail-me` on the test mail servers and
-//! `wa-me` on the fake network, and the pinned ephor configured from what
-//! `akoe config sources` printed, pasted unchanged as a person pastes it
-//! (§FS-loop.1.3, §FS-interfaces.2.3).
+//! The loop's world: `akoed` with `mail-me` on the test mail servers, or on
+//! the servers [`Options::mail`] names, and `wa-me` on the fake network, and
+//! the pinned ephor configured from what `akoe config sources` printed, pasted
+//! unchanged as a person pastes it (§FS-loop.1.3, §FS-interfaces.2.3).
 //!
 //! ephor runs with a home, a registry and a `status.json` of its own, and
 //! this world's `bin/` first on its `PATH`, holding the [`commands`] that
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::{Duration, Instant};
 
-use akoe_testkit::{Akoed, FakeAccount, ImapConfig, Mail, Served, SmtpConfig};
+use akoe_testkit::{Akoed, FakeAccount, Mail, Served, SmtpConfig};
 use serde_json::{Value, json};
 
 mod commands;
@@ -23,6 +23,7 @@ mod config;
 
 use commands::{LOSE, install};
 use config::akoe_config;
+pub use config::{MailAt, Options};
 
 /// The owner's mailbox.
 pub const OWNER: &str = "owner@example.org";
@@ -30,36 +31,15 @@ pub const OWNER: &str = "owner@example.org";
 pub const SUPPLIER: &str = "orders@supplier.example.org";
 /// Ana's WhatsApp chat.
 pub const ANA: &str = "15550142@s.whatsapp.net";
-
-/// How a world is made.
-#[derive(Debug, Clone)]
-pub struct Options {
-    /// The IMAP server's setup.
-    pub imap: ImapConfig,
-    /// The chat account's own `timeout_seconds`, where not its network's.
-    pub chat_timeout: Option<u32>,
-    /// The mail account's own `timeout_seconds`, where not its network's.
-    pub mail_timeout: Option<u32>,
-    /// The keeper's maximum lease age.
-    pub lease_seconds: u32,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            imap: ImapConfig::default(),
-            chat_timeout: None,
-            mail_timeout: None,
-            lease_seconds: 600,
-        }
-    }
-}
+/// The secret `mail-me` logs in with.
+pub const SECRET: &str = "app-password";
 
 /// `akoed`, its peers and the pinned ephor, configured as §FS-loop.1.3 says.
 pub struct World {
     /// The daemon.
     pub d: Akoed,
-    /// The mail servers of `mail-me`.
+    /// The test mail servers, which `mail-me` is on unless [`Options::mail`]
+    /// names others.
     pub peers: Served,
     /// `wa-me` on the fake network.
     pub wa: FakeAccount,
@@ -91,15 +71,20 @@ impl World {
         for sub in ["bin", "forge-log", "me", "supplier", "private"] {
             fs::create_dir_all(dir.path().join(sub)).unwrap();
         }
+        let at = options.mail.clone().unwrap_or_else(|| MailAt {
+            imap: peers.imap.port(),
+            smtp: peers.smtp.port(),
+            ca: peers.ca.root_pem().to_owned(),
+        });
         let ca = d.home().join("ca.pem");
-        fs::write(&ca, peers.ca.root_pem()).unwrap();
+        fs::write(&ca, &at.ca).unwrap();
         let forge = dir.path().join("bin").join("akoe-forge");
-        let (main, mail, chat) = akoe_config(&peers, &ca, &forge, &options);
+        let (main, mail, chat) = akoe_config(&at, &ca, &forge, &options);
         d.write_config(&main, &[("mail-me", &mail), ("wa-me", &chat)])
             .unwrap();
         let secrets = d.secrets_dir("mail-me");
         fs::create_dir_all(&secrets).unwrap();
-        fs::write(secrets.join("secret"), "app-password\n").unwrap();
+        fs::write(secrets.join("secret"), format!("{SECRET}\n")).unwrap();
         let wa = d.fake("wa-me").unwrap();
         install(dir.path(), &d);
         d.start().unwrap();
@@ -321,7 +306,7 @@ impl Drop for World {
 
 /// `2026-12-01T09:00:00Z` as a mail's `Date`, `01 Dec 2026 09:00:00 +0000`,
 /// which leaves out the optional day of the week.
-fn rfc2822(at: &str) -> String {
+pub fn rfc2822(at: &str) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];

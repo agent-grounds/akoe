@@ -8,12 +8,17 @@
 //! beside its `ok` (§AR-testing.9.2.2), and passes without starting anything.
 //! With it, `podman` and `openssl` must be installed and the image
 //! [`greenmail::IMAGE`] pullable. The harness's own tests, of how it waits
-//! for a container (§AR-testing.9.2.1) and of how a skip shows, need at most
-//! the loopback address, and run on every push.
+//! for a container (§AR-testing.9.2.1, [`ready`]) and of how a skip shows,
+//! need at most the loopback address, and run on every push.
+//!
+//! [`greenmail`] and [`plain`] are shared with the end-to-end suite, whose
+//! loop on GreenMail pairs `akoed` to the container and lets the pinned ephor
+//! drive it (§FS-loop); they hold no test of their own, so each runs once.
 
 mod greenmail;
 mod mail;
 mod plain;
+mod ready;
 
 /// Whether the network layer runs: `AKOE_NETWORK_TESTS=1`.
 pub fn enabled() -> bool {
