@@ -1,14 +1,14 @@
 //! The follow-up an acceptance owes, the Sent filing of an ordinary IMAP
 //! account, is done once by the pass after the acceptance and is not done
 //! again across a restart; the message is never submitted twice; the timer
-//! passes over each account on its own, and a pass waiting on the network
-//! holds no restart of its account (§AR-ledger.3, §AR-ledger.3.1,
-//! §AR-overview.5.1).
+//! passes over each account on its own, a pass waiting on the network holds
+//! no restart of its account, and the restarted account's pass never runs
+//! beside it (§AR-ledger.3, §AR-ledger.3.1, §AR-overview.5.1).
 
 use std::time::Duration;
 
 use akoe_rpc::request::{MessagesRequest, ReloadRequest, SendRequest};
-use akoe_testkit::Akoed;
+use akoe_testkit::{Akoed, FakeAccount};
 use serde_json::json;
 
 use super::{MAIL_ME, MAIN, akoe_send, command, daemon, eventually, records};
@@ -115,4 +115,79 @@ fn a_pass_waiting_on_the_network_holds_no_restart_of_its_account() {
     }
     command(&fake, json!({"do": "release-follow-up"}));
     assert_eq!(fake.submissions().unwrap(), 1);
+}
+
+/// The operation of each follow-up the fake was asked for, in order.
+fn followed(fake: &FakeAccount) -> Vec<u64> {
+    records(fake, "follow-up")
+        .iter()
+        .filter_map(|r| r["operation"].as_u64())
+        .collect()
+}
+
+/// What `akoed` logged from its first line holding `mark` on.
+fn logged_from(d: &Akoed, mark: &str) -> String {
+    let log = d.log();
+    log.find(mark)
+        .map(|i| log[i..].to_owned())
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_restarted_accounts_pass_never_runs_beside_the_pass_its_old_actor_left_waiting() {
+    // §AR-ledger.3.1: one pass runs per account at a time, across a restart too. A reload
+    // that did not wait on a held filing starts no second try of it beside the first, and
+    // the old actor's pass starts no follow-up once its actor has stopped.
+    let (mut d, fake) = daemon();
+    d.start_with(&[("AKOE_RESTART_WAIT_MS", "1000")]).unwrap();
+    // Operation 1's filing fails once, so the pass after operation 2's acceptance owes both.
+    command(
+        &fake,
+        json!({"do": "follow-up-fails", "why": "APPEND timed out"}),
+    );
+    let sent = d.client().call(send("mail-me", "lead-1"));
+    assert!(sent.is_ok(), "{sent:?}");
+    eventually("the pass that left operation 1's filing", || {
+        d.log()
+            .contains("follow-up pass account=mail-me done=0 pending=1")
+    });
+    command(&fake, json!({"do": "hang-follow-up"}));
+    let sent = d.client().call(send("mail-me", "lead-2"));
+    assert!(sent.is_ok(), "{sent:?}");
+    eventually("operation 1's filing, held", || followed(&fake) == [1, 1]);
+    let edited = MAIL_ME.replace("archive = \"Archive\"", "archive = \"Old\"");
+    d.write_config(MAIN, &[("mail-me", &edited)]).unwrap();
+    let reloaded = d
+        .client()
+        .with_timeout(Duration::from_secs(30))
+        .call(ReloadRequest {});
+    assert!(reloaded.is_ok(), "{reloaded:?}");
+    // Operation 3's acceptance asks the restarted actor for a pass while the old one waits.
+    let sent = d.client().call(send("mail-me", "lead-3"));
+    assert!(sent.is_ok(), "{sent:?}");
+    eventually("the restarted actor's pass", || {
+        logged_from(&d, "reloaded ").contains("follow-up pass deferred account=mail-me")
+            || followed(&fake).len() > 2
+    });
+    assert_eq!(
+        followed(&fake),
+        [1, 1],
+        "a second try of operation 1's filing beside the held one:\n{}",
+        d.log()
+    );
+    command(&fake, json!({"do": "release-follow-up"}));
+    eventually("the old actor's pass, ended", || {
+        logged_from(&d, "reloaded ").contains("follow-up pass account=mail-me done=")
+    });
+    // The next pass, on the restarted actor, files what the old one left.
+    let sent = d.client().call(send("mail-me", "lead-4"));
+    assert!(sent.is_ok(), "{sent:?}");
+    eventually("operation 4's filing", || followed(&fake).contains(&4));
+    assert_eq!(
+        followed(&fake),
+        [1, 1, 1, 2, 3, 4],
+        "the old actor's pass filed after its actor stopped:\n{}",
+        d.log()
+    );
+    assert_eq!(fake.submissions().unwrap(), 4);
 }

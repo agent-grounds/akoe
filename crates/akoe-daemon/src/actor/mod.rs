@@ -32,6 +32,7 @@ use tokio::task::JoinHandle;
 
 use crate::daemon::RESTARTING;
 use crate::log::Line;
+use crate::send::follow_up::Following;
 
 /// `akoed`'s stop as an actor watches it: true once the stop has begun.
 pub type StopSignal = watch::Receiver<bool>;
@@ -166,6 +167,9 @@ impl WeakHandle {
 pub struct Running {
     /// The handle requests go through.
     pub handle: AccountHandle,
+    /// Whether a follow-up pass runs on the account, for the daemon to keep
+    /// by its name across restarts (§AR-ledger.3.1).
+    pub following: Following,
     task: JoinHandle<bool>,
 }
 
@@ -185,7 +189,11 @@ impl Running {
     /// ended, is handed back running, its store still open, for the caller to
     /// put back in place (§AR-overview.5.1).
     pub async fn stop_within(self, limit: Duration) -> Result<bool, Running> {
-        let Running { handle, mut task } = self;
+        let Running {
+            handle,
+            following,
+            mut task,
+        } = self;
         let name = handle.name.clone();
         let weak = handle.downgrade();
         drop(handle);
@@ -194,7 +202,11 @@ impl Running {
             Err(_) => {
                 if let Some(handle) = weak.upgrade() {
                     Line::new("actor still busy").account(&name).warn();
-                    return Err(Running { handle, task });
+                    return Err(Running {
+                        handle,
+                        following,
+                        task,
+                    });
                 }
                 task.await
             }
@@ -208,6 +220,7 @@ impl Running {
 /// Starts the actor that owns `ctx` (§AR-overview.3), watching `akoed`'s stop.
 pub fn spawn(mut ctx: AccountCtx, mut stop: StopSignal) -> Running {
     let keeps = ctx.adapters.keeper.is_some();
+    let following = ctx.following.clone();
     let (tx, mut rx) = mpsc::channel::<Job>(INBOX);
     let handle = AccountHandle {
         name: ctx.config.name.clone(),
@@ -253,7 +266,11 @@ pub fn spawn(mut ctx: AccountCtx, mut stop: StopSignal) -> Running {
         // The session starts without a lease and earns one (§AR-overview.5).
         crate::read::keeper::start(handle.downgrade());
     }
-    Running { handle, task }
+    Running {
+        handle,
+        following,
+        task,
+    }
 }
 
 /// Runs a visit taken in before the stop began, and answers whether it

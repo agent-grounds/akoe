@@ -274,8 +274,15 @@ again on its next pass. No second SMTP session opens.
   holds back no other account's (reading 2026-12-07). A pass holds the
   account's actor only for its visits, never while a follow-up waits on the
   network, so a `reload` or `restore` of the account never waits on it
-  ([§AR-overview.5.1](AR-overview.md#51-what-a-start-does-where-this-is-silent)). It starts no follow-up once it has run 60 seconds,
-  leaving the rest pending for the next pass, and goes round again for
+  ([§AR-overview.5.1](AR-overview.md#51-what-a-start-does-where-this-is-silent)). One pass per account holds across that restart too:
+  whether a pass runs is kept by the account's name, not on its actor, so
+  the restarted account's pass is deferred while a pass the actor before it
+  started still has a follow-up on the network, because two tries of one Sent
+  filing at once could each search before the other's `APPEND` is stored and
+  both append. That pass starts no follow-up once its actor has stopped,
+  leaving the rest pending for the next pass (reading 2026-12-07). A pass
+  starts no follow-up once it has run 60 seconds either, leaving the rest
+  pending for the next pass, and goes round again for
   follow-ups owed while it ran only after a round in which every follow-up it
   tried finished; after any other round the timer comes for them.
 - A mark or a record whose transaction fails while `akoed` runs leaves no

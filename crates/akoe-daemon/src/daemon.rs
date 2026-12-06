@@ -27,6 +27,7 @@ use tokio::sync::watch;
 use crate::actor::{AccountHandle, Running, StopSignal};
 use crate::clock::DaemonClock;
 use crate::kill::Kill;
+use crate::send::follow_up::{Following, Passes};
 
 /// The daemon's shared state; clones share it.
 #[derive(Clone)]
@@ -40,6 +41,8 @@ struct Inner {
     /// `akoed`'s stop, which every actor watches (§AR-ledger.3.1).
     stop: watch::Sender<bool>,
     state: RwLock<State>,
+    /// Whether a follow-up pass runs, by account (§AR-ledger.3.1).
+    following: Passes,
 }
 
 struct State {
@@ -141,6 +144,7 @@ impl Daemon {
             clock,
             kill,
             stop,
+            following: Passes::of(&accounts),
             state: RwLock::new(State {
                 config: Arc::new(config),
                 accounts,
@@ -179,6 +183,11 @@ impl Daemon {
     /// `akoed`'s stop, for an actor started now to watch.
     pub fn stop_signal(&self) -> StopSignal {
         self.0.stop.subscribe()
+    }
+
+    /// Whether a follow-up pass runs on `name`, shared by every actor it has had (§AR-ledger.3.1).
+    pub fn following(&self, name: &AccountName) -> Following {
+        self.0.following.account(name)
     }
 
     /// The configuration now.

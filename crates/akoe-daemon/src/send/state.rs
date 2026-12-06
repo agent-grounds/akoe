@@ -1,9 +1,10 @@
 //! What the send path keeps on an account's actor between its visits: the
 //! attempts it has running, the outcomes whose record did not commit, the
 //! requests waiting on either, the requests reading a newest message's
-//! headers off it, the sender while it is lent out, and whether a follow-up
-//! pass is running (§AR-ledger.2 step 1, §AR-ledger.3, §AR-ledger.3.1,
-//! §AR-networks.4).
+//! headers off it, and the sender while it is lent out (§AR-ledger.2 step 1,
+//! §AR-ledger.3, §AR-ledger.3.1, §AR-networks.4). Whether a follow-up pass is
+//! running is not kept here but by the account's name, since a pass can
+//! outlive the actor it started on ([`super::follow_up::Following`]).
 //!
 //! Only the actor touches it, so none of it needs a lock: a request joins an
 //! attempt by adding its waiter here, and the visit that records the outcome
@@ -94,11 +95,6 @@ pub struct SendState {
     /// While a sender that cannot be shared is out on an attempt, the
     /// admissions waiting for it to come back (§AR-ledger.3.1).
     pub(crate) lent: Option<Vec<oneshot::Sender<()>>>,
-    /// Whether a follow-up pass is running, so two never try one follow-up
-    /// at once (§AR-ledger.3).
-    pub(crate) following: bool,
-    /// Whether follow-ups were owed while a pass ran, so it goes round again.
-    pub(crate) again: bool,
 }
 
 impl SendState {
