@@ -69,17 +69,23 @@ pub trait ReadCache: Send {
         rows.into_iter().try_for_each(|r| self.put_mail_row(r))
     }
 
-    /// Drops the row of a message gone from its folder (§AR-networks.4). It
+    /// Drops the row of a message gone from its folder, and keeps the
+    /// message among those dropped in the same write (§AR-networks.4). It
     /// marks nothing gone: the message may have moved to a folder the read
     /// has not listed yet.
     fn drop_mail_row(&mut self, at: &MailLocation) -> Result<(), CacheError>;
 
-    /// Marks each of `ids`, messages whose rows a read that finished dropped,
-    /// known gone from every declared folder, `declared`, where none of its
-    /// rows in them is left; its rows in any other folder, which no read
-    /// lists, are dropped with the mark, and a store marks only a message it
-    /// records. A read that does not finish marks nothing, as it may not have
-    /// listed the folder a message moved to (§AR-networks.4).
+    /// The messages whose rows a read dropped, this one or one before it that
+    /// did not finish, and that no mark has settled since (§AR-networks.4).
+    fn mail_dropped(&mut self) -> Result<BTreeSet<NativeId>, CacheError>;
+
+    /// Settles each of `ids`, messages whose rows a read dropped, once a read
+    /// finished: marks it known gone from every declared folder, `declared`,
+    /// where none of its rows in them is left, and keeps it dropped no longer;
+    /// its rows in any other folder, which no read lists, are dropped with
+    /// the mark, and a store marks only a message it records. A read that
+    /// does not finish settles nothing, as it may not have listed the folder
+    /// a message moved to, and leaves the drop to the next (§AR-networks.4).
     fn mark_mail_gone(
         &mut self,
         ids: &BTreeSet<NativeId>,

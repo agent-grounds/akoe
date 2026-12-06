@@ -202,7 +202,7 @@ impl Read<'_> {
                     self.present.insert(row.location.clone(), row.clone());
                     gained.push(row);
                 } else {
-                    self.drop_row(&row.location, row.headers.message_id.as_ref())?;
+                    self.drop_row(&row.location)?;
                 }
             }
         }

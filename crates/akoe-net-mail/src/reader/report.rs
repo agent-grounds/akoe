@@ -175,9 +175,8 @@ impl Read<'_> {
                             None => {
                                 let gone = copies.get_mut(id).and_then(VecDeque::pop_front);
                                 if let Some(loc) = gone {
-                                    let row = self.present.remove(&loc);
-                                    let id = row.and_then(|r| r.headers.message_id);
-                                    self.drop_row(&loc, id.as_ref())?;
+                                    self.present.remove(&loc);
+                                    self.drop_row(&loc)?;
                                 }
                             }
                         }

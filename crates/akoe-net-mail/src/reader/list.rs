@@ -117,7 +117,7 @@ impl Read<'_> {
                 }
                 self.present.insert(row.location.clone(), row);
             } else if complete {
-                self.drop_row(&row.location, row.headers.message_id.as_ref())?;
+                self.drop_row(&row.location)?;
             }
         }
         Ok(())

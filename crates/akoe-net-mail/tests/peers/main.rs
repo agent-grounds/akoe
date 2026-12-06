@@ -8,6 +8,7 @@ mod common;
 mod conformance;
 mod copies;
 mod cost;
+mod eight_bit;
 mod follow_up;
 mod gone;
 mod kit;

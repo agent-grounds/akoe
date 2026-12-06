@@ -3,6 +3,8 @@
 //! dropped its last row there or a reply's header search found no copy
 //! (§AR-networks.4).
 
+use std::collections::BTreeSet;
+
 use akoe_model::mail::MailIndexRow;
 
 use super::common::{inbound, mail_thread, observe, p, store};
@@ -151,4 +153,49 @@ fn a_row_left_in_a_folder_no_longer_read_keeps_nothing_from_being_gone() {
     // Suppliers declared again: its read finds the message there and puts its row anew.
     tx.put_mail_row(&a2_in("Suppliers", 3)).unwrap();
     assert!(!tx.mail_gone(&m2.native_id).unwrap());
+}
+
+#[test]
+fn a_dropped_row_keeps_its_message_dropped_until_a_mark_settles_it() {
+    // §AR-networks.4: the drop is kept with the row's removal, in one write, so a read that
+    // does not finish loses no mark; the next read that finishes marks the message gone, or,
+    // where it holds a row of it again, leaves it unmarked, and either way settles it. A row
+    // dropped for a new UIDVALIDITY drops no message, and a deleted cache keeps no drop.
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let (key, unit) = mail_thread(&tx, "2026-12-01T09:00:00Z");
+    let a2 = received(
+        "a2@supplier.example.org",
+        SUPPLIER,
+        "2026-12-01T10:01:00Z",
+        "2026-12-01T10:01:00Z",
+    );
+    observe(&tx, key, Some(unit), &inbound(&a2)).unwrap();
+    let dropped = |tx: &Tx<'_>| tx.mail_dropped().unwrap();
+    let a2_dropped = BTreeSet::from([a2.native_id.clone()]);
+    tx.put_mail_row(&a2_row()).unwrap();
+    tx.drop_mail_row(&a2_row().location).unwrap();
+    assert_eq!(dropped(&tx), a2_dropped);
+    assert!(
+        !tx.mail_gone(&a2.native_id).unwrap(),
+        "a drop marks nothing"
+    );
+    // Moved to Archive: the next read that finishes finds it there.
+    tx.put_mail_row(&a2_in("Archive", 8)).unwrap();
+    tx.mark_mail_gone(&a2.native_id, DECLARED).unwrap();
+    assert!(!tx.mail_gone(&a2.native_id).unwrap());
+    assert!(dropped(&tx).is_empty(), "settled");
+    // Deleted from Archive too: the next read that finishes marks it.
+    tx.drop_mail_row(&a2_in("Archive", 8).location).unwrap();
+    assert_eq!(dropped(&tx), a2_dropped);
+    tx.mark_mail_gone(&a2.native_id, DECLARED).unwrap();
+    assert!(tx.mail_gone(&a2.native_id).unwrap());
+    assert!(dropped(&tx).is_empty(), "settled");
+    tx.put_mail_row(&a2_row()).unwrap();
+    tx.drop_stale_mail_rows("INBOX", 9).unwrap();
+    assert!(dropped(&tx).is_empty(), "renumbered, not dropped");
+    tx.put_mail_row(&a2_in("INBOX", 9)).unwrap();
+    tx.drop_mail_row(&a2_in("INBOX", 9).location).unwrap();
+    tx.clear_cache(akoe_model::Network::Mail).unwrap();
+    assert!(dropped(&tx).is_empty(), "the cache deleted");
 }

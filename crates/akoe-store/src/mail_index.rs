@@ -2,7 +2,8 @@
 //! with the headers threading, the scope's filter and a reply read
 //! (§AR-store.4, §AR-networks.4); and beside it `mail_gone`, the recorded
 //! messages known gone from every declared folder, which a reply never
-//! answers.
+//! answers, and `mail_dropped`, the messages whose rows a read dropped and no
+//! read that finished has settled yet.
 //!
 //! Deleting it changes no answer, only the cost of the next read. The ids a
 //! row's `References` and `In-Reply-To` name are indexed beside it, so a read
@@ -131,12 +132,34 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Drops the row of a message gone from its folder (§AR-networks.4). It
-    /// marks nothing gone, even where no row of the message is left: a read
-    /// drops a row before it lists the folder the message may have moved to,
-    /// and may not get there.
+    /// Drops the row of a message gone from its folder, and keeps the
+    /// message's id among those dropped, in the same write (§AR-networks.4).
+    /// It marks nothing gone, even where no row of the message is left: a
+    /// read drops a row before it lists the folder the message may have moved
+    /// to, and may not get there. The id stays dropped until a read that
+    /// finished settles it, so a read that does not loses no mark: once the
+    /// row is gone, no later read could drop it again.
     pub fn drop_mail_row(&self, at: &MailLocation) -> Result<()> {
+        self.conn().execute(
+            "INSERT OR IGNORE INTO mail_dropped (native_id)
+             SELECT message_id FROM mail_index
+             WHERE folder = ?1 AND uidvalidity = ?2 AND uid = ?3
+                 AND message_id IS NOT NULL",
+            params![at.folder, at.uidvalidity, at.uid],
+        )?;
         self.delete_mail_row(at)
+    }
+
+    /// The messages whose rows a read dropped and that no mark has settled
+    /// since, which the next read that finishes marks (§AR-networks.4).
+    pub fn mail_dropped(&self) -> Result<BTreeSet<NativeId>> {
+        let mut st = self
+            .conn()
+            .prepare_cached("SELECT native_id FROM mail_dropped ORDER BY native_id")?;
+        let ids = st
+            .query_map([], |r| r.get::<_, S<NativeId>>(0).map(|s| s.0))?
+            .collect::<rusqlite::Result<BTreeSet<_>>>()?;
+        Ok(ids)
     }
 
     /// Marks `id` gone from every declared folder, `declared`, the folders the
@@ -147,7 +170,8 @@ impl Tx<'_> {
     /// they neither keep it from being gone nor outlive the mark, and a read
     /// of the folder declared again fetches the message afresh and unmarks it.
     /// Only a recorded message with no row left is marked, so the table holds
-    /// only what a reply could answer (§AR-networks.4).
+    /// only what a reply could answer (§AR-networks.4). Marked or not, `id`
+    /// is settled, no longer among those dropped.
     pub fn mark_mail_gone(&self, id: &NativeId, declared: &[&str]) -> Result<()> {
         for row in self.mail_rows_of(id)? {
             if !declared.contains(&row.location.folder.as_str()) {
@@ -158,6 +182,10 @@ impl Tx<'_> {
             "INSERT OR IGNORE INTO mail_gone (native_id)
              SELECT ?1 WHERE EXISTS (SELECT 1 FROM observed WHERE native_id = ?1)
                  AND NOT EXISTS (SELECT 1 FROM mail_index WHERE message_id = ?1)",
+            params![S(id)],
+        )?;
+        self.conn().execute(
+            "DELETE FROM mail_dropped WHERE native_id = ?1",
             params![S(id)],
         )?;
         Ok(())
@@ -244,11 +272,12 @@ impl Tx<'_> {
         Ok(rows)
     }
 
-    /// Drops the index rows, and what is known gone, which a test or a
-    /// rebuild deletes with the rest of the cache (§AR-store.4).
+    /// Drops the index rows, and what is known gone or dropped, which a test
+    /// or a rebuild deletes with the rest of the cache (§AR-store.4).
     pub(crate) fn drop_mail_index(&self) -> Result<()> {
         self.conn().execute("DELETE FROM mail_index", [])?;
         self.conn().execute("DELETE FROM mail_gone", [])?;
+        self.conn().execute("DELETE FROM mail_dropped", [])?;
         Ok(())
     }
 }

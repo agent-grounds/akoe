@@ -1,8 +1,9 @@
 //! What a read marks gone: a message whose last index row a read dropped is
-//! marked gone from every declared folder only once that read finishes, so a
+//! marked gone from every declared folder only once a read finishes, so a
 //! read cut between the folder a message left and the one it moved to marks
-//! nothing, and only once it has listed every folder of the account's mail
-//! scopes, its own or not (§AR-networks.4, §FS-record.1.2).
+//! nothing and leaves the drop to the next that finishes, and only once it
+//! has listed every folder of the account's mail scopes, its own or not
+//! (§AR-networks.4, §FS-record.1.2).
 
 use std::collections::BTreeSet;
 
@@ -182,4 +183,55 @@ async fn a_read_whose_listing_made_to_mark_does_not_finish_still_answers() {
     assert_eq!(o.conversations[0].messages.len(), 1, "{o:?}");
     assert!(cache.gone.is_empty(), "{:?}", cache.gone);
     assert_eq!(w.log().count("EXAMINE \"Sent/Sales\""), 1, "it was listed");
+}
+
+/// The drop a read whose listing made to mark did not finish could not mark
+/// is not lost with it: the next read that finishes lists the other scopes'
+/// folders and marks Ana's mail, deleted on the phone, though its id is 8-bit
+/// and no header search could find it, and though that read drops no row of
+/// it, the row being gone already (§AR-networks.4, §AR-networks.4.1).
+#[tokio::test]
+async fn a_drop_a_read_could_not_mark_is_marked_by_the_next_read_that_finishes() {
+    let w = World::new().await;
+    let (mut adapter, all) = three_sent(&w);
+    w.imap
+        .deliver("INBOX", ana_october(), "2026-10-02T09:00:05Z");
+    let [ana, _] = unsearchable();
+    let ana = w.imap.deliver("INBOX", ana, "2026-11-04T09:00:05Z");
+    let mut cache = MemoryCache::default();
+    adapter.reader.observe(&all, &mut cache).await.unwrap();
+    w.imap.expunge("INBOX", ana);
+    let refused = Action::No("[UNAVAILABLE] try later".into());
+    w.imap.fault(Fault::new("EXAMINE \"Sent/Sales\"", refused));
+    adapter.reader.observe(&all, &mut cache).await.unwrap();
+    assert!(cache.gone.is_empty(), "{:?}", cache.gone);
+    adapter.reader.observe(&all, &mut cache).await.unwrap();
+    let a2: NativeId = "<a2@m\u{fc}nchen.example.org>".parse().unwrap();
+    assert_eq!(cache.gone, BTreeSet::from([a2]));
+    assert_eq!(w.log().count("EXAMINE \"Sent/Sales\""), 2, "listed again");
+}
+
+/// A read cut after it dropped the last row of Ana's mail, deleted on the
+/// phone, marks nothing, as it may not have reached the folder the mail moved
+/// to; the next read that finishes marks it, though it drops no row of it
+/// (§AR-networks.4, §FS-record.1.2).
+#[tokio::test]
+async fn a_read_cut_after_a_drop_leaves_the_mark_to_the_next_read_that_finishes() {
+    let w = World::new().await;
+    w.imap
+        .deliver("INBOX", ana_october(), "2026-10-02T09:00:05Z");
+    let [ana, _] = unsearchable();
+    let ana = w.imap.deliver("INBOX", ana, "2026-11-04T09:00:05Z");
+    let all = scope(None, MailSelection::AllDelivered);
+    let mut cache = MemoryCache::default();
+    observe(&w, &all, &mut cache).await.unwrap();
+    w.imap.expunge("INBOX", ana);
+    w.imap
+        .fault(Fault::new("EXAMINE \"Archive\"", Action::Drop));
+    let e = observe(&w, &all, &mut cache).await.unwrap_err();
+    assert_eq!(e.to_string(), "read of Archive did not finish");
+    assert!(cache.gone.is_empty(), "a cut read: {:?}", cache.gone);
+    observe(&w, &all, &mut cache).await.unwrap();
+    let a2: NativeId = "<a2@m\u{fc}nchen.example.org>".parse().unwrap();
+    assert_eq!(cache.gone, BTreeSet::from([a2]));
 }

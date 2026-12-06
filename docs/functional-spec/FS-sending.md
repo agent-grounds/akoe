@@ -561,11 +561,21 @@ Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply
   `<1@münchen.example.org>`; the owner's reply goes out with
   `In-Reply-To: <1@münchen.example.org>`, and `k1` shows the reply read back
   from Sent, then her answer to it, which names only the reply's id
+  (reading 2026-12-07). Only the newest message's own id makes a reply need
+  `SMTPUTF8`: an older id past 7-bit, such as the one a thread began under,
+  is named only beside a newest one past 7-bit. Where Bo answers Ana's
+  question under `<b2@example.org>`, the owner's reply to him names his id
+  alone and goes out through a server with or without `SMTPUTF8`
   (reading 2026-12-07).
 - The newest message is the newest one the answer shows. A mail deleted from
   the server is no longer read ([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)) and is never the one a reply
   answers, so a reply in a thread whose newest message was deleted answers the
   message before it, rather than being refused for the deleted one's headers
+  (reading 2026-12-07). Where the refresh that found it missing could not
+  list a folder only another source reads, where it may have moved, and its
+  `Message-ID` is 8-bit or missing, which no search finds, the reply is
+  refused `cannot read the newest message's headers` until a later refresh
+  has listed that folder, and from then on answers the message before
   (reading 2026-12-07).
 - A mail moved to another folder the scope reads, as archiving it on the
   phone or `settle` moves it, is not deleted. A read that fails before it
