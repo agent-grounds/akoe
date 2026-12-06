@@ -12,17 +12,17 @@ use super::split::split_sent;
 use super::world::{ALL_DELIVERED, OWNER, SUPPLIER, World, descriptor, find, to_owner, words};
 
 /// The filtered scope the activation of 2026-12-05 offers.
-const FILTERED: &str = r#"start_date = 2026-11-05
+pub(super) const FILTERED: &str = r#"start_date = 2026-11-05
 folders = ["INBOX"]
 sent = "Sent"
 archive = "Archive"
 selection = "filtered"
 "#;
 
-const ANA: &str = "ana@example.com";
+pub(super) const ANA: &str = "ana@example.com";
 
 /// `mail-me` reading `scope`, started.
-fn started(scope: &str) -> World {
+pub(super) fn started(scope: &str) -> World {
     let mut w = World::with(ImapConfig::default(), scope);
     w.d.start().unwrap();
     w
@@ -51,7 +51,7 @@ fn ana_writes_twice(w: &World) -> u32 {
 
 /// `akoe-forge reply` of `text` on `conversation`'s descriptor, which must be
 /// accepted; the mail submitted.
-fn accepted_reply(w: &World, conversation: &Value, text: &str) -> String {
+pub(super) fn accepted_reply(w: &World, conversation: &Value, text: &str) -> String {
     let (code, answer) = w.reply(&descriptor(conversation), text);
     assert_eq!(
         (code, &answer["status"]),
@@ -71,7 +71,7 @@ fn header_searches(w: &World, id: &str) -> usize {
         .count(&format!("UID SEARCH HEADER Message-ID \"{id}\""))
 }
 
-fn has_lines(data: &str, lines: &[&str]) {
+pub(super) fn has_lines(data: &str, lines: &[&str]) {
     for line in lines {
         assert!(data.contains(line), "no {line:?} in {data}");
     }

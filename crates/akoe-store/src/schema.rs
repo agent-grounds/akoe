@@ -14,6 +14,7 @@ use crate::error::{Result, StoreError};
 use crate::schema_v1::V1;
 use crate::schema_v2::V2;
 use crate::schema_v3::V3;
+use crate::schema_v4::V4;
 
 /// One step forward: the SQL that takes a store from `to - 1` to `to`.
 pub(crate) struct Migration {
@@ -28,10 +29,11 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     Migration { to: 1, sql: V1 },
     Migration { to: 2, sql: V2 },
     Migration { to: 3, sql: V3 },
+    Migration { to: 4, sql: V4 },
 ];
 
 /// The schema version this Akoe writes.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 /// What opening did to the schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,14 +123,15 @@ pub(crate) fn vacuum_into(conn: &Connection, dest: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
-    const V4: &str = "ALTER TABLE cursor ADD COLUMN note TEXT;";
+    const V5: &str = "ALTER TABLE cursor ADD COLUMN note TEXT;";
 
-    fn steps() -> [Migration; 4] {
+    fn steps() -> [Migration; 5] {
         [
             Migration { to: 1, sql: V1 },
             Migration { to: 2, sql: V2 },
             Migration { to: 3, sql: V3 },
             Migration { to: 4, sql: V4 },
+            Migration { to: 5, sql: V5 },
         ]
     }
 
@@ -146,13 +149,22 @@ mod tests {
         )
         .unwrap();
         let m = migrate_with(&mut c, &path, &steps()).unwrap();
-        assert_eq!((m.from, m.to), (1, 4));
+        assert_eq!((m.from, m.to), (1, 5));
         for (table, version) in [("mail_gone", 2), ("mail_dropped", 3)] {
             let rows: i64 = c
                 .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
                 .unwrap();
             assert_eq!(rows, 0, "version {version} adds the cache table {table}");
         }
+        // §AR-store.4.1: version 4 adds the partial index the sweep of gone marks reads.
+        let index: String = c
+            .query_row(
+                "SELECT tbl_name FROM sqlite_master WHERE name = 'observed_unsearchable'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(index, "observed");
         let backup = m.backup.unwrap();
         assert!(backup.ends_with("store.sqlite.v1.bak"));
         let kept: String = c

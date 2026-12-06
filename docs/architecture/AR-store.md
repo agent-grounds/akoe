@@ -291,14 +291,24 @@ references, flags, the date, `INTERNALDATE` and size, the `Subject`, the From,
 Reply-To, To and Cc addresses in lower case, the Bcc addresses too for a message in Sent,
 whether it carries list or bulk headers such as `List-Id`, and its `List-Post`
 address where it has one), `mail_gone` (the native ids of recorded mail
-messages known gone from every declared folder, which a reply never answers,
-[§AR-networks.4](AR-networks.md#4-mail); reading 2026-12-07), `mail_dropped` (the native ids of mail
+messages known gone from every declared folder, which a reply never answers;
+once it is deleted, a read that finished listing every declared folder marks
+again each recorded message whose id no search finds, received and dated in
+the days its listing covers, that no row there locates,
+[§AR-networks.4](AR-networks.md#4-mail); decided 2026-12-06), `mail_dropped` (the native ids of mail
 messages whose index rows a read dropped, kept until a read that finished
-marks them gone or finds a row of them, [§AR-networks.4](AR-networks.md#4-mail); reading 2026-12-07),
+marks them gone or finds a row of them, which still marks what that sweep
+cannot judge, [§AR-networks.4](AR-networks.md#4-mail); decided 2026-12-06),
 `chat_cache` (a
 session network's messages), and on a reader `reaction`. Deleting every cache
-table changes no answer, only the cost of the next one; a test deletes them and
-compares ([§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec)). Units, memberships and stored titles are record on every
+table changes nothing but the cost of the next answer and what
+[§FS-record.2.2](../functional-spec/FS-record.md#22-record-and-cache) names: the store's size, which `status` reports and
+the quota measures, and with it whether the quota is full ([§AR-store.5.1](AR-store.md#51-how-the-quota-a-copys-date-and-purge-are-read)),
+what the read that rebuilds it sees past the network's edit window, and a mail
+reply whose newest message is a deleted mail no search finds, refused until a
+read has finished and, where that read cannot judge the mail, while it is the
+newest ([§AR-networks.4](AR-networks.md#4-mail), decided 2026-12-06); a test deletes them and compares
+([§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec)). Units, memberships and stored titles are record on every
 network ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)), so a rebuilt cache regroups and retitles nothing.
 
 `mail_index`'s addresses let a label room's `mentioned` ([§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason)) and the
@@ -338,13 +348,22 @@ because the ids, aliases, units, memberships and generations are in the record.
   thread in a label room, whichever scope selected it: the canonical
   conversation of each set with a room, its label, and the set's ids, read as
   above ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)) (reading 2026-12-06).
+- The recorded messages whose ids no server search finds, a digest or an id
+  holding a byte past 7-bit ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)), are indexed by a partial index
+  of `observed`, `observed_unsearchable`, on when the server received each,
+  when it was sent, and the id, added by schema version 4. A read's sweep for those no declared
+  folder holds ([§AR-networks.4](AR-networks.md#4-mail)) walks that index from the read's first day and
+  looks each id up in `mail_index` by `Message-ID` and in `mail_gone`, so it
+  is one query whose cost follows those ids alone, never the size of the
+  record or of the mailbox (decided 2026-12-06).
 
-Source: reading 2026-12-05 and 2026-12-06; [§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none), [§AR-networks.4](AR-networks.md#4-mail), [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation).
+Source: reading 2026-12-05 and 2026-12-06; decided 2026-12-06 (owner-delegated): the gone mark of an id no search finds is rebuilt by a read that finished listing every declared folder, through one indexed query, so deleting the cache leaves no reply refused for good where a read can prove the message gone; decided 2026-12-06 (owner-delegated): a read proves gone only mail sent and received in the days it lists, since only the `Date` bounds every copy, so deleting the cache leaves the rest refused while it is the newest, among the ways [§FS-record.2.2](../functional-spec/FS-record.md#22-record-and-cache) names; [§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none), [§AR-networks.4](AR-networks.md#4-mail), [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation).
 
 ## 5. Quota, backup and purge
 
-- **Quota.** Before each commit that grows the record, the actor compares the
-  record's size to the account's declared quota. A full quota fails the source
+- **Quota.** Before each commit that grows the record, a read's refill of the
+  mail index among them, the actor compares the record's size to the
+  account's declared quota. A full quota fails the source
   ([§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source)), the commit that would have passed it is not made, and a
   keeper's session stops as if Akoe were down: what the network queues
   meanwhile arrives once the quota is raised, and what it does not queue is a
@@ -387,19 +406,30 @@ including that message.
 
 ### 5.1 How the quota, a copy's date and purge are read
 
-- **Quota.** The record's size is the pages that hold it, the file's pages
-  less those on SQLite's freelist, times the page size, as the transaction
-  would leave it. A purge deletes bytes mostly from rows smaller than a page,
+- **Quota.** The record's size is the pages in use, the file's pages less
+  those on SQLite's freelist, times the page size, as the transaction would
+  leave it: the whole file's, every cache table's pages included, a mail
+  account's index among them, since the quota bounds the disk an account
+  takes ([§FS-record.4.3.1](../functional-spec/FS-record.md#431-how-a-quota-is-written-and-when-it-is-full)). A purge deletes bytes mostly from rows smaller than a page,
   which leaves their pages in use and frees none, so once its transaction has
   committed the purge compacts the file with `VACUUM`, on the actor, and then
-  truncates the log: the size falls by what it deleted, and a purge is the
-  remedy a full quota's item names ([§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal)). A compaction that
+  truncates the log: the size falls by what it deleted, and a purge is one
+  remedy a full quota's item names ([§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal)). It deletes no row of
+  `mail_index` or `mail_index_name`, so it does not shrink the index, and a
+  quota set near what the index alone takes is cleared by the other remedy
+  the item names, raising the quota, or its warning level, and running
+  `reload`. A compaction that
   fails is answered as an error, the deletion kept, and a purge run again
   compacts. Nothing else vacuums the file, which fills the pages on its
   freelist before it grows (reading 2026-12-07).
   The quota is full once that size reaches it. A
   commit that would take the record past it is rolled back and names the quota;
   one that leaves it at the quota exactly is made, and the quota is then full.
+  A read's refill of the mail index, each a commit of its own, is held to the
+  check as the read's record is: one it refuses fails the read naming the
+  quota, so the file stays within the quota from a mailbox's first read on,
+  rather than past it by all the index that read would have written
+  (decided 2026-12-06).
   The Mark, the Record and follow-ups commit without the check. When the
   warning level has been passed is the actor's to raise, as the trouble
   `quota-warning`. On start and after each job it runs, such as a visit or a
@@ -438,4 +468,4 @@ including that message.
   old store is touched, and the account starts again on its old store
   (reading 2026-12-06).
 
-Source: reading 2026-12-05 and 2026-12-06; [§AR-store.5](AR-store.md#5-quota-backup-and-purge), [§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source).
+Source: reading 2026-12-05 and 2026-12-06; decided 2026-12-06 (owner-delegated): the quota measures the whole file, the mail index included, because it bounds the disk an account takes and keeping the index out would split the file, so a purge, which leaves the index, is one remedy beside raising the quota; decided 2026-12-06 (owner-delegated): a read's refill of the index is held to the quota like the record's commit, because a quota that bounds the disk must bound what a read writes; [§AR-store.5](AR-store.md#5-quota-backup-and-purge), [§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source).

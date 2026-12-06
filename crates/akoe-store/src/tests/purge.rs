@@ -1,15 +1,18 @@
 //! Purge: refused unless the unit is retired, its conversation has no
 //! unresolved `unknown` and no frozen bytes it deletes still owe a follow-up;
 //! then words, title and frozen bytes go and every hash stays, and the record
-//! the quota measures shrinks by what went (§AR-store.5, §AR-store.5.1).
+//! the quota measures shrinks by what went, though never by the mail index
+//! (§AR-store.5, §AR-store.5.1).
 
+use akoe_model::mail::{MailHeaders, MailIndexRow, MailLocation};
 use akoe_model::message::Attachments;
 use akoe_model::unit::{Seal, SealReason};
-use akoe_model::{Finding, Generation, Outcome, UnitKind};
+use akoe_model::{Finding, Generation, NativeId, Outcome, UnitKind};
 use sha2::{Digest, Sha256};
 
 use super::common::{
-    advance, at, inbound, kept, mail_thread, msg, observe, reply, reply_hash, said, store, stream,
+    advance, at, inbound, kept, mail_thread, msg, observe, p, reply, reply_hash, said, store,
+    stream,
 };
 use crate::{FollowUpKind, NewUnit, PurgeRefusal, StoreError, quota_reached};
 
@@ -264,4 +267,88 @@ fn a_purge_of_many_ordinary_messages_clears_the_quota_they_filled() {
         purged + freed / 2 < full && !quota_reached(purged, full),
         "the record held {full} bytes before {freed} bytes of words were purged, {purged} after"
     );
+}
+
+#[test]
+fn a_purge_leaves_the_mail_index_the_quota_counts() {
+    // §AR-store.5.1: the quota measures the whole file, the mail index included, and a purge
+    // deletes no index row, so a quota set near what the index alone takes stays reached.
+    let (_dir, mut s) = store();
+    let n = 2000_u32;
+    let tx = s.begin().unwrap();
+    let (key, unit) = mail_thread(&tx, "2026-11-01T08:00:00Z");
+    for i in 0..=n {
+        let when = format!(
+            "2026-11-01T{:02}:{:02}:{:02}Z",
+            8 + i / 3600,
+            i / 60 % 60,
+            i % 60
+        );
+        let m = msg(&format!("m{i}@example.com"), "bo@example.com", &when);
+        observe(&tx, key, Some(unit), &inbound(&m)).unwrap();
+    }
+    tx.retire_unit(unit, 1000, at("2026-11-02T08:00:00Z"))
+        .unwrap();
+    tx.commit().unwrap();
+    s.compact().unwrap();
+    let without = s.record_bytes().unwrap();
+
+    // The index rows of the thread's messages, which a read put beside them.
+    let tx = s.begin().unwrap();
+    for uid in 1..=n {
+        tx.put_mail_row(&index_row(uid)).unwrap();
+    }
+    tx.commit().unwrap();
+    s.compact().unwrap();
+    let with = s.record_bytes().unwrap();
+    let index = with - without;
+    assert!(
+        index >= u64::from(n) * 100,
+        "{n} index rows take {index} bytes"
+    );
+    let quota = without + index / 2;
+    assert!(quota_reached(with, quota));
+
+    let tx = s.begin().unwrap();
+    tx.purge_unit(unit, at("2026-11-03T08:00:00Z")).unwrap();
+    tx.commit().unwrap();
+    s.compact().unwrap();
+    let purged = s.record_bytes().unwrap();
+    assert!(
+        quota_reached(purged, quota),
+        "{purged} bytes after the purge, against a quota of {quota}"
+    );
+    let rows = s.read().unwrap().mail_rows("INBOX", 7).unwrap().len();
+    assert_eq!(rows, usize::try_from(n).unwrap());
+}
+
+/// The index row of message `uid` of the long INBOX thread, naming the one
+/// before it.
+fn index_row(uid: u32) -> MailIndexRow {
+    let id = format!("m{uid}@example.com");
+    let before = format!("m{}@example.com", uid - 1);
+    MailIndexRow {
+        location: MailLocation {
+            folder: "INBOX".into(),
+            uidvalidity: 7,
+            uid,
+        },
+        headers: MailHeaders {
+            message_id: Some(p(&id)),
+            references: vec![p::<NativeId>("m0@example.com"), p(&before)],
+            in_reply_to: vec![p(&before)],
+            subject: Some("Re: Order 12".into()),
+            from: vec!["bo@example.com".into()],
+            reply_to: Vec::new(),
+            to: vec!["owner@example.org".into()],
+            cc: vec!["sales@example.com".into()],
+        },
+        bcc: Vec::new(),
+        date: Some(at("2026-11-01T08:00:00Z")),
+        internal_date: at("2026-11-01T08:00:01Z"),
+        size: 2048,
+        flags: vec!["\\Seen".into()],
+        bulk: false,
+        list_post: None,
+    }
 }

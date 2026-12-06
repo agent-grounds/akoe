@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use akoe_model::mail::{MailIndexRow, MailLocation};
 use akoe_model::scope::{MailSelection, ScopeVersion};
-use akoe_model::{ConversationKey, NativeId};
+use akoe_model::{ConversationKey, NativeId, Timestamp};
 use akoe_net::cache::{CacheError, LabelledThread, ReadCache, SelectedThread};
 use akoe_net_fake::MemoryCache;
 use akoe_testkit::Mail;
@@ -49,6 +49,13 @@ impl ReadCache for Counting {
     }
     fn mail_dropped(&mut self) -> Result<BTreeSet<NativeId>, CacheError> {
         self.inner.mail_dropped()
+    }
+    fn mail_unlocated(
+        &mut self,
+        declared: &[&str],
+        since: Option<Timestamp>,
+    ) -> Result<BTreeSet<NativeId>, CacheError> {
+        self.inner.mail_unlocated(declared, since)
     }
     fn mark_mail_gone(
         &mut self,

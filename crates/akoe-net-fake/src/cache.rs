@@ -4,12 +4,11 @@
 //! Deleting it changes no answer, only the next read's cost, as with the
 //! store's mail index; a test starts it empty or fills it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use akoe_model::ConversationKey;
-use akoe_model::NativeId;
-use akoe_model::mail::{MailIndexRow, MailLocation};
+use akoe_model::mail::{MailIndexRow, MailLocation, searchable};
 use akoe_model::scope::ScopeVersion;
+use akoe_model::{ConversationKey, NativeId, Timestamp};
 use akoe_net::cache::{CacheError, LabelledThread, ReadCache, SelectedThread};
 
 /// A [`ReadCache`] over plain collections.
@@ -29,6 +28,10 @@ pub struct MemoryCache {
     pub gone: BTreeSet<NativeId>,
     /// The messages whose rows a read dropped, not yet settled by a mark.
     pub dropped: BTreeSet<NativeId>,
+    /// The messages the record holds, each with when it was sent, as the
+    /// record holds it, its `Date` or, with none, when the server received
+    /// it, and when the server received it, where the record says.
+    pub recorded: BTreeMap<NativeId, (Timestamp, Option<Timestamp>)>,
     /// The native ids of Akoe's own accepted messages no read has shown.
     pub own_unshown: BTreeSet<NativeId>,
 }
@@ -84,6 +87,32 @@ impl ReadCache for MemoryCache {
 
     fn mail_dropped(&mut self) -> Result<BTreeSet<NativeId>, CacheError> {
         Ok(self.dropped.clone())
+    }
+
+    fn mail_unlocated(
+        &mut self,
+        declared: &[&str],
+        since: Option<Timestamp>,
+    ) -> Result<BTreeSet<NativeId>, CacheError> {
+        let located = |id: &NativeId| {
+            self.rows.iter().any(|r| {
+                r.headers.message_id.as_ref() == Some(id)
+                    && declared.contains(&r.location.folder.as_str())
+            })
+        };
+        Ok(self
+            .recorded
+            .iter()
+            .filter(|(id, (sent, received))| {
+                // A mail with no `Date` is recorded as sent when it was received.
+                let dated = |s| received.is_some_and(|r| r >= s && *sent >= s && *sent != r);
+                !searchable(id)
+                    && since.is_none_or(dated)
+                    && !self.gone.contains(*id)
+                    && !located(id)
+            })
+            .map(|(id, _)| id.clone())
+            .collect())
     }
 
     fn mark_mail_gone(

@@ -5,7 +5,9 @@
 //! [`Store`] of its account (§AR-overview.3) and works through typed calls on
 //! a [`Tx`], one transaction each. The record cannot be rebuilt from the
 //! network and is backed up (§AR-store.2, §AR-store.3); the cache can, and
-//! deleting it changes no answer (§AR-store.4). Words are stored only where
+//! deleting it changes no answer but the store's size, which the quota
+//! counts, and the few others §FS-record.2.2 names (§AR-store.4,
+//! §AR-store.5.1). Words are stored only where
 //! the network keeps none, so a mail store holds none.
 //!
 //! It depends on the model alone, so the types it shares with the adapters
@@ -38,6 +40,7 @@ mod schema;
 mod schema_v1;
 mod schema_v2;
 mod schema_v3;
+mod schema_v4;
 mod store;
 mod unit;
 

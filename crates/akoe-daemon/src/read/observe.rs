@@ -3,9 +3,10 @@
 //! from it (§AR-overview.4.1, §AR-networks.4, §FS-record.1.2).
 //!
 //! The read refills the mail index as it goes, each refill a short
-//! transaction of its own, because the index is cache ([`super::cache`]). What
-//! it observed is then recorded at once, or, where the record would pass its
-//! quota, not at all, and the source fails naming the quota (§FS-record.4.3).
+//! transaction of its own, because the index is cache ([`super::cache`]), and
+//! each held to the quota, which measures the index too. What it observed is
+//! then recorded at once, or, where the record would pass its quota, not at
+//! all, and the source fails naming the quota (§FS-record.4.3).
 //! A read that does not finish writes nothing of what it saw, and the source
 //! cannot vouch, naming what did not finish.
 
@@ -63,9 +64,10 @@ pub async fn observe_now(ctx: &mut AccountCtx, scope: &Scope) -> Result<Vec<Foun
         NetworkScope::Mail(m) => m.sent.clone(),
         NetworkScope::Chat(_) => None,
     };
+    let quota = ctx.config.quota.map(|q| q.bytes);
     let read = match ctx.adapters.reader.as_mut() {
         Some(reader) => {
-            let mut cache = StoreCache::new(&mut ctx.store, sent);
+            let mut cache = StoreCache::new(&mut ctx.store, sent, quota);
             reader.observe(scope, &mut cache).await
         }
         None => return Err(no_adapter(ctx)),

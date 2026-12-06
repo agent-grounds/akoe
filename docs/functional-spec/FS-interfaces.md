@@ -1079,8 +1079,10 @@ Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A1
 - An item's command is `sudo -u akoe akoe resolve <account> <n> sent|not-sent`
   for an operation, `sudo -u akoe akoe ack-gap <account> <gap>` for a gap,
   `sudo -u akoe akoe pair <account>` for pairing trouble,
-  `sudo -u akoe akoe purge <account> <conversation>` for a quota,
-  `sudo -u akoe akoe release-restore <account>` for a restore,
+  `sudo -u akoe akoe purge <account> <conversation>, or raise quota in
+  <account>.toml and run sudo -u akoe akoe reload` for a full quota, the
+  same with `quota_warning` in place of `quota` for one past its warning
+  level, `sudo -u akoe akoe release-restore <account>` for a restore,
   `sudo -u akoe akoe reload` for a store that did not open, and
   `akoe config show` for a receipt, which asks nothing.
 - Pairing trouble reads `pairing: the session or grant is lost` or
@@ -1088,9 +1090,12 @@ Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A1
 - A quota item names the account's quota, `bytes`, whether the record has
   passed the warning level or reached the quota, as `full`, false for the
   first and true for the second (reading 2026-12-06), and reads
-  `record quota <bytes> bytes reached` either way.
+  `record quota <bytes> bytes reached` either way. Its command names raising
+  the level beside the purge because the quota counts a mail account's index,
+  which no purge shrinks, so a level set near what the index alone takes is
+  cleared only by raising it ([§FS-record.4.3.1](FS-record.md#431-how-a-quota-is-written-and-when-it-is-full)).
 - With no `$EPHOR_ANSWER`, as when a person runs it at a terminal,
   `akoe attention` prints the envelope on stdout. A file it cannot write exits
   70 with `akoe: cannot write the answer to <path>: <why>`.
 
-Source: reading 2026-12-05 and 2026-12-06; [§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), [§FS-record.3.4](FS-record.md#34-gaps), [§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source), [§FS-privacy.1](FS-privacy.md#1-pairing-is-a-persons-act).
+Source: reading 2026-12-05 and 2026-12-06; decided 2026-12-06 (owner-delegated): a quota item's command names raising the quota, or its warning level, beside the purge, because the quota counts the mail index and a purge leaves it; [§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), [§FS-record.3.4](FS-record.md#34-gaps), [§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source), [§FS-privacy.1](FS-privacy.md#1-pairing-is-a-persons-act).

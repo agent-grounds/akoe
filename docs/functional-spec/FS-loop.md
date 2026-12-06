@@ -87,7 +87,10 @@ and the registry, and it stays ephor's configuration, which Akoe never writes:
   ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act), [§FS-loop.3.4](FS-loop.md#34-an-answered-conversation-stays-until-a-person-retires-it)), such as `{"icon": "r", "description": "retire in Akoe",
   "command": "sudo -u akoe akoe retire \"$EPHOR_ITEM_ID\"", "cwd": "root",
   "confirm": true, "when": {"kinds": ["msg"], "sources": ["mail-me",
-  "wa-me-direct"]}}`. ephor requires the `icon`: without one it refuses the
+  "wa-me-direct"]}}`. It runs `akoe retire` through `sudo -u akoe`, behind
+  the owner's password as at a terminal, never over the send socket:
+  retirement is a person's act, and there an agent running as the owner could
+  retire rows too ([§FS-privacy.2.2](FS-privacy.md#22-akoes-own-unix-user)). ephor requires the `icon`: without one it refuses the
   whole `status.json`, and every ephor command fails until it is added
   (reading 2026-12-07). From the command line the same entry runs as
   `ephor actions run "retire in Akoe" --item <row> --yes`, `--yes` being the
@@ -108,7 +111,7 @@ would match it.
 "answer"}` to the providers of `me` in `status.json`. A supplier row claims
 `orders@supplier.example.org`.
 
-Source: V-A10, V-A11, V-A12, V-A13; matters V-A05, matters V-A14, matters V-A16, matters V-C05, matters V-C06, matters ruling V-D03; ephor's FS-008, FS-018 and DF-005 (2026-10-08), and FS-004-quick-actions.3; settled 2026-10-13 and 2026-12-05; reading 2026-12-07: the `icon` and the command-line spelling, from ephor at the pin, whose `src/feed/config.rs` `RawAction` has no default for `icon` and whose `src/commands.rs` `actions_run` asks a confirmed entry for `--yes`.
+Source: V-A10, V-A11, V-A12, V-A13; matters V-A05, matters V-A14, matters V-A16, matters V-C05, matters V-C06, matters ruling V-D03; ephor's FS-008, FS-018 and DF-005 (2026-10-08), and FS-004-quick-actions.3; settled 2026-10-13 and 2026-12-05; decided 2026-12-06 (owner-delegated): the `x` action retires through `sudo -u akoe`, because retirement is a person's act ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act)) and over `send.sock` an agent running as the owner could retire rows; reading 2026-12-07: the `icon` and the command-line spelling, from ephor at the pin, whose `src/feed/config.rs` `RawAction` has no default for `icon` and whose `src/commands.rs` `actions_run` asks a confirmed entry for `--yes`.
 
 ## 2. A conversation reaches the feed
 
