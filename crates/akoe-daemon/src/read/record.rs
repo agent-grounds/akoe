@@ -23,7 +23,7 @@ use akoe_units::Moment;
 
 use super::holding::{Held, held};
 use super::stream::Cutter;
-use super::{failed, title};
+use super::{failed, own, title};
 use crate::ledger_store::{LedgerDbTx, observe};
 
 /// What the transaction knows of the account beside the observation.
@@ -166,7 +166,9 @@ pub fn message(
     cutter: Option<&mut Cutter>,
     m: &ObservedMessage,
 ) -> Result<(), RpcError> {
-    let mine = how.mine(&m.author);
+    let own = own::recorded(tx.store(), how, key, m)?;
+    let m = own.as_ref().unwrap_or(m);
+    let mine = own.is_some() || how.mine(&m.author);
     let recorded = observe::message(
         tx,
         key,

@@ -465,7 +465,11 @@ all four messages.
   DMARC sends the owner's post back under the same `Message-ID`, with the list
   as its author, a subject tag and a footer. So the owner's post stays
   `mine`, and Akoe's own reads its frozen bytes before the list's copy is read
-  and after ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07).
+  and after ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07). The list's copy may be the only
+  one a read finds, while Akoe's Sent filing is owed, so a message whose
+  `Message-ID` is an operation's of its conversation is recorded as Akoe's
+  own whichever copy speaks: by the account's address, `mine`, at the `Date`
+  of its frozen bytes (reading 2026-12-07).
 - **Labels.** A Gmail label is written into the `UID STORE` command line as a
   quoted string, which carries no CR or LF, so rendering refuses a label
   holding any control character, and a label follow-up never writes one

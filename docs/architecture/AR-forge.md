@@ -111,8 +111,10 @@ messages and the descriptor.
   until every `when` of that author is unique; the same members in the same
   order are always moved the same way.
 - Akoe's own mail reads the same before its Sent copy is read and after
-  (reading 2026-12-06). Before, it is reported from its frozen bytes as a read
-  of that copy will report it: `when` the `Date` it was rendered with, and
+  (reading 2026-12-06), and whichever copy a read finds meanwhile, such as a
+  list's that rewrote its `From` (reading 2026-12-07). It is reported from
+  its frozen bytes, which its Sent copy holds, as a read of that copy reports
+  it, by the account's address, `mine`: `when` the `Date` it was rendered with, and
   `text` its words decoded as every read decodes them, line endings as sent,
   not the request's text. Shown or not, it is placed, and counts toward
   `updated_at`, by that `Date` rather than by an `INTERNALDATE`, which the
@@ -125,8 +127,8 @@ messages and the descriptor.
 - A mail thread's title is taken by the actor, from the first member by that
   place: the subject the mail index holds for a message the read found, from
   the copy the read reports it from ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)), and
-  for Akoe's own mail no read has shown, the `Subject` of its frozen bytes, or
-  where they cannot be read the request's (reading 2026-12-07). The reader's
+  for Akoe's own mail, the `Subject` of its frozen bytes, or where no read
+  has shown it and they cannot be read the request's (reading 2026-12-07). The reader's
   venue name, the subject of its first message by `INTERNALDATE`, stands in
   only where the index holds no row of that member.
 

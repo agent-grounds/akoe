@@ -23,7 +23,7 @@ use akoe_rpc::views::{MessageView, ThreadUnit, UnitView};
 use akoe_store::{ConversationRecord, ConversationVenue, Tx, UnitRecord};
 
 use super::record::Found;
-use super::{failed, title, view};
+use super::{failed, own, title, view};
 
 /// How a method answers a unit.
 pub struct Answering<'a> {
@@ -68,7 +68,7 @@ struct Member {
 enum Subject {
     /// A message the read found: the mail index, which the read refilled.
     Indexed(NativeId),
-    /// Akoe's own mail no read has shown: its frozen bytes.
+    /// Akoe's own mail: its frozen bytes, whichever copy a read found, if any.
     Own(Option<String>),
 }
 
@@ -102,17 +102,28 @@ fn shown(
     let mut members = Vec::new();
     for (m, body) in kept {
         let addresses = m.addresses_owner || body.is_some_and(|b| names_owner(b, a.owner));
+        let mut view = view::message(a, &m, body);
+        let mut subject = Subject::Indexed(m.native_id.clone());
         // Akoe's own mail keeps the place it had before its Sent copy was read (§AR-forge.2.1).
-        let order = match (&read, m.operation) {
+        let mut order = match (&read, m.operation) {
             (Some(_), Some(_)) => Some(m.sent_at),
             _ => m.received_at,
         };
+        if let (Some(_), Some(op), Some(from)) = (&read, m.operation, &a.from)
+            && let Some(back) = own::read_back(tx, op)?
+        {
+            // Its frozen bytes, whichever copy the read found, such as a list's (§AR-networks.4.1).
+            (view.author, view.author_name, view.mine) = (from.clone(), None, true);
+            (view.when, view.text) = (back.when, back.words);
+            order = Some(back.when);
+            subject = Subject::Own(back.subject);
+        }
         members.push(Member {
-            view: view::message(a, &m, body),
+            view,
             addresses_owner: addresses,
             order,
             native: m.native_id.as_str().to_owned(),
-            subject: Subject::Indexed(m.native_id.clone()),
+            subject,
         });
     }
     if read.is_some() {
