@@ -396,6 +396,12 @@ all four messages.
   item from whichever answer carries it, so an answer of flags alone is no
   unfinished step, and a UID counts as returning nothing only where no answer
   for it carries the item asked for (reading 2026-12-06).
+- **Refusals.** A command finishes only on its own tagged `OK`. A `NO` or
+  `BAD`, to `CAPABILITY`, `LIST`, `UID SEARCH`, `UID FETCH`, `UID STORE` or
+  any other, is a step that did not finish, whatever untagged answers came
+  before it: a refused fetch is no message gone, a refused search no empty
+  folder and no copy missing from Sent, a refused label `STORE` no label set,
+  and a refused `CAPABILITY` no server without `MOVE` (reading 2026-12-06).
 - **Copies** (step 6). A message listed in more than one place, delivered
   twice or in both INBOX and the archive, has its body read from its first
   present copy in reading order. Where that copy's `BODY.PEEK` returns

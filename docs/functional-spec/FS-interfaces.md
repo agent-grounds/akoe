@@ -439,7 +439,9 @@ After `<account>: refused: settle: `, a refused settle says why:
 - `no archive folder in this account's scope`;
 - `this IMAP server does not offer MOVE`;
 - `settle on Gmail waits for a Gmail test account to prove the move`;
-- `the server refused the move: <the server's reason>`, where nothing moved.
+- `the server refused the move: <the server's reason>`, where nothing moved;
+  the reason is the text after the server's `NO` or `BAD`, its response code
+  included, such as `[OVERQUOTA] Archive is over quota` (reading 2026-12-06).
 
 The scope whose archive folder settle moves a thread into is the request's own
 source: it must be one of the account's sources, or the request is not found,

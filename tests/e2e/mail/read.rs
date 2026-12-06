@@ -152,6 +152,42 @@ fn a_read_cut_before_sent_fails_the_source_rather_than_hide_the_reply() {
     assert_eq!(mine, [false, true]);
 }
 
+#[test]
+fn a_refused_body_fetch_fails_the_source_rather_than_drop_the_answer() {
+    // §FS-record.1.2: a fetch the server answers NO is no message gone, and
+    // the owner's question alone would show the thread waiting on the supplier.
+    let mut w = World::with(ImapConfig::default(), ALL_DELIVERED);
+    let question = Mail::new()
+        .id("<o1@example.org>")
+        .from(OWNER)
+        .to(SUPPLIER)
+        .subject("Order 12")
+        .date("Tue, 01 Dec 2026 09:00:00 +0000")
+        .text("Is order 12 ready?");
+    w.deliver("Sent", &question, "2026-12-01T09:00:00Z");
+    let answer = to_owner(
+        "<b1@supplier.example.org>",
+        SUPPLIER,
+        "Re: Order 12",
+        "Ready on Friday.",
+    )
+    .in_reply_to("<o1@example.org>");
+    w.deliver("INBOX", &answer, "2026-12-01T09:30:00Z");
+    let refused = Action::No("Command Error. 12".into());
+    w.peers
+        .imap
+        .fault(Fault::new("UID FETCH 1 (UID BODY.PEEK[])", refused));
+    w.d.start().unwrap();
+    let (code, line) = w.messages().unwrap_err();
+    assert_eq!(line, "mail-me: cannot vouch: read of INBOX did not finish");
+    assert_eq!(code, 1);
+    let answer = w.refresh();
+    assert_eq!(
+        words(find(&answer, "k1")),
+        ["Is order 12 ready?", "Ready on Friday."]
+    );
+}
+
 /// Each message's `when`, in order.
 fn whens(conversation: &Value) -> Vec<&str> {
     messages_of(conversation)

@@ -3,12 +3,14 @@
 //! never a `STORE`; `{}` is printed, again for a thread already there; the
 //! next answer reports the thread unchanged, and a later reply filed in the
 //! archive still arrives; an account whose scope reads no archive folder, or
-//! a server without `MOVE`, refuses with ephor's line; a row whose thread
-//! another source of the account holds now is not found, and nothing moves
+//! a server without `MOVE`, refuses with ephor's line, and a move the server
+//! refuses names the server's reason; a row whose thread another source of
+//! the account holds now is not found, and nothing moves
 //! (§FS-interfaces.3.3, §FS-interfaces.3.3.1, §FS-record.1.1).
 
 use akoe_testkit::ImapConfig;
 use akoe_testkit::ephor::source_block;
+use akoe_testkit::imap::{Action, Fault};
 
 use super::world::{
     ALL_DELIVERED, SUPPLIER, World, descriptor, find, from_now, ids, to_owner, words,
@@ -143,6 +145,30 @@ fn settle_is_refused_without_an_archive_folder_or_move_and_nothing_moves() {
         );
         assert_eq!(w.refresh(), before, "the next answer is unchanged");
     }
+}
+
+#[test]
+fn a_move_the_server_refuses_says_the_server_s_reason_and_nothing_moves() {
+    // §FS-interfaces.3.3.1: `the server refused the move: <the server's reason>`.
+    let w = World::started();
+    let first = to_owner(
+        "<a1@supplier.example.org>",
+        SUPPLIER,
+        "Crates",
+        "Ten crates?",
+    );
+    w.deliver("INBOX", &first, "2026-12-01T09:00:00Z");
+    let before = w.refresh();
+    assert_eq!(ids(&before), ["k1"]);
+    let full = Action::No("[OVERQUOTA] Archive is over quota".into());
+    w.peers.imap.fault(Fault::new("UID MOVE", full));
+    let (code, out, err) = w.settle("k1");
+    let line = "mail-me: refused: settle: the server refused the move: \
+                [OVERQUOTA] Archive is over quota";
+    assert_eq!((code, out.as_str(), err.as_str()), (1, "", line));
+    assert_eq!(w.peers.imap.folder("INBOX").unwrap().messages.len(), 1);
+    assert!(w.peers.imap.folder("Archive").unwrap().messages.is_empty());
+    assert_eq!(w.refresh(), before, "the next answer is unchanged");
 }
 
 #[test]

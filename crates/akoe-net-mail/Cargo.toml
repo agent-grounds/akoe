@@ -18,7 +18,6 @@ akoe-model.workspace = true
 akoe-net.workspace = true
 async-imap.workspace = true
 async-trait.workspace = true
-futures.workspace = true
 lettre.workspace = true
 mail-parser.workspace = true
 rustls.workspace = true
