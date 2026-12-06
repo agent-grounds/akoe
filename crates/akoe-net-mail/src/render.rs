@@ -6,7 +6,8 @@
 //! and every other recipient of it, less the owner's identities; it carries
 //! that message's subject prefixed `Re: ` once and the `In-Reply-To` and
 //! `References` that keep it in the thread (§FS-names.2). Akoe sets `From`,
-//! `Date` and `Message-ID`. Rendering is synchronous and touches no network.
+//! `Date` and `Message-ID`, the last 7-bit whatever the address's domain
+//! (§AR-networks.4.1). Rendering is synchronous and touches no network.
 
 use std::time::SystemTime;
 
@@ -97,6 +98,16 @@ fn references(h: &MailHeaders) -> Vec<String> {
         }
     }
     out
+}
+
+/// The from address's domain as a `Message-ID` writes it: in ASCII, a domain
+/// past it in IDNA's form, so every id Akoe issues is one its own follow-ups
+/// and header fetch can search for (§AR-networks.4.1).
+fn id_domain(domain: &str) -> Result<String, Refusal> {
+    if domain.is_ascii() {
+        return Ok(domain.to_owned());
+    }
+    idna::domain_to_ascii(domain).map_err(|_| unrenderable("the from address's domain"))
 }
 
 /// The `Message-ID` of operation `number`, unique however the ledger was
@@ -191,7 +202,7 @@ pub(crate) fn render(_settings: &MailSettings, op: &Admitted) -> Result<Frozen, 
         return Err(unrenderable("the message has no recipient"));
     }
     let from = mailbox(op.from.as_str())?;
-    let domain = from.email.domain().to_owned();
+    let domain = id_domain(from.email.domain())?;
     let now = SystemTime::now();
     let id = message_id(op, &domain, now, d.body);
     let mut b = Message::builder()
@@ -291,6 +302,16 @@ mod tests {
         assert_eq!(re(Some("re:Привет")), "re:Привет");
         assert_eq!(re(Some("Ré")), "Re: Ré");
         assert_eq!(re(Some("ü")), "Re: ü");
+    }
+
+    #[test]
+    fn a_message_id_writes_its_domain_in_ascii() {
+        // §AR-networks.4.1: an id past 7-bit is never searched for, so Akoe issues none.
+        assert_eq!(
+            id_domain("müller.example.org").unwrap(),
+            "xn--mller-kva.example.org"
+        );
+        assert_eq!(id_domain("Example.org").unwrap(), "Example.org");
     }
 
     #[test]

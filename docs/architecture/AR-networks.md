@@ -369,6 +369,13 @@ all four messages.
   answers `BAD`, which would leave every read of the folder unfinished until
   the message left it. Such a message is found as a digest is, through the
   listing and the index (reading 2026-12-07).
+- **Akoe's own ids.** The `Message-ID` Akoe assigns is
+  `<akoe.<operation>.<16 hex digits>@<domain>>`, the domain the from
+  address's, written in ASCII: a domain past it, as `müller.example.org` is,
+  in its IDNA form, `xn--mller-kva.example.org`. So every id Akoe issues can
+  be searched for, and its Sent filing, a Gmail label and a later reply's
+  header fetch find the message, where an 8-bit id would leave each follow-up
+  owed for good and `akoe purge` refused (reading 2026-12-07).
 - **Retired threads** (step 4). An inbound message new to the store is one
   present on the server whose id is not among the thread's ids in the record
   and whose `From` is not one of the owner's identities. A retired thread with
