@@ -13,7 +13,7 @@
 
 use akoe_config::scopes::VenueRef;
 use akoe_model::message::{ObservedMessage, Reaction, TaskState};
-use akoe_model::{ConversationKey, PersonId, Room, StreamId, Timestamp, UnitOrdinal};
+use akoe_model::{ConversationKey, PersonId, Room, StreamId, UnitOrdinal};
 use akoe_net::facts::WordsKept;
 use akoe_store::{ConversationVenue, StoreError, Tx, UnitId};
 use akoe_units::{Moment, Owner, Reading, Sealed, Stream};
@@ -128,9 +128,11 @@ impl Cutter {
         self.stream.react(r, &self.owner);
     }
 
-    /// A native task's new state (§FS-names.1.5).
-    pub fn task(&mut self, m: &ObservedMessage, state: TaskState, at: Timestamp) {
-        self.stream.set_task(&m.native_id, state, at);
+    /// A native task's state as a read reports it. The network gives no time
+    /// for it, so a resolution's close is dated at the quiet's end, never
+    /// when Akoe noticed it (§FS-names.1.5.1).
+    pub fn task(&mut self, m: &ObservedMessage, state: TaskState) {
+        self.stream.set_task(&m.native_id, state, None);
     }
 
     /// Seals the open unit where its close now holds as far as the account

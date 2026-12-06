@@ -10,6 +10,7 @@ mod chat;
 mod mail;
 mod merges;
 mod recovery;
+mod tasks;
 
 use std::sync::Mutex;
 use std::time::Duration;

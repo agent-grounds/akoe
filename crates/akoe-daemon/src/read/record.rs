@@ -189,7 +189,7 @@ pub fn message(
         if recorded.new {
             c.place(store, m, mine).map_err(failed)?;
         } else if let Some(state) = m.task {
-            c.task(m, state, how.moment.now);
+            c.task(m, state);
         }
     }
     if !recorded.new

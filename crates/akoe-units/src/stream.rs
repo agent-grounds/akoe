@@ -178,13 +178,18 @@ impl Stream {
         }
     }
 
-    /// Records a native task's new state, at `at`; false if the stream holds
-    /// no such message (§FS-names.1.5).
-    pub fn set_task(&mut self, id: &NativeId, state: TaskState, at: Timestamp) -> bool {
+    /// Records a native task's state, taken at `at` where the network says
+    /// when, and unknown otherwise, so a close is never dated when Akoe
+    /// noticed it; a state reported again as it stands keeps the time it
+    /// took it. False if the stream holds no such message (§FS-names.1.5,
+    /// §FS-names.1.5.1).
+    pub fn set_task(&mut self, id: &NativeId, state: TaskState, at: Option<Timestamp>) -> bool {
         match self.messages.iter_mut().find(|r| &r.message.id == id) {
             Some(r) => {
-                r.message.task = Some(state);
-                r.message.task_since = Some(at);
+                if r.message.task != Some(state) {
+                    r.message.task = Some(state);
+                    r.message.task_since = at;
+                }
                 true
             }
             None => false,
