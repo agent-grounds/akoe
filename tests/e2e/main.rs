@@ -3,8 +3,10 @@
 //! plays the example of the FS point it cites. [`mail`] plays the mail points
 //! on a synthetic IMAP account. The `sending` files play the send path:
 //! [`sending`] is their world, a synthetic IMAP account on the fake network.
-//! [`streams`] plays a keeper's streams on a fake WhatsApp account.
+//! [`streams`] plays a keeper's streams on a fake WhatsApp account. [`kill`]
+//! kills `akoed` at every kill point.
 
+mod kill;
 mod mail;
 mod sending;
 mod sending_five_cases;

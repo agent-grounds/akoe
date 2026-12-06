@@ -2,8 +2,9 @@
 //!
 //! It connects to the method's socket in a directory the caller names, writes
 //! one request line and reads one answer line. A client that cannot connect
-//! exits 69, and one refused the admin socket by its permissions says to run
-//! the command as `sudo -u akoe` (§AR-rpc.3).
+//! exits 69, as does one whose `akoed` closes before answering, since it
+//! stopped running; one refused the admin socket by its permissions says to
+//! run the command as `sudo -u akoe` (§AR-rpc.3).
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -150,11 +151,21 @@ impl Client {
     }
 }
 
+/// One answer line. A connection closed before any byte of it is an `akoed`
+/// that stopped running, as one killed in the middle of the request, so the
+/// client exits 69 rather than report a defect (§AR-rpc.3); its words carry
+/// `connection closed`, which ephor reads as unreachable.
 fn read_line(reader: &mut impl BufRead) -> Result<String, ClientError> {
     let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 || !line.ends_with('\n') {
+    if reader.read_line(&mut line)? == 0 {
+        return Err(ClientError::Io(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "connection closed before akoed answered",
+        )));
+    }
+    if !line.ends_with('\n') {
         return Err(ClientError::Malformed(
-            "akoed closed before answering".to_owned(),
+            "akoed closed before its answer ended".to_owned(),
         ));
     }
     Ok(line)
@@ -171,5 +182,26 @@ mod tests {
         let err = client.call(crate::request::StatusRequest {}).unwrap_err();
         assert!(matches!(err, ClientError::Unreachable { .. }));
         assert_eq!(err.exit_code(), 69);
+    }
+
+    #[test]
+    fn a_daemon_that_closes_before_answering_is_unreachable_and_exits_69() {
+        // §AR-rpc.3: an akoed killed mid-request stopped running; it is no defect.
+        let dir = tempfile::tempdir().unwrap();
+        let sockets = SocketDir::new(dir.path());
+        let path = sockets.path(<crate::request::StatusRequest as Call>::socket());
+        let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
+        let dies = std::thread::spawn(move || {
+            let (conn, _) = listener.accept().unwrap();
+            let mut request = String::new();
+            BufReader::new(conn).read_line(&mut request).unwrap();
+        });
+        let err = Client::new(sockets)
+            .call(crate::request::StatusRequest {})
+            .unwrap_err();
+        dies.join().unwrap();
+        assert!(matches!(err, ClientError::Io(_)), "{err:?}");
+        assert_eq!(err.exit_code(), 69);
+        assert!(err.to_string().contains("connection closed"), "{err}");
     }
 }
