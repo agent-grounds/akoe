@@ -9,9 +9,11 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
+use akoe_model::OperationNumber;
 use akoe_rpc::answer_admin::{PairProgress, PairReply};
 use akoe_rpc::request::{
-    AttentionRequest, MessagesRequest, PairRequest, ReloadRequest, StatusRequest,
+    AttentionRequest, MessagesRequest, OperationRef, OperationRequest, PairRequest, ReloadRequest,
+    StatusRequest,
 };
 use akoe_rpc::{ClientError, ErrorCode};
 use akoe_testkit::Akoed;
@@ -224,6 +226,9 @@ fn a_view_waiting_on_one_account_holds_no_other_and_a_reload_restarts_it_at_once
     eventually("mail-idle stopped, or found busy", || {
         lines(&d, "actor stopped", "mail-idle") + lines(&d, "actor still busy", "mail-idle") > 0
     });
+    // Its new actor is put in place before the read ends: attention reaching mail-idle while it
+    // is out for its restart fails `unavailable`, as it must (§AR-overview.5.1).
+    eventually("mail-idle in place again", || in_place(&d, "mail-idle"));
     // The reload tells mail-me, unchanged, its identities anew once its read ends.
     crate::script::send(&slow, json!({"do": "release-read"}));
     let reloaded = reload.join().unwrap();
@@ -234,6 +239,21 @@ fn a_view_waiting_on_one_account_holds_no_other_and_a_reload_restarts_it_at_once
     assert_eq!(status.accounts.len(), 2, "{status:?}");
     assert!(attention.join().unwrap().is_ok());
     assert_eq!(lines(&d, "actor still busy", "mail-idle"), 0, "{}", d.log());
+}
+
+/// Whether `account`'s actor answers a request for it, here operation 1, which it has not
+/// recorded, rather than `akoed` answering it `unavailable`, out for its restart
+/// (§AR-overview.5.1).
+fn in_place(d: &Akoed, account: &str) -> bool {
+    let request = OperationRequest {
+        account: account.parse().unwrap(),
+        which: OperationRef::Number(OperationNumber(1)),
+    };
+    match d.client().call(request) {
+        Err(ClientError::Rpc(e)) if e.code == ErrorCode::NotFound => true,
+        Err(ClientError::Rpc(e)) if e.code == ErrorCode::Unavailable => false,
+        other => panic!("{account}: operation 1 is not recorded: {other:?}"),
+    }
 }
 
 /// Waits up to ten seconds for `done`.
