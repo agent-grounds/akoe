@@ -55,6 +55,23 @@ fn a_draft_older_than_the_supplier_s_newer_mail_is_refused_naming_it() {
 }
 
 #[test]
+fn the_refusal_names_what_first_moved_past_the_draft_not_the_newest() {
+    // §FS-sending.5.3: what moved need not be the thread's newest message.
+    let w = World::new();
+    let draft = offer(&w);
+    let n = "<n@supplier.example.org>";
+    let later = supplier(n, "2026-10-13T11:00:00Z", "Or €900 today.");
+    w.deliver(
+        &[H, M, n],
+        vec![supplier(M, "2026-10-13T10:00:00Z", "€1,000"), later],
+    );
+    assert_eq!(w.target("k1")["generation"], 3);
+    let note = "mail-me: stale: newer message from orders@supplier.example.org: \"€1,000\"; \
+                nothing sent";
+    assert_eq!(w.reply(&draft, "I accept €100"), refused(note));
+}
+
+#[test]
 fn a_reply_accepted_since_the_draft_makes_it_stale() {
     // §FS-sending.4's first example: "Can you deliver by Friday?" moved it to 2.
     let w = World::new();
@@ -142,4 +159,32 @@ fn an_account_whose_file_is_silent_answers_ephor_and_admits_no_program() {
     let line = "mail-me: refused: crop-warden is not among this account's senders";
     assert_eq!(err.trim_end(), line);
     assert_eq!(w.submissions(), 1);
+}
+
+#[test]
+fn a_draft_on_either_row_before_a_merge_is_stale_naming_the_merge() {
+    // §FS-sending.4's merge bullet and §FS-sending.5.3: named by the other id and when.
+    let w = World::new();
+    let p1 = "<p1@supplier.example.org>";
+    w.deliver(
+        &[H],
+        vec![supplier(H, "2026-10-13T09:00:00Z", "€100 for the lot.")],
+    );
+    w.deliver(
+        &[p1],
+        vec![supplier(p1, "2026-10-13T09:05:00Z", "Invoice attached.")],
+    );
+    let (on_k1, on_k2) = (w.target("k1"), w.target("k2"));
+    // Late evidence shows the two to be one thread.
+    w.deliver(&[H, p1], vec![]);
+    let after = w.target("k1");
+    assert_eq!(w.target("k2"), after, "one descriptor for both rows");
+    for (draft, other) in [(&on_k1, "k2"), (&on_k2, "k1")] {
+        let answer = w.reply(draft, "I accept €100");
+        let note = answer["note"].as_str().unwrap_or_default();
+        let named = format!("mail-me: stale: found to be one thread with {other} at ");
+        assert!(note.starts_with(&named), "{answer}");
+        assert!(note.ends_with("; nothing sent"), "{answer}");
+    }
+    assert_eq!(w.submissions(), 0);
 }

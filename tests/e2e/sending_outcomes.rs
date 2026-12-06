@@ -31,6 +31,24 @@ fn accepted_and_unknown_now_or_earlier_answer_alike() {
 }
 
 #[test]
+fn an_identity_reset_keeps_the_ledger_and_a_draft_from_before_finds_its_acceptance() {
+    // §FS-sending.10.2's example: the second press after a reset sends nothing.
+    let w = World::new();
+    supplier_thread(&w);
+    let draft = w.target("k1");
+    let accepted = json!({"status": "accepted"});
+    assert_eq!(w.reply(&draft, "Thanks, confirmed."), accepted);
+    // The person types the account's name again to go on (§FS-names.4.3).
+    let reset = w.d.akoe(&["reset-identity", MAIL_ME], Some("mail-me\n"));
+    assert!(reset.unwrap().status.success());
+    let rows = w.refresh();
+    assert_eq!(rows[0]["id"], "k1b", "a new row name: {rows:?}");
+    assert_eq!(w.reply(&draft, "Thanks, confirmed."), accepted);
+    assert_eq!(w.submissions(), 1);
+    assert_eq!(w.operation(&["1"]).0, 0, "still in the ledger");
+}
+
+#[test]
 fn a_network_rejection_and_a_bad_descriptor_are_refused_with_nothing_sent() {
     // §FS-interfaces.3.2's refused row: rejected, other account or version, no conversation.
     let w = World::new();
@@ -64,6 +82,21 @@ fn a_full_record_quota_refuses_a_reply() {
     let target = w.target("k1");
     w.reconfigure(&account("quota = 1\n"));
     let note = "mail-me: record quota 1 bytes reached; nothing sent";
+    assert_eq!(w.reply(&target, "Thanks, confirmed."), refused(note));
+    assert_eq!(w.submissions(), 0);
+}
+
+#[test]
+fn an_account_that_cannot_send_refuses_a_reply_and_offers_no_descriptor() {
+    // §FS-interfaces.3.2's refused row: an account that cannot send, here with no SMTP server.
+    let mut w = World::new();
+    supplier_thread(&w);
+    let target = w.target("k1");
+    let smtp = "smtp = { host = \"smtp.example.org\" }\n";
+    w.reconfigure(&account("").replace(smtp, ""));
+    let rows = w.refresh();
+    assert!(rows[0]["threads"][0].get("reply").is_none(), "{rows:?}");
+    let note = "mail-me: this account cannot send; nothing sent";
     assert_eq!(w.reply(&target, "Thanks, confirmed."), refused(note));
     assert_eq!(w.submissions(), 0);
 }

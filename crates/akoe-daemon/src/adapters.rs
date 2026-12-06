@@ -6,7 +6,8 @@
 //! `fake-network` feature runs an account on `akoe-net-fake` instead when the
 //! account's fake directory exists: the fake follows it, applying the commands
 //! a test appends and appending what it saw (§AR-testing.4.1), and reads the
-//! daemon's monotonic clock. Any other network has no adapter in this build
+//! daemon's monotonic clock; a fake mail account with no SMTP server cannot
+//! send, as a real one cannot (§FS-sending.8). Any other network has no adapter in this build
 //! and starts with none, so its sources fail naming why.
 
 use std::path::{Path, PathBuf};
@@ -81,7 +82,8 @@ pub fn build(layout: &Layout, account: &akoe_config::Account, now: Timestamp) ->
     {
         let dir = fake_dir(layout, &account.name);
         if dir.is_dir() {
-            return fake(account.network, &dir, now);
+            let can_send = account.network != Network::Mail || settings_can_send(account);
+            return fake(account.network, &dir, now, can_send);
         }
     }
     let _ = now;
@@ -92,9 +94,10 @@ pub fn build(layout: &Layout, account: &akoe_config::Account, now: Timestamp) ->
 }
 
 #[cfg(feature = "fake-network")]
-fn fake(network: Network, dir: &Path, now: Timestamp) -> Built {
+fn fake(network: Network, dir: &Path, now: Timestamp, can_send: bool) -> Built {
     let net = akoe_net_fake::FakeNetwork::for_network(network, now);
     net.script().clock = akoe_net_fake::Clock::Real(crate::clock::mono_now);
+    net.script().facts.can_send &= can_send;
     net.follow(dir);
     let mut built = Built::of(net.adapter_set());
     built.fake = Some(net);

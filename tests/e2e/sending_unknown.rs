@@ -119,3 +119,26 @@ fn resolved_not_sent_frees_the_generation_and_the_words_go_as_a_new_operation() 
     assert_eq!(w.submissions(), 2);
     assert!(listed(&w).is_empty());
 }
+
+#[test]
+fn a_sent_finding_on_a_message_already_read_back_advances_nothing_more() {
+    // §FS-sending.4: the read-back advanced it once; the finding of `sent` adds nothing.
+    let w = World::new();
+    let saved = unknown_monday(&w);
+    let (_, op) = w.operation(&["1"]);
+    let own = op["native_id"].as_str().unwrap().to_owned();
+    let ids = [THREAD[0], THREAD[1], THREAD[2], own.as_str()];
+    let copy = owners(&own, "2026-10-07T12:00:00Z", "See you Monday");
+    w.deliver(&ids, vec![copy]);
+    let current = w.target("k1");
+    assert_eq!(current["generation"], 4, "{current}");
+    assert_eq!(w.resolve(1, "sent"), 0);
+    assert_eq!(w.target("k1"), current, "the same descriptor");
+    let note = "mail-me: stale: newer message from owner@example.org: \"See you Monday\"; \
+                nothing sent";
+    let stale = json!({"status": "refused", "note": note});
+    assert_eq!(w.reply(&saved, "Sorry, wrong date"), stale);
+    let accepted = json!({"status": "accepted"});
+    assert_eq!(w.reply(&current, "Sorry, wrong date"), accepted);
+    assert_eq!(w.submissions(), 2);
+}

@@ -143,7 +143,7 @@ fn the_conversation_is_reported_once_seen_and_a_reply_to_it_answers_within_it() 
         "--to",
         "bo@example.com",
     ]);
-    assert_ne!(code, 0, "{err}");
+    assert_eq!(code, 64, "a usage error, nothing admitted: {err}");
     assert_eq!(w.submissions(), 2);
 }
 
