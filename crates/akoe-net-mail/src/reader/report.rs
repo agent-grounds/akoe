@@ -167,23 +167,23 @@ impl Read<'_> {
                 continue;
             };
             let mut messages = Vec::new();
-            for (id, rows) in copies {
-                let body = bodies.get(&id);
+            for (id, rows) in &copies {
+                let body = bodies.get(id);
                 if matches!(kind, Kind::Live) && body.is_none() {
                     continue;
                 }
-                messages.push(message(&id, &rows, &sent, body));
+                messages.push(message(id, rows, &sent, body));
             }
             if messages.is_empty() {
                 continue;
             }
             messages
                 .sort_by(|a, b| (a.received_at, &a.native_id).cmp(&(b.received_at, &b.native_id)));
-            let first = &messages[0].native_id;
-            let name = self
-                .present
-                .values()
-                .find(|r| &native_id(r) == first)
+            // The first message's first present copy, from its own thread's
+            // rows: a scan of the mailbox per thread made a read quadratic.
+            let name = copies
+                .get(&messages[0].native_id)
+                .and_then(|rows| rows.first())
                 .and_then(|r| r.headers.subject.clone());
             conversations.push(ObservedConversation {
                 venue: VenueFact {

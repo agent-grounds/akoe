@@ -5,6 +5,7 @@
 //! Each call is one short transaction of its own: a store transaction cannot
 //! be held across the read's network steps, and the index is cache, so a
 //! read that fails halfway leaves only rows the next read would fetch again.
+//! The rows of one header fetch are one call, so one commit (§FS-record.1.1).
 //! What the read observed is written afterwards, in one transaction
 //! (§AR-overview.4.1).
 
@@ -72,6 +73,10 @@ impl ReadCache for StoreCache<'_> {
         self.write(|tx| tx.put_mail_row(&row))
     }
 
+    fn put_mail_rows(&mut self, rows: Vec<MailIndexRow>) -> Result<(), CacheError> {
+        self.write(|tx| rows.iter().try_for_each(|r| tx.put_mail_row(r)))
+    }
+
     fn drop_mail_row(&mut self, at: &MailLocation) -> Result<(), CacheError> {
         self.write(|tx| tx.drop_mail_row(at))
     }
@@ -102,5 +107,47 @@ impl ReadCache for StoreCache<'_> {
     fn written_to(&mut self) -> Result<BTreeSet<String>, CacheError> {
         let sent = self.sent.clone();
         self.read(|tx| tx.written_to(sent.as_deref()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use akoe_model::mail::MailHeaders;
+
+    use super::*;
+
+    fn row(uid: u32) -> MailIndexRow {
+        MailIndexRow {
+            location: MailLocation {
+                folder: "INBOX".into(),
+                uidvalidity: 7,
+                uid,
+            },
+            headers: MailHeaders {
+                message_id: Some(format!("<m{uid}@example.com>").parse().unwrap()),
+                from: vec!["ana@example.com".into()],
+                ..MailHeaders::default()
+            },
+            bcc: vec![],
+            date: None,
+            internal_date: "2026-12-01T09:00:00Z".parse().unwrap(),
+            size: 100,
+            flags: vec![],
+            bulk: false,
+            list_post: None,
+        }
+    }
+
+    #[test]
+    fn the_rows_of_one_header_fetch_are_written_in_one_transaction() {
+        // §AR-store.4: the index is cache; a fetch's rows commit together.
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("store.sqlite")).unwrap();
+        let mut cache = StoreCache::new(&mut store, Some("Sent".into()));
+        cache.put_mail_rows((1..=3).map(row).collect()).unwrap();
+        cache.put_mail_rows(vec![row(2)]).unwrap();
+        let held = cache.mail_rows("INBOX", 7).unwrap();
+        let uids: Vec<u32> = held.iter().map(|r| r.location.uid).collect();
+        assert_eq!(uids, [1, 2, 3], "a row put again replaces its location's");
     }
 }

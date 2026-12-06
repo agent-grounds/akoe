@@ -1,9 +1,10 @@
 //! The end-to-end suite: the built `akoed` on fake accounts, driven only
 //! through `akoe-forge` and `akoe` as ephor and programs drive it. Each test
-//! plays the example of the FS point it cites. The `sending` files play the
-//! send path: [`sending`] is their world, a synthetic IMAP account on the fake
-//! network.
+//! plays the example of the FS point it cites. [`mail`] plays the mail points
+//! on a synthetic IMAP account. The `sending` files play the send path:
+//! [`sending`] is their world, a synthetic IMAP account on the fake network.
 
+mod mail;
 mod sending;
 mod sending_five_cases;
 mod sending_kill;
