@@ -4,7 +4,9 @@
 //! send goes out as a new operation; marked, it is `unknown`, the saved send
 //! replayed is answered `unknown` with no session, the thread is blocked, and
 //! a person's finding of `sent` answers it `accepted` (§FS-sending.2,
-//! §FS-sending.3, §FS-sending.5.1, §FS-sending.9).
+//! §FS-sending.3, §FS-sending.5.1, §FS-sending.9). Either way the reply was in
+//! the ledger, its words frozen, before any SMTP session opened
+//! (§FS-sending.1).
 
 use serde_json::{Value, json};
 
@@ -156,4 +158,33 @@ fn a_reply_killed_after_admission_is_rejected_and_its_replay_is_sent_once() {
         (0, &json!({"status": "accepted"}))
     );
     assert_eq!(w.submissions(), 1, "the accepted reply is never sent twice");
+}
+
+#[test]
+fn a_reply_is_in_the_ledger_before_any_smtp_session_and_its_words_are_frozen() {
+    // §FS-sending.1's example: the reply is in mail-me's ledger, and only then the SMTP session.
+    let (w, target) = killed_at("after-admit");
+    assert_eq!(
+        w.peers.smtp.connections(),
+        0,
+        "akoed died before any session"
+    );
+    let op = operation(&w.d, "mail-me", &["1"]);
+    assert_eq!(
+        (&op.out["kind"], &op.out["conversation"]),
+        (&json!("reply"), &json!("k1")),
+        "{op:?}"
+    );
+    assert!(op.out["admitted_at"].is_string(), "{op:?}");
+    assert_eq!(op.out.get("attempted_at"), None, "never attempted: {op:?}");
+    // Sent again, operation 2 holds those exact bytes at the thread's generation.
+    let sent = forge_reply(&w.d, "mail-me", &target, TEXT);
+    assert_eq!((sent.code, &sent.out), (0, &json!({"status": "accepted"})));
+    let data = String::from_utf8_lossy(&w.peers.smtp.submissions()[0].data).into_owned();
+    assert!(data.contains(TEXT), "{data}");
+    let other = forge_reply(&w.d, "mail-me", &target, "Ten crates, please!");
+    let frozen = json!({"status": "refused", "note":
+        "mail-me: stale: operation 2 was accepted: \"Ten crates, please.\"; nothing sent"});
+    assert_eq!((other.code, &other.out), (0, &frozen), "{other:?}");
+    assert_eq!(w.peers.smtp.submissions().len(), 1, "one message sent");
 }

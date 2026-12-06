@@ -1,7 +1,8 @@
 //! Mail threads and their ids: generic mail is threaded by `References` and
 //! `In-Reply-To`, never by subject (§FS-names.2); each thread is issued an
 //! opaque id (§FS-names.1.2) that never changes, a later-found parent joining
-//! it as an alias (§FS-names.1.3); and two issued ids found to be one thread
+//! it as an alias (§FS-names.1.3), until an identity reset spells its epoch
+//! after the key (§FS-names.4.3.1); and two issued ids found to be one thread
 //! both stay, reporting the whole thread with one generation (§FS-names.1.4).
 
 use akoe_testkit::Mail;
@@ -28,6 +29,29 @@ fn a_suppliers_first_mail_is_issued_k1() {
     let answer = w.refresh();
     assert_eq!(ids(&answer), ["k1"]);
     assert_eq!(answer[0]["threads"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn an_issued_id_spells_its_epoch_in_letters_as_a_spreadsheet_names_columns() {
+    // §FS-names.4.3.1's example: k1b after one reset, k1z after the 25th, k1aa after the 26th.
+    let w = World::started();
+    let mail = to_owner(
+        "<a1@supplier.example.org>",
+        SUPPLIER,
+        "Seed potatoes",
+        "Hello",
+    );
+    w.deliver("INBOX", &mail, "2026-12-01T09:00:00Z");
+    assert_eq!(ids(&w.refresh()), ["k1"]);
+    let mut resets = 0;
+    for (after, id) in [(1, "k1b"), (25, "k1z"), (26, "k1aa")] {
+        while resets < after {
+            let (c, _, err) = w.akoe_typed(&["reset-identity", "mail-me"], Some("mail-me\n"));
+            assert_eq!(c, 0, "reset {}: {err}", resets + 1);
+            resets += 1;
+        }
+        assert_eq!(ids(&w.refresh()), [id], "after reset {after}");
+    }
 }
 
 #[test]
