@@ -150,12 +150,16 @@ impl Client {
     }
 }
 
+/// Reads the answer's line. A connection that ends before the line does is
+/// one that broke, as when `akoed` dies under the request, never an answer
+/// that cannot be read: it exits 69 (§FS-interfaces.1.1.1).
 fn read_line(reader: &mut impl BufRead) -> Result<String, ClientError> {
     let mut line = String::new();
     if reader.read_line(&mut line)? == 0 || !line.ends_with('\n') {
-        return Err(ClientError::Malformed(
-            "akoed closed before answering".to_owned(),
-        ));
+        return Err(ClientError::Io(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "akoed closed before answering",
+        )));
     }
     Ok(line)
 }
@@ -170,6 +174,26 @@ mod tests {
         let client = Client::new(SocketDir::new(dir.path()));
         let err = client.call(crate::request::StatusRequest {}).unwrap_err();
         assert!(matches!(err, ClientError::Unreachable { .. }));
+        assert_eq!(err.exit_code(), 69);
+    }
+
+    #[test]
+    fn a_connection_closed_before_the_answer_broke_and_exits_69() {
+        // §FS-interfaces.1.1.1: a connection that breaks exits 69, as akoed dying would.
+        let dir = tempfile::tempdir().unwrap();
+        let sockets = SocketDir::new(dir.path());
+        let listener = std::os::unix::net::UnixListener::bind(sockets.path(Socket::Read)).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut request = String::new();
+            BufReader::new(&mut conn).read_line(&mut request).unwrap();
+            conn.write_all(b"{\"ok\":").unwrap();
+        });
+        let err = Client::new(sockets)
+            .call(crate::request::StatusRequest {})
+            .unwrap_err();
+        server.join().unwrap();
+        assert!(matches!(err, ClientError::Io(_)), "{err:?}");
         assert_eq!(err.exit_code(), 69);
     }
 }

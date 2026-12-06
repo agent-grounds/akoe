@@ -111,6 +111,7 @@ name = "integration"
 path = "tests/integration/main.rs"
 
 [dev-dependencies]
+akoe-config.workspace = true
 akoe-model.workspace = true
 akoe-rpc.workspace = true
 akoe-store.workspace = true

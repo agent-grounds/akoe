@@ -1,0 +1,40 @@
+# akoed, Akoe's daemon, as Akoe's own user `akoe`, whose home /var/lib/akoe
+# holds the configuration, the sessions and the record (AR-overview.2,
+# FS-privacy.2.1, FS-privacy.2.2). It opens its three sockets in /run/akoe,
+# which tmpfiles.d/akoe.conf creates, and gives each its mode and group:
+#
+#   read.sock   0660 akoe:akoe-read   messages, thread, operation, wait, ...
+#   send.sock   0660 akoe:akoe-send   reply, send, settle
+#   admin.sock  0600 akoe:akoe        the person's commands
+#
+# sysusers.d/akoe.conf makes `akoe` a member of both groups, which is what
+# lets it give a socket its group. The owner joins them to read and send:
+#
+#   usermod -aG akoe-read,akoe-send <owner>
+#
+# Install as /usr/lib/systemd/system/akoed.service.
+
+[Unit]
+Description=Akoe, the gateway between the owner's mail and chat accounts and ephor
+Documentation=https://github.com/agent-grounds/akoe
+Wants=network-online.target
+After=network-online.target systemd-tmpfiles-setup.service
+
+[Service]
+Type=simple
+User=akoe
+Group=akoe
+Environment=AKOE_HOME=/var/lib/akoe AKOE_SOCKET_DIR=/run/akoe
+ExecStart=/usr/bin/akoed
+# akoed answers SIGTERM by closing its sockets and stopping its accounts.
+KillSignal=SIGTERM
+Restart=on-failure
+RestartSec=5s
+# Nothing akoed writes is for another user: the record, the sessions and
+# every copy `akoe backup` writes. Each socket's mode is set explicitly.
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

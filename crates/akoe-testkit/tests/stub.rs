@@ -60,9 +60,10 @@ fn nothing_scripted_is_a_loud_internal_error() {
     assert_eq!(e.code, ErrorCode::Internal);
     assert!(e.message.contains("no answer scripted for status"));
     stub.silent(Method::Status);
+    // A connection closed before the answer broke (§FS-interfaces.1.1.1).
     assert!(matches!(
         client.call(StatusRequest {}),
-        Err(ClientError::Malformed(_))
+        Err(ClientError::Io(_))
     ));
 }
 

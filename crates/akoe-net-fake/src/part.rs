@@ -14,8 +14,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 use akoe_model::diagnosis::Refusal;
+use akoe_model::mail::MailHeaders;
 use akoe_model::payload::Identity;
-use akoe_model::{Outcome, Scope};
+use akoe_model::{NativeId, Outcome, Scope};
 use akoe_net::cache::ReadCache;
 use akoe_net::conformance::SendFault;
 use akoe_net::facts::NetworkFacts;
@@ -203,6 +204,10 @@ impl Sender for FakePart {
         Some(Box::new(FakePart {
             script: Arc::clone(&self.script),
         }))
+    }
+
+    async fn headers_of(&mut self, id: &NativeId) -> Result<MailHeaders, ReadFailure> {
+        crate::headers::of(&self.synced().mailbox, id)
     }
 }
 

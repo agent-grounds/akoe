@@ -142,10 +142,17 @@ fn a_defect_or_an_answer_that_cannot_be_read_exits_70() {
     let block = ephor::source_block("mail-me", "akoe-forge", "mail-me", "all", 60);
     stub.error::<MessagesRequest>(RpcError::internal("the store cannot be read"));
     stub.raw(Method::Messages, "{\"ok\": 7}");
-    stub.silent(Method::Messages);
-    for _ in 0..3 {
+    for _ in 0..2 {
         let run = forge("messages", &ephor::messages(&block, ""), stub.path());
         assert_eq!(run.code, 70, "{run:?}");
         assert!(run.stderr.starts_with("mail-me: "), "{run:?}");
     }
+    // §FS-interfaces.1.1.1: a connection closed before the answer broke, as when akoed dies.
+    stub.silent(Method::Messages);
+    let run = forge("messages", &ephor::messages(&block, ""), stub.path());
+    assert_eq!(run.code, 69, "{run:?}");
+    assert_eq!(
+        run.stderr.trim_end(),
+        "mail-me: the connection to akoed failed: akoed closed before answering"
+    );
 }
