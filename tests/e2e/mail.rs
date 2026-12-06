@@ -15,4 +15,5 @@ mod rooms;
 mod scope;
 mod settle;
 mod titles;
+mod unobserved;
 mod world;
