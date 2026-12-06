@@ -14,8 +14,11 @@
 //! units with [`title`]), which source holds a unit ([`holding`]), a unit's view
 //! ([`answer`]), `thread` and `wait` ([`thread`]), a keeper's session
 //! ([`keeper`]), the status row ([`attention`]) and the configuration views
-//! ([`config`]). [`observe::observe_now`] is also how the send path reads the
-//! server's present state (§AR-networks.4).
+//! ([`config`]). [`observe::observe_now`] is also how `thread` reads the
+//! server's present state; the send path reads a reply's headers and a stale
+//! refusal's words through its sender instead, on a connection of its own and
+//! outside any transaction (§AR-networks.4). [`cutting`] is how the
+//! send path cuts Akoe's own accepted message on a stream (§AR-ledger.3).
 
 mod answer;
 mod attention;
@@ -34,7 +37,7 @@ mod title;
 pub use attention::attention;
 pub use config::{config_show, config_sources};
 pub use status::status;
-pub use stream::reading;
+pub use stream::{cutting, reading};
 
 use akoe_rpc::RpcError;
 use akoe_rpc::answer_read::{MessagesAnswer, ThreadAnswer, WaitAnswer};

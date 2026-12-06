@@ -114,14 +114,6 @@ impl Daemon {
         Ok((self.account(&account.name)?, source.clone()))
     }
 
-    /// Puts a new configuration and set of actors in place, as `reload` does,
-    /// and hands back the actors it replaced for the caller to stop.
-    pub fn replace(&self, config: Config, accounts: Vec<Running>) -> Vec<Running> {
-        let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
-        state.config = Arc::new(config);
-        std::mem::replace(&mut state.accounts, accounts)
-    }
-
     /// Takes out the actors of `names`, leaving every other account
     /// answering, for `reload` and `restore` to stop them; a name with no
     /// actor is passed over.

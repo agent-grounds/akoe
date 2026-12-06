@@ -1,17 +1,19 @@
 //! `pair` through `akoed` and `akoe` for a mail account: the app password
 //! asked without echo and checked over TLS with the server's certificate
 //! verified, the folders and the two scopes offered, and nothing written
-//! before the person confirms (§AR-rpc.1.1, §AR-rpc.2, §AR-networks.4).
+//! before the person confirms, and the account read on the adapter pairing
+//! fitted (§AR-rpc.1.1, §AR-rpc.2, §AR-networks.4).
 //!
-//! The server is the test kit's IMAP peer on the loopback address, with a
-//! certificate from a test CA the account's `ca_file` trusts.
+//! The server is the test kit's IMAP peer on the loopback address, served
+//! through [`Served`] with a certificate from a test CA the account's
+//! `ca_file` trusts.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use akoe_rpc::request::StatusRequest;
-use akoe_testkit::{Akoed, ImapConfig, ImapThread, TestCa};
+use akoe_rpc::request::{MessagesRequest, StatusRequest};
+use akoe_testkit::{Akoed, ImapConfig, Served, SmtpConfig, TestCa};
 use serde_json::json;
 
 use super::ran;
@@ -22,24 +24,25 @@ const MAIN: &str = r#"accounts = ["mail-small"]
 mail = ["owner@example.org"]
 "#;
 
-/// A peer holding INBOX, Sent, Archive and Junk.
-fn server(ca: &TestCa) -> ImapThread {
-    let peer = ImapThread::start(ca, ImapConfig::default());
+/// Peers whose IMAP server holds INBOX, Sent, Archive and Junk, with a
+/// certificate from their own test CA.
+fn server() -> Served {
+    let peers = Served::start(ImapConfig::default(), SmtpConfig::default());
     for (n, folder) in ["INBOX", "Sent", "Archive", "Junk"].into_iter().enumerate() {
-        peer.create(folder, n as u32 + 1);
+        peers.imap.create(folder, n as u32 + 1);
     }
-    peer
+    peers
 }
 
 /// `mail-small`, declared with no scope, trusting `trusted`'s root.
-fn declared(peer: &ImapThread, trusted: &TestCa) -> Akoed {
+fn declared(peers: &Served, trusted: &TestCa) -> Akoed {
     let d = Akoed::new().expect("the test binaries are built");
     let ca = d.home().join("ca.pem");
     fs::write(&ca, trusted.root_pem()).unwrap();
     let account = format!(
         "network = \"mail\"\n\n[mail]\naddress = \"owner@example.org\"\n\
          imap = {{ host = \"127.0.0.1\", port = {}, tls = \"implicit\" }}\nca_file = {:?}\n",
-        peer.port(),
+        peers.imap.port(),
         ca.to_str().unwrap()
     );
     d.write_config(MAIN, &[("mail-small", &account)]).unwrap();
@@ -61,9 +64,8 @@ fn pair(d: &Akoed, typed: &str) -> (i32, String, String) {
 
 #[test]
 fn a_confirmed_pairing_writes_the_scope_the_identity_and_the_secret() {
-    let ca = TestCa::new();
-    let peer = server(&ca);
-    let mut d = declared(&peer, &ca);
+    let peers = server();
+    let mut d = declared(&peers, &peers.ca);
     d.start().unwrap();
     let status = d.client().call(StatusRequest {}).unwrap();
     assert!(!status.accounts[0].vouches, "not paired yet");
@@ -102,13 +104,21 @@ fn a_confirmed_pairing_writes_the_scope_the_identity_and_the_secret() {
     let status = d.client().call(StatusRequest {}).unwrap();
     assert!(status.accounts[0].vouches, "{:?}", status.accounts[0]);
     // The login went over TLS, and the check opened no folder.
-    let log = peer.log().lines();
+    let log = peers.imap.log().lines();
     assert!(log.iter().any(|l| l.starts_with("LOGIN")), "{log:?}");
     assert!(log.iter().any(|l| l.starts_with("LIST")), "{log:?}");
     assert!(
         !log.iter()
             .any(|l| l.starts_with("SELECT") || l.starts_with("EXAMINE"))
     );
+    // The read path runs on the adapter pairing fitted, over the same server.
+    let read = d.client().call(MessagesRequest {
+        account: "mail-small".parse().unwrap(),
+        scope: "all".parse().unwrap(),
+    });
+    assert!(read.is_ok_and(|a| a.units.is_empty()));
+    let log = peers.imap.log().lines();
+    assert!(log.iter().any(|l| l.starts_with("EXAMINE")), "{log:?}");
     // Paired again: the provider is kept and not asked; the choices are preselected.
     let (code, out, err) = pair(&d, "app-password\n\n\n\n\ny\n");
     assert_eq!(code, 0, "{err}");
@@ -123,25 +133,24 @@ fn a_confirmed_pairing_writes_the_scope_the_identity_and_the_secret() {
 
 #[test]
 fn a_certificate_that_does_not_verify_is_refused_before_the_password() {
-    let (ca, stranger) = (TestCa::new(), TestCa::new());
-    let peer = server(&ca);
-    let mut d = declared(&peer, &stranger);
+    let (peers, stranger) = (server(), TestCa::new());
+    let mut d = declared(&peers, &stranger);
     d.start().unwrap();
     let before = account_file(&d);
     let (code, _, err) = pair(&d, "mail-small\napp-password\n");
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("certificate did not verify"), "{err}");
     assert!(err.contains("the password was not sent"), "{err}");
-    assert!(peer.log().lines().iter().all(|l| !l.starts_with("LOGIN")));
+    let log = peers.imap.log().lines();
+    assert!(log.iter().all(|l| !l.starts_with("LOGIN")), "{log:?}");
     assert_eq!(account_file(&d), before);
     assert!(!secret(&d).exists());
 }
 
 #[test]
 fn a_refused_login_or_a_no_writes_nothing() {
-    let ca = TestCa::new();
-    let peer = server(&ca);
-    let mut d = declared(&peer, &ca);
+    let peers = server();
+    let mut d = declared(&peers, &peers.ca);
     d.start().unwrap();
     let before = account_file(&d);
     let (code, _, err) = pair(&d, "mail-small\nnot-the-password\n");

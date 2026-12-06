@@ -35,7 +35,7 @@ pub mod tls;
 pub use akoed::{Akoed, FakeAccount, HarnessError};
 pub use conn::Security;
 pub use fixture::Mail;
-pub use imap::{ImapConfig, ImapPeer, ImapThread};
+pub use imap::{ImapConfig, ImapPeer};
 pub use log::{CommandLog, Logged};
 pub use served::Served;
 pub use smtp::{SmtpConfig, SmtpPeer};

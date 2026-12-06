@@ -28,7 +28,6 @@ pub mod read;
 pub mod send;
 pub mod server;
 pub mod startup;
-mod stub;
 
 /// The test features this `akoed` was built with, which `akoed --version`
 /// prints so a test, or an install check, can tell (§AR-testing.5).

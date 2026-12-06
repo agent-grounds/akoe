@@ -5,8 +5,10 @@
 //! actor spawns, with a shared handle on the sender, so the account's reads go
 //! on and a client killed at its timeout never ends the attempt; the outcome
 //! comes back to the actor and is recorded in one transaction with the
-//! generation it advances, and every request waiting on it is answered. Each
-//! kill point is reached on the way (§AR-testing.5).
+//! generation it advances, and every request waiting on it is answered. On a
+//! stream, the accepted message is cut as the read path cuts the stream
+//! ([`crate::read::cutting`]). Each kill point is reached on the way
+//! (§AR-testing.5).
 
 use akoe_ledger::{Account, KillPoint, KillSwitch};
 use akoe_model::{OperationNumber, Outcome};
@@ -16,6 +18,7 @@ use akoe_rpc::RpcError;
 use tokio::sync::oneshot;
 
 use crate::actor::AccountCtx;
+use crate::ledger_store::Cutting;
 use crate::log::Line;
 
 use super::follow_up;
@@ -96,8 +99,11 @@ fn record(
     }
     let now = ctx.now();
     let mut kill = ctx.kill;
+    let cutting = (attempt.outcome() == Outcome::Accepted && account.on_stream())
+        .then(|| cutting(ctx, number))
+        .flatten();
     let reply: Reply = akoe_ledger::record_with(
-        &mut ctx.ledger(None),
+        &mut ctx.ledger(cutting),
         account,
         number,
         attempt,
@@ -117,6 +123,14 @@ fn record(
     if attempt.outcome() == Outcome::Accepted {
         follow_up::soon(ctx);
     }
+}
+
+/// How Akoe's own message is cut where operation `number` went into a
+/// stream: as the read path cuts the stream now (§AR-ledger.3). None where the
+/// store cannot say, and the message then joins no unit.
+fn cutting(ctx: &mut AccountCtx, number: OperationNumber) -> Option<Cutting> {
+    let conversation = ctx.store.read().ok()?.operation(number).ok()??.conversation;
+    crate::read::cutting(ctx, conversation).ok()?
 }
 
 /// Reaches `point`; a fault-injection build dies there (§AR-testing.5).

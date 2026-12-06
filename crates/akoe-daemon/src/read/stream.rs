@@ -7,16 +7,20 @@
 //! recording order, and what the cutter returns is written with the record. A
 //! unit opened here takes its title from its opening message, fixed from then
 //! on but for that message's edits (§FS-interfaces.3.4). How a stream is read
-//! comes from the scope that holds it now (§FS-record.7.1, §FS-names.6).
+//! comes from the scope that holds it now (§FS-record.7.1, §FS-names.6), for
+//! a message a read observed and for Akoe's own accepted one alike
+//! ([`cutting`], §AR-ledger.3).
 
 use akoe_config::scopes::VenueRef;
 use akoe_model::message::{ObservedMessage, Reaction, TaskState};
 use akoe_model::{ConversationKey, PersonId, Room, StreamId, Timestamp, UnitOrdinal};
+use akoe_net::facts::WordsKept;
 use akoe_store::{ConversationVenue, StoreError, Tx, UnitId};
 use akoe_units::{Moment, Owner, Reading, Sealed, Stream};
 
-use super::title;
-use crate::ledger_store::{apply_cut, load_stream};
+use super::{keeper, title};
+use crate::actor::AccountCtx;
+use crate::ledger_store::{Cutting, apply_cut, load_stream};
 
 /// How the account's configuration reads `stream` now: through the scope
 /// that holds it, or held by none (§FS-record.7, §FS-names.6).
@@ -30,6 +34,25 @@ pub fn reading(account: &akoe_config::Account, stream: &StreamId, room: Option<&
         Some(source) => Reading::of_scope(&source.scope, split, stream, room),
         None => Reading::direct().unheld(),
     }
+}
+
+/// How Akoe's own accepted message in `key` is cut, where `key` is a stream:
+/// the reading of the scope that holds it now, the frontier the account
+/// vouches for and where its network keeps words; none on a mail thread
+/// (§AR-ledger.3, §AR-overview.4.1, §FS-names.6).
+pub fn cutting(ctx: &mut AccountCtx, key: ConversationKey) -> Result<Option<Cutting>, StoreError> {
+    let vouched = keeper::moment(ctx).vouched;
+    let words = ctx.facts.as_ref().map_or(WordsKept::Record, |f| f.words);
+    let tx = ctx.store.read()?;
+    let conv = tx.conversation_known(key)?;
+    let ConversationVenue::Stream(id) = conv.venue else {
+        return Ok(None);
+    };
+    Ok(Some(Cutting {
+        reading: reading(&ctx.config, &id, conv.room.as_ref()),
+        vouched,
+        words,
+    }))
 }
 
 /// One stream's cutter for one transaction.

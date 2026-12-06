@@ -1,8 +1,9 @@
 //! The send path through the built `akoed`, on the fake network and on test
 //! IMAP and SMTP servers: `reply` and `send` admitted, attempted once and
-//! recorded, joined and replayed; the kill points; the follow-up pass;
-//! `settle`; and `operation` (§AR-overview.4.2, §AR-ledger, §AR-forge.3,
-//! §AR-forge.6, §AR-testing.4.1, §AR-testing.5).
+//! recorded, joined and replayed; a reply on a keeper's stream cut into the
+//! episode it answered; a restored account's hold and its release; the kill
+//! points; the follow-up pass; `settle`; and `operation` (§AR-overview.4.2,
+//! §AR-ledger, §AR-forge.3, §AR-forge.6, §AR-testing.4.1, §AR-testing.5).
 //!
 //! The store is seeded directly, as a read would have left it, since the
 //! read path is not what these tests join. Every address is under
@@ -14,8 +15,10 @@ mod kills;
 mod mail;
 mod operation;
 mod reply;
+mod restore;
 mod send_key;
 mod settle;
+mod stream;
 
 use std::io::Write;
 use std::process::Output;

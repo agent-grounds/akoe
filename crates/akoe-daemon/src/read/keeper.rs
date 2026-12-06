@@ -153,7 +153,7 @@ impl Session {
 
 /// How far the keeper vouches now: up to its frontier while it holds its
 /// lease, and for nothing without it (§AR-overview.4.1).
-fn moment(ctx: &AccountCtx) -> Moment {
+pub(crate) fn moment(ctx: &AccountCtx) -> Moment {
     let vouched = match ctx.lease_status() {
         Some(LeaseStatus::Held(f)) => Some(f.position),
         _ => None,

@@ -1,6 +1,6 @@
 //! The mail peers served from a thread of their own, for a test that is not
-//! async: one that runs the built `akoed` against them (§AR-testing.3,
-//! §AR-testing.4.1).
+//! async: one that runs the built `akoed` against them, to send, to settle or
+//! to pair (§AR-testing.3, §AR-testing.4.1).
 //!
 //! The thread owns a runtime that serves both peers until the [`Served`] is
 //! dropped. Everything a test does to a peer, delivering a message, arming a
