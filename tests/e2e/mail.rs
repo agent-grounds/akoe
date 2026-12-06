@@ -6,6 +6,8 @@
 
 mod activation;
 mod cost;
+mod five_cases;
+mod generation;
 mod logs;
 mod names;
 mod own;
