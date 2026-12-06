@@ -279,10 +279,17 @@ again on its next pass. No second SMTP session opens.
   `reload`, a `restore` or `akoed`'s stop, before its store closes (reading
   2026-12-07), so a stop leaves recovery no known outcome to settle `unknown`;
   only one whose record fails then too is left to recovery. `akoed`'s stop
-  waits a bounded grace for each actor, which an attempt in flight off the
-  actor can outlast, so it first asks the actor for that record on a visit of
-  its own, also bounded, rather than leave it to the actor's end (reading
-  2026-12-07). An operation no attempt of this `akoed` will finish, as after a
+  tells every actor at once and waits one bounded grace for them all, which
+  an attempt in flight off the actor can outlast, so an actor told of the stop
+  records what it holds at once, rather than leave it to its end: it drops the
+  visit it is in, a read of the network for `messages`, `thread` or `wait`,
+  or a `settle`, whose client is answered `unavailable`, restarting, as every
+  request the stop finds is ([§AR-overview.5.1](AR-overview.md#51-what-a-start-does-where-this-is-silent)), and from then on runs only a
+  visit that finishes without waiting, such as an attempt's record, so an
+  attempt that ends within the grace is recorded too (reading 2026-12-07). A
+  read dropped so leaves nothing half done: what it refilled of the mail index
+  is cache, and only a read that finished marks a message gone
+  ([§AR-networks.4](AR-networks.md#4-mail)). An operation no attempt of this `akoed` will finish, as after a
   mark that did not commit, is settled as recovery settles it ([§AR-ledger.4](AR-ledger.md#4-recovery-after-a-crash)),
   `admitted` becoming `rejected` with "not attempted: its mark was not
   recorded" and `attempting` becoming `unknown` with "its outcome was not

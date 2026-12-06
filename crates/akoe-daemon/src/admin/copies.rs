@@ -15,7 +15,9 @@
 //! still busy after the bounded wait leaves that account running as it was,
 //! its store untouched, and answers it as not restored. An account whose
 //! store does not open after the restore stays declared as not open
-//! (§AR-overview.5.1).
+//! (§AR-overview.5.1). Once `akoed`'s stop has begun neither changes or
+//! copies anything, and a restore under way puts no actor in place; either is
+//! answered `unavailable` (§AR-overview.5.1).
 
 use std::path::{Path, PathBuf};
 
@@ -27,7 +29,7 @@ use akoe_store::{STORE_FILE, Store};
 
 use super::{RESHAPE, refused, restart_wait, still_busy};
 use crate::actor;
-use crate::daemon::Unopened;
+use crate::daemon::{Unopened, stopping};
 use crate::log::Line;
 use crate::server::Ctx;
 use crate::startup;
@@ -43,6 +45,7 @@ pub async fn backup(ctx: &Ctx, req: BackupRequest) -> Result<FilesAnswer, RpcErr
     let dir = absolute(&req.directory)?;
     // Every account is in place: none is out for a restart while this holds.
     let _reshaping = RESHAPE.lock().await;
+    let accounts = ctx.daemon.in_place()?;
     if let Some(u) = ctx.daemon.unopened().first() {
         // §FS-interfaces.7.1: a backup never leaves an account out of the copy.
         return Err(RpcError::internal(format!(
@@ -50,7 +53,6 @@ pub async fn backup(ctx: &Ctx, req: BackupRequest) -> Result<FilesAnswer, RpcErr
             u.account.name, u.why
         )));
     }
-    let accounts = ctx.daemon.accounts();
     let files: Vec<PathBuf> = accounts.iter().map(|a| copy_path(&dir, a.name())).collect();
     if let Some(taken) = files.iter().find(|f| f.exists()) {
         return Err(refused(format!(
@@ -94,7 +96,7 @@ pub async fn restore(ctx: &Ctx, req: RestoreRequest) -> Result<FilesAnswer, RpcE
     let (mut files, mut started, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     let mut unopened = Vec::new();
     let mut busy: Vec<AccountName> = Vec::new();
-    for running in daemon.take(&names) {
+    for running in daemon.take(&names)? {
         if let Err(running) = running.stop_within(restart_wait()).await {
             // Its store is still open: the copy is not put under it.
             busy.push(running.handle.name().clone());
@@ -115,7 +117,7 @@ pub async fn restore(ctx: &Ctx, req: RestoreRequest) -> Result<FilesAnswer, RpcE
         }
         // Started again either way, so the account answers what its store holds.
         match startup::open_account(layout, &config, account, daemon.clock(), daemon.kill()) {
-            Ok(ctx) => started.push(actor::spawn(ctx)),
+            Ok(ctx) => started.push(actor::spawn(ctx, daemon.stop_signal())),
             Err(e) => {
                 failed.push(e.to_string());
                 unopened.push(Unopened {
@@ -126,7 +128,12 @@ pub async fn restore(ctx: &Ctx, req: RestoreRequest) -> Result<FilesAnswer, RpcE
             }
         }
     }
-    for left in daemon.install((*config).clone(), started, unopened) {
+    let Ok(left) = daemon.install((*config).clone(), started, unopened) else {
+        return Err(stopping(
+            "what the restore put in place its next start opens",
+        ));
+    };
+    for left in left {
         left.stop().await;
     }
     if failed.is_empty() {

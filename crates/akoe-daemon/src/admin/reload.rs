@@ -16,7 +16,9 @@
 //! changed again, and it is answered last as not restarted. An account whose
 //! store does not open is answered last as a defect naming it, and stays
 //! declared as not open; having no actor, it is started again by the next
-//! `reload` (§AR-overview.5.1).
+//! `reload` (§AR-overview.5.1). Once `akoed`'s stop has begun a reload changes
+//! nothing, and one under way puts no actor in place; either is answered
+//! `unavailable` (§AR-overview.5.1).
 
 use akoe_config::Config;
 use akoe_model::AccountName;
@@ -26,7 +28,7 @@ use akoe_rpc::request::ReloadRequest;
 
 use super::{RESHAPE, refused, restart_wait, still_busy};
 use crate::actor;
-use crate::daemon::{Daemon, Unopened};
+use crate::daemon::{Daemon, Unopened, stopping};
 use crate::log::Line;
 use crate::server::Ctx;
 use crate::startup;
@@ -69,7 +71,11 @@ pub(super) fn diff(old: &Config, running: &[AccountName], new: &Config) -> Reloa
 /// changes, and leaves every other actor running.
 pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, RpcError> {
     let old = daemon.config();
-    let running: Vec<AccountName> = daemon.accounts().iter().map(|h| h.name().clone()).collect();
+    let running: Vec<AccountName> = daemon
+        .in_place()?
+        .iter()
+        .map(|h| h.name().clone())
+        .collect();
     let answer = diff(&old, &running, &new);
     let out: Vec<AccountName> = answer
         .stopped
@@ -80,7 +86,7 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
     let (mut started, mut failed, mut unopened) = (Vec::new(), Vec::new(), Vec::new());
     let mut busy: Vec<AccountName> = Vec::new();
     let mut left = false;
-    for actor in daemon.take(&out) {
+    for actor in daemon.take(&out)? {
         let name = actor.handle.name().clone();
         match actor.stop_within(restart_wait()).await {
             // A dropped account's items leave the list with it (§AR-rpc.2.4).
@@ -103,7 +109,7 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
             daemon.clock(),
             daemon.kill(),
         ) {
-            Ok(ctx) => started.push(actor::spawn(ctx)),
+            Ok(ctx) => started.push(actor::spawn(ctx, daemon.stop_signal())),
             Err(e) => {
                 failed.push(e.to_string());
                 unopened.push(Unopened {
@@ -134,7 +140,13 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
     if left {
         daemon.note_left();
     }
-    for gone in daemon.install(installed, started, unopened) {
+    let Ok(gone) = daemon.install(installed, started, unopened) else {
+        // Each actor it opened is stopping, and ends once let go (§AR-overview.5.1).
+        return Err(stopping(
+            "the configuration was not put in place, and its next start loads it",
+        ));
+    };
+    for gone in gone {
         gone.stop().await;
     }
     for (account, owner) in kept {

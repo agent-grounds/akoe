@@ -268,7 +268,7 @@ Source: reading 2026-12-05 and 2026-12-06; [§AR-rpc.2](AR-rpc.md#2-methods)'s t
 | `failed` | a network act that is not an operation did not finish, such as a `settle` whose move was cut off; asking again finishes it | none: no `akoe` command settles |
 | `rejected` | admitted, and the network definitively refused it | 3 |
 | `cannot-vouch` | the source cannot vouch now | 4 |
-| `unavailable` | the account cannot answer now: it is out for a restart, or its store did not open, so nothing was looked up, admitted or changed (reading 2026-12-07) | 4 |
+| `unavailable` | the account cannot answer now: it is out for a restart, or its store did not open, or `akoed` is stopping, so nothing was looked up, admitted or changed, save what a `reload`, `restore` or pairing under way when the stop began names as done (reading 2026-12-07, [§AR-overview.5.1](AR-overview.md#51-what-a-start-does-where-this-is-silent)) | 4 |
 | `not-found` | no such source, account, conversation or operation, named by the error's `of` | 5 |
 | `wrong-socket` | this socket does not grant this method | 77 |
 | `internal` | a defect in `akoed` | 70 |

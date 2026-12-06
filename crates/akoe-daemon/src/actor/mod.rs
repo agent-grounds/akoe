@@ -9,7 +9,10 @@
 //! (§AR-overview.4.1). Work that must not hold the account, such as an attempt
 //! in flight, takes what it needs off the actor and comes back to record
 //! (§AR-ledger.3). Accounts share nothing but the process: one actor stopping
-//! leaves the others answering (§FS-interfaces.2.1).
+//! leaves the others answering (§FS-interfaces.2.1). Every actor watches
+//! `akoed`'s stop: it drops the visit it is in, such as a read of the network,
+//! records each outcome it holds, and from then on runs only what finishes
+//! without waiting, such as an attempt's record (§AR-ledger.3.1).
 
 mod context;
 
@@ -17,14 +20,19 @@ pub use context::AccountCtx;
 
 use std::future::Future;
 use std::pin::Pin;
+use std::task::Poll;
 use std::time::Duration;
 
 use akoe_model::{AccountName, Network};
-use akoe_rpc::RpcError;
-use tokio::sync::{mpsc, oneshot};
+use akoe_rpc::{ErrorCode, RpcError};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use crate::daemon::RESTARTING;
 use crate::log::Line;
+
+/// `akoed`'s stop as an actor watches it: true once the stop has begun.
+pub type StopSignal = watch::Receiver<bool>;
 
 /// A boxed future that may cross threads, borrowing for `'a`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -94,8 +102,13 @@ impl AccountHandle {
         back.await.map_err(|_| self.stopped())
     }
 
+    /// A visit the actor dropped, or could not take, at `akoed`'s stop: the
+    /// account is out, as for a restart (§AR-overview.5.1).
     fn stopped(&self) -> RpcError {
-        RpcError::internal(format!("{}: the account's actor has stopped", self.name))
+        RpcError::new(
+            ErrorCode::Unavailable,
+            format!("cannot vouch: {RESTARTING}"),
+        )
     }
 
     /// A handle that does not keep the actor running, for work that lives
@@ -182,8 +195,8 @@ impl Running {
     }
 }
 
-/// Starts the actor that owns `ctx` (§AR-overview.3).
-pub fn spawn(mut ctx: AccountCtx) -> Running {
+/// Starts the actor that owns `ctx` (§AR-overview.3), watching `akoed`'s stop.
+pub fn spawn(mut ctx: AccountCtx, mut stop: StopSignal) -> Running {
     let keeps = ctx.adapters.keeper.is_some();
     let (tx, mut rx) = mpsc::channel::<Job>(INBOX);
     ctx.inbox = Some(tx.downgrade());
@@ -195,8 +208,35 @@ pub fn spawn(mut ctx: AccountCtx) -> Running {
     let task = tokio::spawn(async move {
         // The quota troubles follow the record's size (§AR-store.5.1).
         ctx.note_quota();
-        while let Some(job) = rx.recv().await {
-            job(&mut ctx).await;
+        let mut stopping = false;
+        loop {
+            let job = tokio::select! {
+                biased;
+                () = stopped(&mut stop), if !stopping => None,
+                job = rx.recv() => match job {
+                    Some(job) => Some(job),
+                    None => break,
+                },
+            };
+            let ran = match job {
+                None => false,
+                // Only what finishes without waiting, such as an attempt's record (§AR-ledger.3.1).
+                Some(job) if stopping => {
+                    once(job(&mut ctx)).await;
+                    true
+                }
+                Some(job) => tokio::select! {
+                    biased;
+                    // The visit in flight, a read of the network or a settle, is dropped.
+                    () = stopped(&mut stop) => false,
+                    () = job(&mut ctx) => true,
+                },
+            };
+            if !ran && !stopping {
+                stopping = true;
+                // At once, so nothing the actor would wait behind holds the record (§AR-ledger.3.1).
+                crate::send::record_unrecorded(&mut ctx);
+            }
             ctx.note_quota();
         }
         // An outcome held unrecorded is recorded before the store closes (§AR-ledger.3.1).
@@ -208,4 +248,18 @@ pub fn spawn(mut ctx: AccountCtx) -> Running {
         crate::read::keeper::start(handle.downgrade());
     }
     Running { handle, task }
+}
+
+/// Resolves once `akoed`'s stop has begun, or its daemon is gone.
+async fn stopped(stop: &mut StopSignal) {
+    let _ = stop.wait_for(|s| *s).await;
+}
+
+/// Runs `job` as far as it goes without waiting, and drops it there.
+async fn once(mut job: BoxFuture<'_, ()>) {
+    std::future::poll_fn(|cx| {
+        let _ = job.as_mut().poll(cx);
+        Poll::Ready(())
+    })
+    .await;
 }

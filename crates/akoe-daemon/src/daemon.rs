@@ -12,6 +12,9 @@
 //! store did not open again is `unavailable`, naming why, until a later
 //! `reload` opens it: with no ledger to look in, it can refuse nothing, so a
 //! reply to it is never read as nothing sent (§AR-overview.5.1, §AR-rpc.3).
+//! Once the stop has begun, nothing changes the set of actors: a `reload`,
+//! `restore`, pairing or `backup` that reaches its turn then is `unavailable`,
+//! and one under way puts no actor in place (§AR-overview.5.1).
 
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
@@ -19,7 +22,9 @@ use akoe_config::{Config, Layout, Source};
 use akoe_model::{AccountName, ProviderName, Timestamp};
 use akoe_rpc::{ErrorCode, NotFoundOf, RpcError, SocketDir};
 
-use crate::actor::{AccountHandle, Running};
+use tokio::sync::watch;
+
+use crate::actor::{AccountHandle, Running, StopSignal};
 use crate::clock::DaemonClock;
 use crate::kill::Kill;
 
@@ -32,6 +37,8 @@ struct Inner {
     sockets: SocketDir,
     clock: Arc<dyn DaemonClock>,
     kill: Kill,
+    /// `akoed`'s stop, which every actor watches (§AR-ledger.3.1).
+    stop: watch::Sender<bool>,
     state: RwLock<State>,
 }
 
@@ -40,6 +47,8 @@ struct State {
     accounts: Vec<Running>,
     /// The accounts taken out and not yet put back.
     out: Vec<AccountName>,
+    /// Whether `akoed`'s stop has begun; it never ends.
+    stopping: bool,
     /// The accounts the configuration names whose store did not open.
     unopened: Vec<Unopened>,
     /// When an item last left `attention`'s list at a time no record keeps:
@@ -90,13 +99,21 @@ pub enum Seat {
     Out(Box<akoe_config::Account>),
 }
 
+/// What a `reload`, `restore`, pairing or `backup` is answered once
+/// `akoed`'s stop has begun; `done` says what it did before.
+pub fn stopping(done: &str) -> RpcError {
+    RpcError::new(ErrorCode::Unavailable, format!("akoed is stopping; {done}"))
+}
+
 impl Daemon {
-    /// The daemon of `config`, with its accounts' actors in its order.
+    /// The daemon of `config`, with its accounts' actors in its order, each
+    /// watching `stop`.
     pub(crate) fn new(
         layout: Layout,
         sockets: SocketDir,
         clock: Arc<dyn DaemonClock>,
         kill: Kill,
+        stop: watch::Sender<bool>,
         config: Config,
         accounts: Vec<Running>,
     ) -> Self {
@@ -105,10 +122,12 @@ impl Daemon {
             sockets,
             clock,
             kill,
+            stop,
             state: RwLock::new(State {
                 config: Arc::new(config),
                 accounts,
                 out: Vec::new(),
+                stopping: false,
                 unopened: Vec::new(),
                 left_at: None,
             }),
@@ -139,6 +158,11 @@ impl Daemon {
         self.0.kill
     }
 
+    /// `akoed`'s stop, for an actor started now to watch.
+    pub fn stop_signal(&self) -> StopSignal {
+        self.0.stop.subscribe()
+    }
+
     /// The configuration now.
     pub fn config(&self) -> Arc<Config> {
         Arc::clone(&self.state().config)
@@ -151,6 +175,17 @@ impl Daemon {
             .iter()
             .map(|r| r.handle.clone())
             .collect()
+    }
+
+    /// Every account's handle, as [`Self::accounts`], for what changes or
+    /// copies the set of actors; `unavailable` once the stop has begun, which
+    /// takes every one out (§AR-overview.5.1).
+    pub fn in_place(&self) -> Result<Vec<AccountHandle>, RpcError> {
+        let state = self.state();
+        if state.stopping {
+            return Err(stopping("nothing changed"));
+        }
+        Ok(state.accounts.iter().map(|r| r.handle.clone()).collect())
     }
 
     /// The name of every account the configuration names, in its order. A
@@ -222,9 +257,13 @@ impl Daemon {
 
     /// Takes out the actors of `names`, leaving every other account
     /// answering, for `reload` and `restore` to stop them; each is restarting
-    /// until [`Self::install`]. A name with no actor is passed over.
-    pub fn take(&self, names: &[AccountName]) -> Vec<Running> {
+    /// until [`Self::install`]. A name with no actor is passed over. Once the
+    /// stop has begun it takes none, and is `unavailable`.
+    pub fn take(&self, names: &[AccountName]) -> Result<Vec<Running>, RpcError> {
         let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
+        if state.stopping {
+            return Err(stopping("nothing changed"));
+        }
         let (taken, kept): (Vec<Running>, Vec<Running>) = std::mem::take(&mut state.accounts)
             .into_iter()
             .partition(|r| names.contains(r.handle.name()));
@@ -232,7 +271,7 @@ impl Daemon {
         state
             .out
             .extend(taken.iter().map(|r| r.handle.name().clone()));
-        taken
+        Ok(taken)
     }
 
     /// Puts `config` in place, with `started` beside the actors still in
@@ -241,14 +280,19 @@ impl Daemon {
     /// still with no actor, stays so, from when it first did not open, and one
     /// that opened or left the configuration takes its item off the list now
     /// (§AR-rpc.2.4). Hands back every actor the configuration no longer
-    /// names, for the caller to stop.
+    /// names, for the caller to stop. Once the stop has begun it puts nothing
+    /// in place, every account staying out, and hands `started` back as the
+    /// error, each actor already stopping (§AR-overview.5.1).
     pub fn install(
         &self,
         config: Config,
         started: Vec<Running>,
         unopened: Vec<Unopened>,
-    ) -> Vec<Running> {
+    ) -> Result<Vec<Running>, Vec<Running>> {
         let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
+        if state.stopping {
+            return Err(started);
+        }
         let mut pool: Vec<Running> = std::mem::take(&mut state.accounts);
         pool.extend(started);
         let mut ordered = Vec::with_capacity(config.accounts.len());
@@ -282,7 +326,7 @@ impl Daemon {
         state.unopened = closed;
         state.config = Arc::new(config);
         state.out.clear();
-        pool
+        Ok(pool)
     }
 
     /// Notes that an item left `attention`'s list just now at a time no
@@ -297,10 +341,14 @@ impl Daemon {
         self.state().left_at
     }
 
-    /// Takes every actor out, for shutdown; each is out, as for a restart,
-    /// while a request already taken in still runs (§AR-overview.5.1).
+    /// Begins `akoed`'s stop: tells every actor, whether in place or held by
+    /// a `reload` or `restore` under way, and takes every one in place out;
+    /// each is out, as for a restart, while a request already taken in still
+    /// runs, and nothing puts one back (§AR-overview.5.1, §AR-ledger.3.1).
     pub(crate) fn take_accounts(&self) -> Vec<Running> {
         let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
+        state.stopping = true;
+        self.0.stop.send_replace(true);
         let taken = std::mem::take(&mut state.accounts);
         state
             .out

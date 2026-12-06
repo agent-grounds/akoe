@@ -149,16 +149,18 @@ pub async fn start(settings: Settings) -> Result<Started, StartError> {
     let lock = lock_home(&settings.layout)?;
     let clock: Arc<dyn DaemonClock> = Arc::new(SystemClock);
     let config = Config::load(&settings.layout)?;
+    let (stop, watched) = tokio::sync::watch::channel(false);
     let mut running = Vec::new();
     for account in &config.accounts {
         let ctx = open_account(&settings.layout, &config, account, &clock, settings.kill)?;
-        running.push(actor::spawn(ctx));
+        running.push(actor::spawn(ctx, watched.clone()));
     }
     let daemon = Daemon::new(
         settings.layout,
         settings.sockets.clone(),
         clock,
         settings.kill,
+        stop,
         config,
         running,
     );
