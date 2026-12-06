@@ -310,3 +310,57 @@ fn a_reply_after_a_read_that_could_not_list_every_folder_answers_the_one_before_
         &["In-Reply-To: <t1@example.com>", "To: ana@example.com"],
     );
 }
+
+#[test]
+fn a_reply_after_the_cache_is_deleted_answers_the_one_before_a_deleted_mail_no_search_finds() {
+    // §FS-sending.11.1: "So too after the cache is deleted ...: such a reply is refused,
+    // nothing sent, until a refresh has finished, and from then on answers the message
+    // before", for a "Still on?" whose `Message-ID` is 8-bit or missing.
+    let october = Mail::new()
+        .id("<t1@example.com>")
+        .from(ANA)
+        .to(OWNER)
+        .subject("Plans")
+        .text("October plans?");
+    let still = Mail::new()
+        .from(ANA)
+        .to(OWNER)
+        .subject("Re: Plans")
+        .in_reply_to("<t1@example.com>")
+        .references("<t1@example.com>")
+        .text("Still on?");
+    for newest in [still.clone().id("<2@m\u{fc}nchen.example.org>"), still] {
+        let mut w = started(FILTERED);
+        w.deliver("INBOX", &october, "2026-10-20T09:00:00Z");
+        let late = w.deliver("INBOX", &newest, "2026-11-10T09:00:00Z");
+        let shown = ["October plans?", "Still on?"];
+        assert_eq!(words(find(&w.refresh(), "k1")), shown);
+        w.peers.imap.expunge("INBOX", late);
+        let answer = w.refresh();
+        let k1 = descriptor(find(&answer, "k1"));
+        assert_eq!(words(find(&answer, "k1")), ["October plans?"]);
+        w.d.stop().unwrap();
+        {
+            let mut store = akoe_store::Store::open(&w.d.store_path("mail-me")).unwrap();
+            let tx = store.begin().unwrap();
+            tx.clear_cache(akoe_model::Network::Mail).unwrap();
+            tx.commit().unwrap();
+        }
+        w.d.start().unwrap();
+        // Nothing says the mail left: no read has listed the folders since.
+        let unread = "mail-me: cannot read the newest message's headers; nothing sent";
+        assert_eq!(
+            w.reply(&k1, "Yes, Saturday."),
+            (0, json!({"status": "refused", "note": unread}))
+        );
+        assert!(w.peers.smtp.submissions().is_empty());
+        let answer = w.refresh();
+        let k1 = find(&answer, "k1");
+        assert_eq!(words(k1), ["October plans?"]);
+        let data = accepted_reply(&w, k1, "Yes, Saturday.");
+        has_lines(
+            &data,
+            &["In-Reply-To: <t1@example.com>", "To: ana@example.com"],
+        );
+    }
+}

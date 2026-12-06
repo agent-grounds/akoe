@@ -1,7 +1,8 @@
 //! The mail index row, the cache the mail reader, the reply renderer and settle
 //! share through the store (§AR-store.4, §AR-networks.4).
 //!
-//! Deleting the index changes no answer, only the cost of the next read. Its
+//! Deleting the index changes no answer but the store's size, which the
+//! quota counts, and otherwise only the cost of the next read (§AR-store.4). Its
 //! addresses are lower case and, like every address in the store, never reach
 //! a log (§FS-privacy.2.3).
 
@@ -9,6 +10,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::NativeId;
 use crate::time::Timestamp;
+
+/// The prefix of the native id Akoe gives a message with no `Message-ID`, a
+/// digest of its headers, which no `Message-ID` spells (§AR-networks.4.1).
+pub const DIGEST_PREFIX: &str = "akoe-digest:";
+
+/// Whether a server search may name `id`: not a digest, and 7-bit, since an
+/// IMAP quoted string carries nothing else and a server holding to that
+/// refuses the search (§AR-networks.4.1). The store's sweep of the gone marks
+/// judges exactly the ids this refuses (§AR-networks.4).
+pub fn searchable(id: &NativeId) -> bool {
+    !id.as_str().starts_with(DIGEST_PREFIX) && id.as_str().is_ascii()
+}
 
 /// Where a message sits on the server: a folder, its UIDVALIDITY and a UID.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -70,6 +83,19 @@ pub struct MailIndexRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_names_no_digest_and_no_id_past_7_bit() {
+        // §AR-networks.4.1: a digest and an 8-bit id are found only through the listing.
+        let id = |s: &str| s.parse::<NativeId>().unwrap();
+        assert!(searchable(&id("<a1@supplier.example.org>")));
+        assert!(searchable(&id("<akoe-digest:1@example.org>")));
+        assert!(!searchable(&id(
+            "akoe-digest:00112233445566778899aabbccddeeff"
+        )));
+        assert!(!searchable(&id("<2@m\u{fc}nchen.example.org>")));
+        assert!(!searchable(&id("<x\u{fffd}@example.org>")));
+    }
 
     #[test]
     fn a_row_round_trips() {

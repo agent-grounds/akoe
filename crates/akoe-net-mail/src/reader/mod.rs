@@ -10,7 +10,8 @@
 //! 6. fetch those threads' bodies with `BODY.PEEK` into memory ([`report`]).
 //!
 //! Once they finish, it marks gone the messages whose last rows it dropped,
-//! or a read before it that did not finish dropped, listing first every
+//! or a read before it that did not finish dropped, and the recorded
+//! messages no search finds that it holds no row of, listing first every
 //! declared folder its scope does not read ([`Read::mark_gone`]).
 //!
 //! Any step that does not finish fails the whole observation
@@ -27,9 +28,9 @@ pub(crate) use report::author;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use akoe_model::NativeId;
 use akoe_model::mail::{MailIndexRow, MailLocation};
 use akoe_model::scope::{MailScope, NetworkScope, Scope};
+use akoe_model::{NativeId, Timestamp};
 use akoe_net::cache::{CacheError, ReadCache};
 use akoe_net::observation::{Observation, ReadFailure};
 
@@ -144,19 +145,28 @@ impl Read<'_> {
     /// Marks gone, once the read finished, the messages whose rows it dropped,
     /// or a read before it that did not finish dropped, and that have none
     /// left in a declared folder, as a read of every folder of the account's
-    /// mail scopes would (§AR-networks.4). Where one has none left and the
-    /// scope does not read every such folder, another scope's own `sent` or
-    /// incoming folder, the read first lists the others as it lists its own:
-    /// a message moved into one gets its row there and is not taken for gone,
-    /// and one in none is marked, a digest or an 8-bit id too, which no
-    /// header search finds (§AR-networks.4.1). A listing there that does not
-    /// finish marks none and fails no answer of the scope's, and the drops
-    /// stay for the next read that finishes (reading 2026-12-07).
+    /// mail scopes would (§AR-networks.4). It sweeps too: every recorded
+    /// message whose id no search finds, a digest or 8-bit, that the server
+    /// received in the days the listing covers and that no row in a declared
+    /// folder locates is marked, so a deleted cache, which forgot its drop,
+    /// leaves no reply refused for good (decided 2026-12-06). Where one has
+    /// none left and the scope does not read every such folder, another
+    /// scope's own `sent` or incoming folder, the read first lists the others
+    /// as it lists its own: a message moved into one gets its row there and
+    /// is not taken for gone, and one in none is marked, a digest or an 8-bit
+    /// id too, which no header search finds (§AR-networks.4.1). A listing
+    /// there that does not finish marks none and fails no answer of the
+    /// scope's, and the drops stay for the next read that finishes (reading
+    /// 2026-12-07).
     async fn mark_gone(&mut self) -> Result<(), ReadFailure> {
         let account = self.account;
         let declared = account.reading_order();
         let dropped = self.cache.mail_dropped().map_err(store_failed)?;
-        if dropped.is_empty() {
+        let unlocated = self
+            .cache
+            .mail_unlocated(&declared, self.judged_since())
+            .map_err(store_failed)?;
+        if dropped.is_empty() && unlocated.is_empty() {
             return Ok(());
         }
         let rest: Vec<&str> = declared
@@ -164,16 +174,29 @@ impl Read<'_> {
             .copied()
             .filter(|f| self.folder(f).is_none())
             .collect();
-        if !rest.is_empty() && self.left_with_no_row(&dropped, &declared)? {
+        let unlisted = !unlocated.is_empty() || self.left_with_no_row(&dropped, &declared)?;
+        if !rest.is_empty() && unlisted {
             for name in rest {
                 if self.list_folder(name, account.is_sent(name)).await.is_err() {
                     return Ok(());
                 }
             }
         }
+        let judged: BTreeSet<NativeId> = dropped.into_iter().chain(unlocated).collect();
         self.cache
-            .mark_mail_gone(&dropped, &declared)
+            .mark_mail_gone(&judged, &declared)
             .map_err(store_failed)
+    }
+
+    /// The first time the server may have received a message that the
+    /// listing, made since the scope's start date, holds a row of wherever it
+    /// is: a day past that date, since `UID SEARCH SINCE` reads the day of
+    /// `INTERNALDATE` in the server's own time zone; none where the scope has
+    /// no start date and every UID is listed (§AR-networks.4).
+    fn judged_since(&self) -> Option<Timestamp> {
+        let start = self.scope.start_date?.0;
+        let day = start.next_day().unwrap_or(start);
+        Some(Timestamp::new(day.midnight().assume_utc()))
     }
 
     /// Whether a message of `dropped` has no row left in the folders

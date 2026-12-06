@@ -3,9 +3,14 @@
 //! (§AR-store.4, §AR-networks.4); and beside it `mail_gone`, the recorded
 //! messages known gone from every declared folder, which a reply never
 //! answers, and `mail_dropped`, the messages whose rows a read dropped and no
-//! read that finished has settled yet.
+//! read that finished has settled yet. A read that finished listing every
+//! declared folder also marks the recorded messages no search finds that no
+//! row there locates, which it finds with one query on the partial index
+//! `observed_unsearchable` (§AR-store.4.1).
 //!
-//! Deleting it changes no answer, only the cost of the next read. The ids a
+//! Deleting it changes no answer but the store's size, which the quota
+//! counts (§AR-store.5.1), and otherwise only the cost of the next read; no
+//! purge deletes it. The ids a
 //! row's `References` and `In-Reply-To` name are indexed beside it, so a read
 //! finds the rows that name a message. The people the owner has written to
 //! are derived, never stored: the To, Cc and Bcc of every message in Sent, and
@@ -14,9 +19,9 @@
 
 use std::collections::BTreeSet;
 
-use akoe_model::NativeId;
 use akoe_model::mail::{MailHeaders, MailIndexRow, MailLocation};
-use rusqlite::{OptionalExtension, Row, params};
+use akoe_model::{NativeId, Timestamp};
+use rusqlite::{OptionalExtension, Row, ToSql, params};
 
 use crate::codec::{J, S, T, ot, u32_of};
 use crate::error::Result;
@@ -25,6 +30,36 @@ use crate::store::Tx;
 const COLUMNS: &str = "folder, uidvalidity, uid, message_id, refs, in_reply_to, subject,
     from_addrs, reply_to, to_addrs, cc_addrs, bcc_addrs, date, internal_date, size, flags,
     bulk, list_post";
+
+/// The native ids no mail server search can name (§AR-networks.4.1), as
+/// `observed_unsearchable`'s `WHERE` spells them: a digest, or an id whose
+/// UTF-8 holds more bytes than characters, so one past 7-bit, which is
+/// [`akoe_model::mail::searchable`] refusing it. A query uses that index only
+/// where its `WHERE` holds this same expression (§AR-store.4.1).
+pub(crate) const UNSEARCHABLE: &str = "(native_id GLOB 'akoe-digest:*' \
+    OR length(CAST(native_id AS BLOB)) != length(native_id))";
+
+/// The sweep's query over `folders` declared folders, bound as `?1`…, and,
+/// where `since`, the first time it judges, bound after them: the recorded ids
+/// no search can name that no row in a declared folder locates and no mark
+/// says gone. It walks `observed_unsearchable` and looks each id up by key in
+/// `mail_gone` and by `mail_index_message_id` in the index (§AR-store.4.1).
+pub(crate) fn unlocated_sql(folders: usize, since: bool) -> String {
+    let declared: Vec<String> = (1..=folders).map(|i| format!("?{i}")).collect();
+    let declared = declared.join(", ");
+    let from = if since {
+        format!(" AND received_at >= ?{}", folders + 1)
+    } else {
+        String::new()
+    };
+    format!(
+        "SELECT native_id FROM observed
+         WHERE {UNSEARCHABLE}{from}
+             AND NOT EXISTS (SELECT 1 FROM mail_gone g WHERE g.native_id = observed.native_id)
+             AND NOT EXISTS (SELECT 1 FROM mail_index m
+                 WHERE m.message_id = observed.native_id AND m.folder IN ({declared}))"
+    )
+}
 
 fn row(r: &Row<'_>) -> rusqlite::Result<MailIndexRow> {
     Ok(MailIndexRow {
@@ -162,9 +197,35 @@ impl Tx<'_> {
         Ok(ids)
     }
 
+    /// The recorded messages whose ids no server search can name, received at
+    /// or after `since`, or at any time where it is `None`, that no row in a
+    /// folder of `declared` locates and no mark says gone: those a read that
+    /// finished listing every declared folder marks gone, also after the
+    /// cache was deleted and forgot their drops (§AR-networks.4). One query,
+    /// whose cost follows those ids alone, never the size of the record
+    /// (§AR-store.4.1).
+    pub fn mail_unlocated(
+        &self,
+        declared: &[&str],
+        since: Option<Timestamp>,
+    ) -> Result<BTreeSet<NativeId>> {
+        let sql = unlocated_sql(declared.len(), since.is_some());
+        let mut st = self.conn().prepare_cached(&sql)?;
+        let since = since.map(T);
+        let mut args: Vec<&dyn ToSql> = declared.iter().map(|f| f as &dyn ToSql).collect();
+        if let Some(t) = &since {
+            args.push(t);
+        }
+        let ids = st
+            .query_map(args.as_slice(), |r| r.get::<_, S<NativeId>>(0).map(|s| s.0))?
+            .collect::<rusqlite::Result<BTreeSet<_>>>()?;
+        Ok(ids)
+    }
+
     /// Marks `id` gone from every declared folder, `declared`, the folders the
     /// account's reads list, where a read that finished dropped its last row
-    /// in them, or a reply's header search that finished found it in none.
+    /// in them, or listed them all and found no row of an id no search names,
+    /// or a reply's header search that finished found it in none.
     /// Its rows in any other folder are dropped first: no read lists that
     /// folder or drops them, and no copy there speaks (§AR-networks.4.1), so
     /// they neither keep it from being gone nor outlive the mark, and a read

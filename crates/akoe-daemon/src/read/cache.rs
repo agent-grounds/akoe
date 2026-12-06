@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 
 use akoe_model::mail::{MailIndexRow, MailLocation};
 use akoe_model::scope::ScopeVersion;
-use akoe_model::{ConversationKey, NativeId};
+use akoe_model::{ConversationKey, NativeId, Timestamp};
 use akoe_net::cache::{CacheError, LabelledThread, ReadCache, SelectedThread};
 use akoe_store::{Store, StoreError, Tx};
 
@@ -89,6 +89,14 @@ impl ReadCache for StoreCache<'_> {
 
     fn mail_dropped(&mut self) -> Result<BTreeSet<NativeId>, CacheError> {
         self.read(|tx| tx.mail_dropped())
+    }
+
+    fn mail_unlocated(
+        &mut self,
+        declared: &[&str],
+        since: Option<Timestamp>,
+    ) -> Result<BTreeSet<NativeId>, CacheError> {
+        self.read(|tx| tx.mail_unlocated(declared, since))
     }
 
     fn mark_mail_gone(
