@@ -2,12 +2,13 @@
 //! and a reply then answers the newest message the answer still shows, as a
 //! mail client's Reply All does (§FS-sending.11, §FS-sending.11.1): a deleted
 //! message is never the one a reply answers, before the cache is deleted or
-//! after.
+//! after, and on an account split by label whichever source read since.
 
 use akoe_testkit::imap::{Action, Fault};
 use akoe_testkit::{ImapConfig, Mail};
 use serde_json::{Value, json};
 
+use super::split::split_sent;
 use super::world::{ALL_DELIVERED, OWNER, SUPPLIER, World, descriptor, find, to_owner, words};
 
 /// The filtered scope the activation of 2026-12-05 offers.
@@ -192,4 +193,64 @@ fn a_header_search_that_does_not_finish_finds_nothing_gone() {
     assert!(w.peers.smtp.submissions().is_empty());
     let data = accepted_reply(&w, &k1, "Yes, Saturday.");
     assert!(data.contains("In-Reply-To: <t1@example.com>"), "{data}");
+}
+
+/// [`split_sent`] with `Sent/Sourcing`, and a third source, `sales`, that
+/// declares a `sent` of its own too, so no scope reads every folder.
+fn split_three_sent() -> String {
+    split_sent(Some("Sent/Sourcing"))
+        + "\n[[scope]]\nprovider = \"mail-me-sales\"\nname = \"sales\"\nfolders = [\"INBOX\"]\n\
+           sent = \"Sent/Sales\"\narchive = \"Archive/Sales\"\nselection = \"all-delivered\"\n\
+           labels = [\"sales\"]\n"
+}
+
+#[test]
+fn a_reply_after_a_newest_mail_no_search_finds_is_deleted_answers_the_one_before() {
+    // §FS-sending.11.1: "a reply in a thread whose newest message was deleted answers the
+    // message before it", also where the label sources declare `sent` folders the direct
+    // source never reads, and the deleted mail has an 8-bit `Message-ID` or none.
+    let october = Mail::new()
+        .id("<t1@example.com>")
+        .from(ANA)
+        .to(OWNER)
+        .subject("Plans")
+        .text("October plans?");
+    let still = Mail::new()
+        .from(ANA)
+        .to(OWNER)
+        .subject("Re: Plans")
+        .in_reply_to("<t1@example.com>")
+        .references("<t1@example.com>")
+        .text("Still on?");
+    for scopes in [split_sent(Some("Sent/Sourcing")), split_three_sent()] {
+        for newest in [
+            still.clone().id("<2@m\u{fc}nchen.example.org>"),
+            still.clone(),
+        ] {
+            let mut w = World::with(ImapConfig::default(), &scopes);
+            for (folder, validity) in [
+                ("Archive/Sourcing", 10),
+                ("Sent/Sourcing", 12),
+                ("Archive/Sales", 13),
+                ("Sent/Sales", 14),
+            ] {
+                w.peers.imap.create(folder, validity);
+            }
+            w.d.start().unwrap();
+            w.deliver("INBOX", &october, "2026-10-20T09:00:00Z");
+            let late = w.deliver("INBOX", &newest, "2026-11-10T09:00:00Z");
+            let shown = ["October plans?", "Still on?"];
+            assert_eq!(words(find(&w.refresh(), "k1")), shown);
+            // The owner deletes "Still on?" on the phone; the direct source reads next.
+            w.peers.imap.expunge("INBOX", late);
+            let answer = w.refresh();
+            let k1 = find(&answer, "k1");
+            assert_eq!(words(k1), ["October plans?"]);
+            let data = accepted_reply(&w, k1, "Yes, Saturday.");
+            has_lines(
+                &data,
+                &["In-Reply-To: <t1@example.com>", "To: ana@example.com"],
+            );
+        }
+    }
 }

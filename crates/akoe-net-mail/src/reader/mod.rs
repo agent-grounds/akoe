@@ -9,6 +9,10 @@
 //! 5. complete each selected thread that is not retired ([`complete`]);
 //! 6. fetch those threads' bodies with `BODY.PEEK` into memory ([`report`]).
 //!
+//! Once they finish, it marks gone the messages whose last rows it dropped,
+//! listing first every declared folder its scope does not read
+//! ([`Read::mark_gone`]).
+//!
 //! Any step that does not finish fails the whole observation
 //! (§FS-record.1.2). The reader never issues `STORE`, `APPEND`, `EXPUNGE`,
 //! `MOVE` or `SELECT` while observing, and talks to the store only through
@@ -53,8 +57,9 @@ pub(crate) struct Read<'a> {
     pub(crate) scope: &'a Scope,
     pub(crate) mail: &'a MailScope,
     /// The folders of the account's mail scopes: each scope lists every
-    /// archive after its own folders (§AR-networks.4.1), and marks a message
-    /// gone only where it listed every one of them.
+    /// archive after its own folders (§AR-networks.4.1), and the rest too
+    /// before it marks a message gone, so it marks only once it listed every
+    /// one of them.
     pub(crate) account: &'a MailFolders,
     pub(crate) folders: Vec<FolderRead>,
     /// The rows of messages this read found on the server.
@@ -136,25 +141,56 @@ impl Read<'_> {
         self.withhold()?;
         let bodies = self.bodies(&plan).await?;
         let observation = self.report(&plan, &bodies)?;
-        // Only now is every declared folder listed, so a moved message has
-        // its row again and is not taken for gone (§AR-networks.4).
-        if self.listed_every_folder() {
-            let declared = self.account.reading_order();
-            self.cache
-                .mark_mail_gone(&self.dropped, &declared)
-                .map_err(store_failed)?;
-        }
+        self.mark_gone().await?;
         Ok(observation)
     }
 
-    /// Whether this read listed every folder of the account's mail scopes,
-    /// another scope's own `sent` included. A scope reading fewer cannot know
-    /// a message gone from a folder only another reads, so it marks none, and
-    /// a reply's header search over every folder proves it gone or finds it
-    /// (§AR-networks.4.1, §FS-record.7.3).
-    fn listed_every_folder(&self) -> bool {
-        let all = self.account.reading_order();
-        all.into_iter().all(|f| self.folder(f).is_some())
+    /// Marks gone, once the read finished, the messages whose rows it dropped
+    /// and that have none left in a declared folder, as a read of every
+    /// folder of the account's mail scopes would (§AR-networks.4). Where one
+    /// has none left and the scope does not read every such folder, another
+    /// scope's own `sent` or incoming folder, the read first lists the others
+    /// as it lists its own: a message moved into one gets its row there and
+    /// is not taken for gone, and one in none is marked, a digest or an 8-bit
+    /// id too, which no header search finds (§AR-networks.4.1). A listing
+    /// there that does not finish marks none and fails no answer of the
+    /// scope's (reading 2026-12-07).
+    async fn mark_gone(&mut self) -> Result<(), ReadFailure> {
+        let account = self.account;
+        let declared = account.reading_order();
+        let rest: Vec<&str> = declared
+            .iter()
+            .copied()
+            .filter(|f| self.folder(f).is_none())
+            .collect();
+        if !rest.is_empty() {
+            if !self.left_with_no_row(&declared)? {
+                return Ok(());
+            }
+            for name in rest {
+                if self.list_folder(name, account.is_sent(name)).await.is_err() {
+                    return Ok(());
+                }
+            }
+        }
+        self.cache
+            .mark_mail_gone(&self.dropped, &declared)
+            .map_err(store_failed)
+    }
+
+    /// Whether a message whose row this read dropped has none left in the
+    /// folders `declared`, so only a mark can say it is gone.
+    fn left_with_no_row(&mut self, declared: &[&str]) -> Result<bool, ReadFailure> {
+        for id in &self.dropped {
+            let rows = self.cache.mail_rows_of(id).map_err(store_failed)?;
+            if !rows
+                .iter()
+                .any(|r| declared.contains(&r.location.folder.as_str()))
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Drops the index row at `at`, of the message `id`, gone from its

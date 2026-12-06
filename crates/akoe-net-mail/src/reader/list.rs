@@ -51,64 +51,73 @@ impl Read<'_> {
 
     /// Lists every folder and refills the index (§AR-networks.4 steps 2–3).
     pub(crate) async fn list(&mut self) -> Result<(), ReadFailure> {
+        for (name, sent) in self.folder_order() {
+            self.list_folder(&name, sent).await?;
+        }
+        Ok(())
+    }
+
+    /// Lists folder `name`, a Sent folder where `sent`, and refills its index
+    /// rows: since the scope's start date, or from the first UID where it has
+    /// none and for the filtered scope's Sent, and only a listing from the
+    /// first UID drops the row of a UID it lacks (§AR-networks.4 steps 2–3).
+    pub(crate) async fn list_folder(&mut self, name: &str, sent: bool) -> Result<(), ReadFailure> {
         let start = self.scope.start_date;
         let filtered = self.mail.selection == MailSelection::Filtered;
-        for (name, sent) in self.folder_order() {
-            let fail = || unfinished(&name);
-            let v = self.imap.examine(&name).await.map_err(|_| fail())?;
-            self.cache
-                .drop_stale_mail_rows(&name, v)
-                .map_err(store_failed)?;
-            let complete = start.is_none() || (sent && filtered);
-            let since = start.map(|d| format!("SINCE {}", imap_date(d)));
-            let query = match (&since, complete) {
-                (Some(q), false) => q.clone(),
-                _ => "ALL".to_owned(),
-            };
-            let mut listed = self.imap.search(&query).await.map_err(|_| fail())?;
-            let on_or_after = match (&since, complete) {
-                (Some(q), true) => self.imap.search(q).await.map_err(|_| fail())?,
-                _ => listed.clone(),
-            };
-            let index: BTreeMap<u32, MailIndexRow> = self
-                .cache
-                .mail_rows(&name, v)
-                .map_err(store_failed)?
-                .into_iter()
-                .map(|r| (r.location.uid, r))
-                .collect();
-            let missing: Vec<u32> = listed
-                .iter()
-                .copied()
-                .filter(|u| !index.contains_key(u))
-                .collect();
-            self.folders.push(FolderRead {
-                name: name.clone(),
-                sent,
-                uidvalidity: v,
-                complete,
-                listed: BTreeSet::new(),
-                index,
-            });
-            let fetched = self.fetch_headers(&name, &missing).await?;
-            let gone: Vec<u32> = missing
-                .iter()
-                .copied()
-                .filter(|u| !fetched.iter().any(|r| r.location.uid == *u))
-                .collect();
-            listed.retain(|u| !gone.contains(u));
-            let f = self.folders.last_mut().expect("pushed above");
-            f.listed = listed.clone();
-            let rows: Vec<MailIndexRow> = f.index.values().cloned().collect();
-            for row in rows {
-                if listed.contains(&row.location.uid) {
-                    if on_or_after.contains(&row.location.uid) {
-                        self.on_or_after.insert(row.location.clone());
-                    }
-                    self.present.insert(row.location.clone(), row);
-                } else if complete {
-                    self.drop_row(&row.location, row.headers.message_id.as_ref())?;
+        let fail = || unfinished(name);
+        let v = self.imap.examine(name).await.map_err(|_| fail())?;
+        self.cache
+            .drop_stale_mail_rows(name, v)
+            .map_err(store_failed)?;
+        let complete = start.is_none() || (sent && filtered);
+        let since = start.map(|d| format!("SINCE {}", imap_date(d)));
+        let query = match (&since, complete) {
+            (Some(q), false) => q.clone(),
+            _ => "ALL".to_owned(),
+        };
+        let mut listed = self.imap.search(&query).await.map_err(|_| fail())?;
+        let on_or_after = match (&since, complete) {
+            (Some(q), true) => self.imap.search(q).await.map_err(|_| fail())?,
+            _ => listed.clone(),
+        };
+        let index: BTreeMap<u32, MailIndexRow> = self
+            .cache
+            .mail_rows(name, v)
+            .map_err(store_failed)?
+            .into_iter()
+            .map(|r| (r.location.uid, r))
+            .collect();
+        let missing: Vec<u32> = listed
+            .iter()
+            .copied()
+            .filter(|u| !index.contains_key(u))
+            .collect();
+        self.folders.push(FolderRead {
+            name: name.to_owned(),
+            sent,
+            uidvalidity: v,
+            complete,
+            listed: BTreeSet::new(),
+            index,
+        });
+        let fetched = self.fetch_headers(name, &missing).await?;
+        let gone: Vec<u32> = missing
+            .iter()
+            .copied()
+            .filter(|u| !fetched.iter().any(|r| r.location.uid == *u))
+            .collect();
+        listed.retain(|u| !gone.contains(u));
+        let f = self.folders.last_mut().expect("pushed above");
+        f.listed = listed.clone();
+        let rows: Vec<MailIndexRow> = f.index.values().cloned().collect();
+        for row in rows {
+            if listed.contains(&row.location.uid) {
+                if on_or_after.contains(&row.location.uid) {
+                    self.on_or_after.insert(row.location.clone());
                 }
+                self.present.insert(row.location.clone(), row);
+            } else if complete {
+                self.drop_row(&row.location, row.headers.message_id.as_ref())?;
             }
         }
         Ok(())

@@ -317,19 +317,30 @@ rows it dropped that have no row left: it lists incoming before the archive,
 so a read cut between the two has dropped the row of a message the owner
 archived and not yet put its new one, and that message is not gone
 ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), [§FS-record.1.2](../functional-spec/FS-record.md#12-the-read-is-the-observation); reading 2026-12-07).
-A read marks any only where it listed every folder of the account's mail
+A read marks any only once it has listed every folder of the account's mail
 scopes, incoming, Sent and archives alike, each scope's own `sent` among them
 (reading 2026-12-07). On an account whose scopes read
-different incoming folders, one scope's read cannot see a message that moved
-into a folder only another reads, so it marks none, and a reply whose newest
-message then has no row searches every declared folder, finding the message or
-proving it gone (reading 2026-12-07).
+different incoming folders, one scope's own folders cannot show a message that
+moved into a folder only another reads. So where a message whose row the read
+dropped has no row left in any declared folder and its scope does not read
+every one, the read lists the others too before it marks, as it lists its own
+and after its answer is made, so their messages join no answer of its scope's.
+A message moved into one of them gets its row there and is not taken for gone,
+and one in none is marked, also one known by a digest or an 8-bit id, which no
+header search finds ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)). So a reply in a thread whose newest
+message was deleted answers the message before it whichever scope read first
+since, also where no scope reads every folder ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), reading
+2026-12-07). A read that drops no such row lists nothing more. Where that
+listing does not finish, the read marks none and its answer stands; a reply
+whose newest message then has no row searches every declared folder, finding
+the message or proving it gone, where its id can be searched for (reading
+2026-12-07).
 Each `sent` a scope declares is such a folder, besides the Sent folder Akoe
 files into: its scope reads it ([§FS-record.7.3](../functional-spec/FS-record.md#73-how-a-scope-is-written-and-how-activation-writes-it)), so its rows keep a message
 from being gone, a reply's newest message may be the owner's mail filed only
 there, and the header fetch searches it. So on an account whose scopes declare
 different `sent` folders, a read of a scope that does not list another's own
-marks none (reading 2026-12-07).
+lists it before it marks any message gone (reading 2026-12-07).
 A search that finds no copy is not a fetch that does not finish: the actor
 marks the message gone and runs admission again, on the newest message still
 there. So a reply in a thread whose newest message was deleted answers the one
@@ -475,7 +486,7 @@ all four messages.
   all the same, though only its scope's read lists it, and a Sent folder: a
   copy there speaks for the owner's message, a reply's header fetch searches
   it with the other Sent folders, a mark of a message gone keeps its rows,
-  and a read of another scope, not listing it, marks nothing gone. So the
+  and a read of another scope lists it before it marks a message gone. So the
   owner's mail filed there by a client of that scope's identity is the newest
   message a reply answers, while the answer shows it ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message),
   reading 2026-12-07).
