@@ -126,8 +126,13 @@ refuse a new one.
    contact's or group's stream likewise where Akoe has none. A new mail whose
    key the lookup found `rejected` or found `not-sent` creates none: it goes
    into the conversation that key's first operation created, which keeps its
-   id and aliases, and its own `Message-ID` joins them. A conversation no
-   observed message belongs to yet is not reported by `messages`.
+   id and aliases, and its own `Message-ID` joins them. A mail reply's or
+   `--reply-to` send's `Message-ID` joins the aliases of the conversation it
+   answers in the same way, so its Sent read-back and every answer to it join
+   that conversation even where its headers name none of the thread's ids, as
+   when every id the thread holds is 8-bit ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent), reading
+   2026-12-07). A conversation no observed message belongs to yet is not
+   reported by `messages`.
 
 A refusal writes nothing, so its diagnosis may be finished after the
 transaction: on mail, whose words the store does not keep, the actor reads the

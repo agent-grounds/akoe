@@ -5,8 +5,11 @@
 //! id, its `thread` unit and the assigned `Message-ID` as an alias, so the Sent
 //! read-back and every reply join it; a mail tried again under a key the lookup
 //! found `rejected` or found `not-sent` goes into the conversation the key's
-//! first operation created, and its own `Message-ID` joins its aliases. A chat
-//! send creates the contact's or group's stream where Akoe has none.
+//! first operation created, and its own `Message-ID` joins its aliases, as a
+//! reply's and a `--reply-to` send's join the conversation they answer, so the
+//! Sent read-back joins it though its headers name none of the thread's ids,
+//! as when every id the thread holds is 8-bit (§AR-networks.4.1). A chat send
+//! creates the contact's or group's stream where Akoe has none.
 //!
 //! The insert grows the record, and the Admit commit is none of the commits
 //! the quota exempts, so a record the inserted operation takes past the quota
@@ -68,8 +71,9 @@ pub(super) fn admit_new<T: LedgerTx>(
     };
     let conversation = match (&destination.conversation, &destination.stream) {
         (Some(c), _) => {
+            // A reply's id too: its headers may name none of the thread's ids
+            // (§AR-ledger.2 step 8).
             if !account.on_stream()
-                && destination.generation.is_none()
                 && let Some(id) = &frozen.native_id
             {
                 tx.add_alias(c.key, id)?;

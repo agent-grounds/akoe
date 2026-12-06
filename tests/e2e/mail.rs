@@ -8,6 +8,7 @@ mod activation;
 mod authors;
 mod cost;
 mod deleted;
+mod eight_bit;
 mod five_cases;
 mod generation;
 mod lists;

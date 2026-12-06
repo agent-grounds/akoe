@@ -69,6 +69,9 @@ async fn a_reply_to_send_is_admitted_by_its_descriptor() {
     let follow = reply_to("lead-12-follow-up", "Any news on the sacks?", k, 2);
     assert_accepted(h.press(&follow).await, 50, true);
     assert_eq!(h.store.op(50).generation, Some(akoe_model::Generation(2)));
+    // Its `Message-ID` joins the conversation's aliases, as a reply's does.
+    let id = h.store.op(50).native_id.clone().unwrap();
+    assert_eq!(h.store.state.conversations[&k].aliases, vec![id]);
     h.store.observe_at(
         k,
         "<answer@supplier.example.org>",
