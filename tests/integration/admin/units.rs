@@ -1,14 +1,20 @@
 //! `retire` and `purge` through `akoed`: a unit named by the account and its
 //! id or by ephor's row key, resolved through the configured providers; purge
-//! only of a retired unit with no `unknown` operation left without a finding
-//! (§AR-rpc.2.2, §AR-store.5, §AR-store.2.1).
+//! only of a retired unit with no `unknown` operation left without a finding,
+//! and a purge that clears the full quota attention asked it for
+//! (§AR-rpc.2.2, §AR-store.5, §AR-store.5.1, §AR-store.2.1).
 
-use akoe_model::Finding;
-use akoe_rpc::request::{PurgeRequest, ResolveRequest, RetireRequest, UnitTarget};
+use akoe_model::payload::Payload;
+use akoe_model::{Finding, Generation, OperationKind, Outcome};
+use akoe_rpc::answer_read::AttentionWhat;
+use akoe_rpc::request::{
+    AttentionRequest, PurgeRequest, ResolveRequest, RetireRequest, StatusRequest, UnitTarget,
+};
 use akoe_rpc::{ClientError, ErrorCode, NotFoundOf};
+use akoe_store::NewOperation;
 use serde_json::json;
 
-use super::{daemon, json, leave_attempting, ran, seed_thread, store};
+use super::{MAIL_ME, MAIN, at, daemon, json, leave_attempting, ran, seed_thread, store};
 
 #[test]
 fn retire_takes_a_row_key_or_an_account_and_names_the_unit() {
@@ -106,4 +112,76 @@ fn purge_waits_for_the_retirement_and_for_every_unknown_to_be_resolved() {
     // Recovery and the finding rewrote the row; it still records its unit.
     assert!(op.payload.is_none() && op.frozen.is_none() && op.purged_at.is_some());
     assert!(d.log().contains("purged account=mail-me"), "{}", d.log());
+}
+
+#[test]
+fn purge_clears_the_full_quota_attention_lists() {
+    // §AR-store.5.1: attention names purge as a full quota's command, and the
+    // pages a purge frees no longer count, so the quota clears.
+    let mut d = daemon();
+    let (key, k1) = seed_thread(&d);
+    let full = {
+        let mut store = store(&d, "mail-me");
+        let tx = store.begin().unwrap();
+        let unit = tx.newest_unit(key).unwrap();
+        let text = "Ten crates of seed potatoes, please. ".repeat(16 * 1024);
+        let n = tx
+            .admit(&NewOperation {
+                kind: OperationKind::Reply,
+                conversation: key,
+                generation: Some(Generation(0)),
+                caller_key: None,
+                unit,
+                payload: Payload::Reply { text: text.clone() },
+                uid: 1000,
+                project: None,
+                at: at("2026-12-01T09:00:00Z"),
+            })
+            .unwrap();
+        tx.freeze(n, text.as_bytes(), None).unwrap();
+        tx.mark_attempting(n, at("2026-12-01T09:00:01Z")).unwrap();
+        tx.set_generation(key, Generation(1)).unwrap();
+        let accepted = at("2026-12-01T09:00:02Z");
+        tx.record_outcome(
+            n,
+            Outcome::Accepted,
+            None,
+            None,
+            accepted,
+            Some(Generation(1)),
+        )
+        .unwrap();
+        tx.retire_unit(unit.unwrap(), 1000, at("2026-12-02T08:00:00Z"))
+            .unwrap();
+        tx.commit().unwrap();
+        store.record_bytes().unwrap()
+    };
+    let quota = format!("network = \"mail\"\nquota = {full}\n");
+    let account = MAIL_ME.replacen("network = \"mail\"\n", &quota, 1);
+    d.write_config(MAIN, &[("mail-me", &account)]).unwrap();
+    d.start().unwrap();
+    let client = d.client();
+    let listed = client.call(AttentionRequest {}).unwrap();
+    assert_eq!(listed.items.len(), 1, "{listed:?}");
+    assert_eq!(
+        listed.items[0].what,
+        AttentionWhat::Quota {
+            bytes: full,
+            full: true
+        }
+    );
+    assert_eq!(
+        listed.items[0].resolve,
+        "sudo -u akoe akoe purge mail-me <conversation>"
+    );
+    let out = d.akoe(&["purge", "mail-me", k1.as_str()], None).unwrap();
+    assert_eq!(ran(&out).0, 0, "{out:?}");
+    let status = client.call(StatusRequest {}).unwrap();
+    let bytes = status.accounts[0].record_bytes;
+    assert!(
+        bytes < full,
+        "{bytes} bytes after the purge of a {full}-byte quota"
+    );
+    let attention = client.call(AttentionRequest {}).unwrap();
+    assert!(attention.items.is_empty(), "{attention:?}");
 }

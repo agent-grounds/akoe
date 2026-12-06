@@ -321,7 +321,7 @@ Source: reading 2026-12-05; [§AR-store.4](AR-store.md#4-words-are-stored-only-w
 ## 5. Quota, backup and purge
 
 - **Quota.** Before each commit that grows the record, the actor compares the
-  file's size to the account's declared quota. A full quota fails the source
+  record's size to the account's declared quota. A full quota fails the source
   ([§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source)), the commit that would have passed it is not made, and a
   keeper's session stops as if Akoe were down: what the network queues
   meanwhile arrives once the quota is raised, and what it does not queue is a
@@ -364,13 +364,19 @@ including that message.
 
 ### 5.1 How the quota, a copy's date and purge are read
 
-- **Quota.** The record's size is the file's pages times its page size, as the
-  transaction would leave it. The quota is full once that size reaches it. A
+- **Quota.** The record's size is the pages that hold it, the file's pages
+  less those on SQLite's freelist, times the page size, as the transaction
+  would leave it. The pages a purge frees go to the freelist, so a purge lowers
+  the size and is the remedy a full quota's item names ([§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal));
+  nothing vacuums the file, which fills those pages before it grows, so the
+  file stays at the largest size the record has reached (reading 2026-12-06).
+  The quota is full once that size reaches it. A
   commit that would take the record past it is rolled back and names the quota;
   one that leaves it at the quota exactly is made, and the quota is then full.
   The Mark, the Record and follow-ups commit without the check. When the
   warning level has been passed is the actor's to raise, as the trouble
-  `quota-warning`. On start and after each visit the actor raises
+  `quota-warning`. On start and after each job it runs, such as a visit or a
+  purge, the actor raises
   `quota-full` once the record has reached the quota, or else `quota-warning`
   once it has passed the warning level, and clears the other, or both where
   it stands below them or the account declares no quota. It writes only when

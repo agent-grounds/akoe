@@ -1,6 +1,7 @@
 //! Purge: refused unless the unit is retired, its conversation has no
 //! unresolved `unknown` and no frozen bytes it deletes still owe a follow-up;
-//! then words, title and frozen bytes go and every hash stays (§AR-store.5).
+//! then words, title and frozen bytes go and every hash stays, and the record
+//! the quota measures shrinks by what went (§AR-store.5, §AR-store.5.1).
 
 use akoe_model::message::Attachments;
 use akoe_model::unit::{Seal, SealReason};
@@ -8,9 +9,9 @@ use akoe_model::{Finding, Generation, Outcome, UnitKind};
 use sha2::{Digest, Sha256};
 
 use super::common::{
-    advance, at, inbound, mail_thread, msg, observe, reply, reply_hash, store, stream,
+    advance, at, inbound, kept, mail_thread, msg, observe, reply, reply_hash, said, store, stream,
 };
-use crate::{FollowUpKind, NewUnit, PurgeRefusal, StoreError};
+use crate::{FollowUpKind, NewUnit, PurgeRefusal, StoreError, quota_reached};
 
 #[test]
 fn a_purge_refuses_then_deletes_words_and_keeps_every_hash() {
@@ -173,4 +174,47 @@ fn a_purge_waits_for_an_operation_still_being_sent() {
     tx.record_outcome(op, Outcome::Accepted, None, None, when, advance(&tx, key))
         .unwrap();
     assert_eq!(tx.purge_unit(unit, when).unwrap().operations, vec![op]);
+}
+
+#[test]
+fn a_purge_lowers_the_record_size_a_full_quota_is_measured_by() {
+    // §AR-store.5.1: the pages a purge frees no longer count, so purging is a remedy for a
+    // full quota; the file reuses them before it grows.
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let (key, unit) = mail_thread(&tx, "2026-11-01T08:00:00Z");
+    let m = msg("a1@example.com", "bo@example.com", "2026-11-01T08:00:00Z");
+    observe(&tx, key, Some(unit), &inbound(&m)).unwrap();
+    let text = "Ten crates of seed potatoes. ".repeat(16 * 1024);
+    let mut sent = reply(key, 1, &text, "2026-11-01T09:00:00Z");
+    sent.unit = Some(unit);
+    let op = tx.admit(&sent).unwrap();
+    tx.freeze(op, text.as_bytes(), None).unwrap();
+    tx.mark_attempting(op, at("2026-11-01T09:00:01Z")).unwrap();
+    let when = at("2026-11-01T09:00:02Z");
+    tx.record_outcome(op, Outcome::Accepted, None, None, when, advance(&tx, key))
+        .unwrap();
+    tx.retire_unit(unit, 1000, at("2026-11-02T08:00:00Z"))
+        .unwrap();
+    tx.commit().unwrap();
+    let full = s.record_bytes().unwrap();
+    assert!(quota_reached(full, full));
+
+    let tx = s.begin().unwrap();
+    tx.purge_unit(unit, at("2026-11-03T08:00:00Z")).unwrap();
+    tx.commit().unwrap();
+    let purged = s.record_bytes().unwrap();
+    let freed = u64::try_from(2 * text.len()).unwrap();
+    assert!(
+        purged + freed / 2 < full && !quota_reached(purged, full),
+        "the record held {full} bytes before the purge and {purged} after"
+    );
+    // What the purge freed holds the next words, within the quota it had reached.
+    let tx = s.begin().unwrap();
+    let chat = stream(&tx, "15550142@s.whatsapp.net", "2026-11-04T08:00:00Z");
+    let words = "x".repeat(64 * 1024);
+    let m = said("m1", "+15550142", "2026-11-04T08:00:00Z", &words);
+    observe(&tx, chat, None, &kept(&m)).unwrap();
+    tx.commit_within(Some(full)).unwrap();
+    assert!(s.record_bytes().unwrap() < full);
 }
