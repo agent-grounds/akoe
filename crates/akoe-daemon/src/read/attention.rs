@@ -18,7 +18,7 @@
 //! joined to that unit's id, unless it was admitted on a merged thread after
 //! the merge, when Akoe cannot know which row its send was saved on.
 
-use akoe_model::OperationKind;
+use akoe_model::{AccountName, OperationKind};
 use akoe_rpc::answer_read::{AttentionAnswer, AttentionItem, AttentionWhat};
 use akoe_rpc::request::AttentionRequest;
 use akoe_rpc::{ErrorCode, RpcError};
@@ -135,13 +135,13 @@ fn items_of(ctx: &mut AccountCtx) -> Result<Items, RpcError> {
                     trouble: "the session or grant expires soon".to_owned(),
                 },
             ),
-            TroubleKind::QuotaWarning | TroubleKind::QuotaFull => (
-                format!("sudo -u akoe akoe purge {name} <conversation>"),
-                AttentionWhat::Quota {
-                    bytes: quota,
-                    full: t.kind == TroubleKind::QuotaFull,
-                },
-            ),
+            TroubleKind::QuotaWarning | TroubleKind::QuotaFull => {
+                let full = t.kind == TroubleKind::QuotaFull;
+                (
+                    quota_remedy(&name, full),
+                    AttentionWhat::Quota { bytes: quota, full },
+                )
+            }
         };
         out.push(item(t.found_at, resolve, true, what));
     }
@@ -169,6 +169,19 @@ fn items_of(ctx: &mut AccountCtx) -> Result<Items, RpcError> {
         ));
     }
     Ok((out, rec.changed_at))
+}
+
+/// A quota item's command: a purge, or raising the level the record passed,
+/// `quota` for a full quota and `quota_warning` for one past its warning
+/// level. The quota counts the mail index, which no purge shrinks, so a level
+/// set near what the index alone takes clears only when raised
+/// (§FS-interfaces.8.1, §FS-record.4.3.1).
+fn quota_remedy(name: &AccountName, full: bool) -> String {
+    let level = if full { "quota" } else { "quota_warning" };
+    format!(
+        "sudo -u akoe akoe purge {name} <conversation>, \
+         or raise {level} in {name}.toml and run sudo -u akoe akoe reload"
+    )
 }
 
 /// The ephor row whose saved send a reply is: the source holding the unit it

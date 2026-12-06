@@ -151,7 +151,8 @@ exception to the account's coverage for good ([§FS-record.3.4](FS-record.md#34-
 
 The **cache** can be rebuilt from the network: the index of mail headers, and the
 messages of the networks read from their history ([§FS-record.3.1](FS-record.md#31-what-is-kept)). Deleting
-the cache changes no answer, only the cost of the next one, except that the read
+the cache changes no answer, only the cost of the next one and the size a quota
+measures ([§FS-record.4.3.1](FS-record.md#431-how-a-quota-is-written-and-when-it-is-full)), except that the read
 which rebuilds it also sees edits and deletions older than the network's edit
 window ([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)).
 
@@ -162,7 +163,7 @@ been deleted and rebuilt, the thread would come back as `mail-me:k0` with no
 draft, and an `unknown` send on `k1` would be forgotten, so a second press could
 send twice.
 
-Source: V-A04, V-A21, V-C10, matters V-A01, matters V-A02, matters V-A17, matters V-C10; settled 2026-10-13, amended 2026-12-05 because a retirement now names one unit of a stream.
+Source: V-A04, V-A21, V-C10, matters V-A01, matters V-A02, matters V-A17, matters V-C10; settled 2026-10-13, amended 2026-12-05 because a retirement now names one unit of a stream; decided 2026-12-06 (owner-delegated): the cache counts toward the quota, because a quota bounds the disk an account takes.
 
 ### 2.3 Backup is a person's act
 
@@ -512,12 +513,29 @@ Source: V-A07, matters ruling V-D03; settled 2026-12-05; reading where matters i
   once the record is past it.
 - What would take the record past the quota is not recorded, and the source
   fails; what leaves it at the quota exactly is, and the quota is then full.
+- A quota measures the record as the account's whole store file, its cache
+  included ([§FS-record.2.2](FS-record.md#22-record-and-cache)), such as a mail account's index of headers: a
+  person sets a quota to bound the disk an account takes, the index costs a
+  few hundred bytes a message, and keeping it out would split the file in two.
+  So the size, and with it whether the quota is full, is the one thing
+  deleting the cache changes besides the cost of the next answer.
+- A purge deletes a retired conversation's words ([§FS-record.4.2](FS-record.md#42-nothing-is-deleted-or-cut-automatically)) and never
+  the index, so it does not shrink the index. A quota set near what the index
+  alone takes is not cleared by purging; it is cleared by raising the quota,
+  which `akoe:attention` names beside the purge ([§FS-interfaces.8.1](FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal)).
 
 **Example.** `wa-me` declares `quota = "2 GiB"` and `quota_warning = "90%"`.
 `akoe:attention` lists its quota once the record passes 90% of 2 GiB, and the
 source fails once the record holds 2147483648 bytes.
 
-Source: reading 2026-12-05; [§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source).
+**Example.** `mail-me` reads a mailbox of 20000 messages, whose index takes
+about 6 MiB, and declares `quota = "8 MiB"`. Once the record reaches 8 MiB the
+source fails. A purge of a retired thread frees what the store held of its
+words and none of the index, so the owner raises the quota to `"64 MiB"` in
+`mail-me.toml` and runs `sudo -u akoe akoe reload`, and the quota leaves
+`akoe:attention`.
+
+Source: reading 2026-12-05; decided 2026-12-06 (owner-delegated): the quota counts the whole store file, the mail index included, because a quota bounds the disk an account takes and keeping the index out would split the file, and so a purge, which leaves the index, is not the only remedy; [§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source).
 
 ## 5. Receiving has no side effects
 

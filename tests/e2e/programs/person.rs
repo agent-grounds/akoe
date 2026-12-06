@@ -132,18 +132,27 @@ fn resolve_records_one_finding_on_an_unknown_and_refuses_any_other() {
 #[test]
 fn attention_lists_a_quota_past_its_warning_level_and_a_full_one() {
     // §FS-record.4.3: while the quota is full, or past the warning level declared beside it,
-    // akoe:attention lists it and asks for the person.
+    // akoe:attention lists it and asks for the person. §FS-interfaces.8.1: its command names
+    // a purge or raising the level passed, and the level raised and reloaded clears it.
     let declared = |lines: &str| {
         let senders = "senders = [\"crop-warden\"]\n";
         MAIL_SOURCING.replace(senders, &format!("{senders}{lines}"))
     };
-    for (lines, bytes, full) in [
+    for (lines, raised, bytes, full, level) in [
         (
             "quota = \"1 TiB\"\nquota_warning = \"1 KiB\"\n",
+            "quota = \"1 TiB\"\nquota_warning = \"99%\"\n",
             1_u64 << 40,
             false,
+            "quota_warning",
         ),
-        ("quota = \"1 KiB\"\n", 1024, true),
+        (
+            "quota = \"1 KiB\"\n",
+            "quota = \"1 TiB\"\n",
+            1024,
+            true,
+            "quota",
+        ),
     ] {
         let account = declared(lines);
         let s = Session::with(MAIN, &[(ACCOUNT, &account)]).started();
@@ -165,8 +174,16 @@ fn attention_lists_a_quota_past_its_warning_level_and_a_full_one() {
         assert_eq!(items[0]["full"], json!(full), "{envelope}");
         assert_eq!(
             items[0]["resolve"],
-            json!("sudo -u akoe akoe purge mail-sourcing <conversation>")
+            json!(format!(
+                "sudo -u akoe akoe purge mail-sourcing <conversation>, \
+                 or raise {level} in mail-sourcing.toml and run sudo -u akoe akoe reload"
+            ))
         );
+        s.d.write_config(MAIN, &[(ACCOUNT, &declared(raised))])
+            .unwrap();
+        assert_eq!(s.akoe(&["reload"]).code, 0);
+        let quiet = s.akoe(&["attention"]).json();
+        assert_eq!(quiet, json!({"v": 1, "matters": []}), "{raised}");
     }
     // The quota taken away: the trouble clears and nothing is listed.
     let s = Session::with(MAIN, &[(ACCOUNT, &declared("quota = \"1 KiB\"\n"))]).started();

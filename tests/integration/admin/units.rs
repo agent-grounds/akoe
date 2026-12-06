@@ -116,8 +116,8 @@ fn purge_waits_for_the_retirement_and_for_every_unknown_to_be_resolved() {
 
 #[test]
 fn purge_clears_the_full_quota_attention_lists() {
-    // §AR-store.5.1: attention names purge as a full quota's command, and the
-    // pages a purge frees no longer count, so the quota clears.
+    // §AR-store.5.1: attention names purge as a full quota's command, beside raising
+    // the quota, and the pages a purge frees no longer count, so the quota clears.
     let text = "Ten crates of seed potatoes, please. ".repeat(16 * 1024);
     purge_clears_a_quota_filled_by(1, &text);
 }
@@ -189,7 +189,8 @@ fn purge_clears_a_quota_filled_by(count: u64, text: &str) {
     );
     assert_eq!(
         listed.items[0].resolve,
-        "sudo -u akoe akoe purge mail-me <conversation>"
+        "sudo -u akoe akoe purge mail-me <conversation>, \
+         or raise quota in mail-me.toml and run sudo -u akoe akoe reload"
     );
     let out = d.akoe(&["purge", "mail-me", k1.as_str()], None).unwrap();
     assert_eq!(ran(&out).0, 0, "{out:?}");

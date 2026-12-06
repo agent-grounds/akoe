@@ -515,7 +515,7 @@ found it and nothing would be appended. A supplier's mail from
 noreply@supplier.example.org with `Reply-To: sales@supplier.example.org` is
 answered to sales@.
 
-Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply All reads `Reply-To` in place of `From`, and a retried Sent filing first looks for the copy.
+Source: V-A08, V-A16; settled 2026-10-13; decided 2026-12-06 (owner-delegated): Reply All reads `Reply-To` in place of `From`, because the settled rule says "as a mail client's Reply All does" and mail clients honour `Reply-To` (RFC 5322 3.6.2); reading where matters is silent: a retried Sent filing first looks for the copy.
 
 ### 11.1 Filing, and a reply to the owner's own message
 

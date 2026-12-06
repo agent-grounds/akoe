@@ -5,7 +5,9 @@
 //! answers, and `mail_dropped`, the messages whose rows a read dropped and no
 //! read that finished has settled yet.
 //!
-//! Deleting it changes no answer, only the cost of the next read. The ids a
+//! Deleting it changes no answer but the store's size, which the quota
+//! counts (§AR-store.5.1), and otherwise only the cost of the next read; no
+//! purge deletes it. The ids a
 //! row's `References` and `In-Reply-To` name are indexed beside it, so a read
 //! finds the rows that name a message. The people the owner has written to
 //! are derived, never stored: the To, Cc and Bcc of every message in Sent, and

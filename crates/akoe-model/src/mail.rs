@@ -1,7 +1,8 @@
 //! The mail index row, the cache the mail reader, the reply renderer and settle
 //! share through the store (§AR-store.4, §AR-networks.4).
 //!
-//! Deleting the index changes no answer, only the cost of the next read. Its
+//! Deleting the index changes no answer but the store's size, which the
+//! quota counts, and otherwise only the cost of the next read (§AR-store.4). Its
 //! addresses are lower case and, like every address in the store, never reach
 //! a log (§FS-privacy.2.3).
 

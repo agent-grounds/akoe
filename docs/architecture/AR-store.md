@@ -297,8 +297,10 @@ messages whose index rows a read dropped, kept until a read that finished
 marks them gone or finds a row of them, [§AR-networks.4](AR-networks.md#4-mail); reading 2026-12-07),
 `chat_cache` (a
 session network's messages), and on a reader `reaction`. Deleting every cache
-table changes no answer, only the cost of the next one; a test deletes them and
-compares ([§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec)). Units, memberships and stored titles are record on every
+table changes no answer but the store's size, which `status` reports and the
+quota measures, and with it whether the quota is full ([§AR-store.5.1](AR-store.md#51-how-the-quota-a-copys-date-and-purge-are-read)), and
+otherwise only the cost of the next one; a test deletes them and compares
+([§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec)). Units, memberships and stored titles are record on every
 network ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)), so a rebuilt cache regroups and retitles nothing.
 
 `mail_index`'s addresses let a label room's `mentioned` ([§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason)) and the
@@ -387,13 +389,19 @@ including that message.
 
 ### 5.1 How the quota, a copy's date and purge are read
 
-- **Quota.** The record's size is the pages that hold it, the file's pages
-  less those on SQLite's freelist, times the page size, as the transaction
-  would leave it. A purge deletes bytes mostly from rows smaller than a page,
+- **Quota.** The record's size is the pages in use, the file's pages less
+  those on SQLite's freelist, times the page size, as the transaction would
+  leave it: the whole file's, every cache table's pages included, a mail
+  account's index among them, since the quota bounds the disk an account
+  takes ([§FS-record.4.3.1](../functional-spec/FS-record.md#431-how-a-quota-is-written-and-when-it-is-full)). A purge deletes bytes mostly from rows smaller than a page,
   which leaves their pages in use and frees none, so once its transaction has
   committed the purge compacts the file with `VACUUM`, on the actor, and then
-  truncates the log: the size falls by what it deleted, and a purge is the
-  remedy a full quota's item names ([§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal)). A compaction that
+  truncates the log: the size falls by what it deleted, and a purge is one
+  remedy a full quota's item names ([§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal)). It deletes no row of
+  `mail_index` or `mail_index_name`, so it does not shrink the index, and a
+  quota set near what the index alone takes is cleared by the other remedy
+  the item names, raising the quota, or its warning level, and running
+  `reload`. A compaction that
   fails is answered as an error, the deletion kept, and a purge run again
   compacts. Nothing else vacuums the file, which fills the pages on its
   freelist before it grows (reading 2026-12-07).
@@ -438,4 +446,4 @@ including that message.
   old store is touched, and the account starts again on its old store
   (reading 2026-12-06).
 
-Source: reading 2026-12-05 and 2026-12-06; [§AR-store.5](AR-store.md#5-quota-backup-and-purge), [§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source).
+Source: reading 2026-12-05 and 2026-12-06; decided 2026-12-06 (owner-delegated): the quota measures the whole file, the mail index included, because it bounds the disk an account takes and keeping the index out would split the file, so a purge, which leaves the index, is one remedy beside raising the quota; [§AR-store.5](AR-store.md#5-quota-backup-and-purge), [§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source).
