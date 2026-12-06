@@ -527,6 +527,13 @@ Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply
   way, never from its own arguments. A mail reply whose newest message's
   headers Akoe cannot read is refused
   `cannot read the newest message's headers`.
+- A recipient of the newest message other than its sender that no mail can
+  be addressed to, such as a local-only `sales` that internal mail carries or
+  `bo@example..org`, is left out of the reply, as a mail client leaves it,
+  rather than refuse every reply in the thread for one participant's header.
+  Only the sender's own address refuses the reply, `cannot render the
+  message: the sender's address does not parse`, since then there is no one
+  to answer (reading 2026-12-07).
 - The newest message is the newest one the answer shows. A mail deleted from
   the server is no longer read ([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)) and is never the one a reply
   answers, so a reply in a thread whose newest message was deleted answers the

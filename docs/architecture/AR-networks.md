@@ -386,6 +386,19 @@ all four messages.
   be searched for, and its Sent filing, a Gmail label and a later reply's
   header fetch find the message, where an 8-bit id would leave each follow-up
   owed for good and `akoe purge` refused (reading 2026-12-07).
+- **Addresses.** An address is read as written, in lower case, a quoted
+  local part with its quotes: mail-parser reads a bare `"john doe"@example.org`
+  as a display name and `@example.org`, so where the header holds the quoted
+  form the local part is put back. The SMTP envelope is read from the frozen
+  headers the same way, and a recipient they name that cannot be an envelope
+  address rejects the attempt before `MAIL FROM`, so no message is accepted
+  with a recipient it shows left out of the envelope. The envelope writes a
+  domain past ASCII in its IDNA form, `owner@xn--mller-kva.example.org`,
+  which a server holding to RFC 6531 takes without `SMTPUTF8`; a local part
+  past ASCII declares `SMTPUTF8` where the server offers it and is rejected
+  before `MAIL FROM` where it does not, nothing sent. The headers keep each
+  address as the account and the newest message wrote it, so the owner's
+  copy in Sent reads back as the owner's identity (reading 2026-12-07).
 - **Retired threads** (step 4). An inbound message new to the store is one
   present on the server whose id is not among the thread's ids in the record
   and whose `From` is not one of the owner's identities. A retired thread with

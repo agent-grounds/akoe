@@ -7,7 +7,10 @@
 //! "one attempt is one submission" and the classification of
 //! §AR-networks.2 are checked by counting: a 550 at `RCPT` is `rejected`, a
 //! reset after the final `.` is `unknown`. A delay answers as ordinarily, only
-//! late, so a slow server's 250 still accepts the message.
+//! late, so a slow server's 250 still accepts the message. It holds to RFC
+//! 6531 as Postfix does: an address past ASCII in `MAIL FROM` or `RCPT TO`
+//! is refused unless `MAIL FROM` declared `SMTPUTF8`, which it offers unless
+//! told not to.
 
 mod session;
 
@@ -96,6 +99,8 @@ pub struct SmtpConfig {
     pub user: String,
     /// That user's app password, or OAuth token for `XOAUTH2`.
     pub secret: String,
+    /// Whether it offers `SMTPUTF8` (RFC 6531).
+    pub smtputf8: bool,
 }
 
 impl Default for SmtpConfig {
@@ -104,6 +109,7 @@ impl Default for SmtpConfig {
             security: Security::Implicit,
             user: "owner@example.org".to_owned(),
             secret: "app-password".to_owned(),
+            smtputf8: true,
         }
     }
 }

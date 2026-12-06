@@ -2,7 +2,8 @@
 //! with mail-parser into a mail index row, and the native id of a message
 //! with no `Message-ID` (§AR-networks.4, §AR-store.4).
 //!
-//! Addresses are kept in lower case. A message with no usable `Message-ID`
+//! Addresses are kept in lower case, a quoted local part with its quotes
+//! ([`addr_specs`]). A message with no usable `Message-ID`
 //! gets a digest of its `Date`, `From`, `To`, `Cc`, `Subject` and
 //! `RFC822.SIZE`, which moving it between folders does not change. A `Date`
 //! the record cannot hold is one that cannot be read (§AR-networks.4.1).
@@ -71,14 +72,38 @@ pub(crate) fn own_rank(row: &MailIndexRow, in_sent: bool, owner: &[String]) -> u
     }
 }
 
-fn addresses(a: Option<&Address<'_>>) -> Vec<String> {
-    a.map(|a| {
-        a.iter()
-            .filter_map(|x| x.address())
-            .map(str::to_lowercase)
-            .collect()
-    })
-    .unwrap_or_default()
+/// The addr-spec of each mailbox in `a`, as written. mail-parser reads a
+/// bare quoted local part, `"john doe"@example.org`, as a display name and
+/// `@example.org`, so where the field `raw` holds the quoted form, the local
+/// part is put back (§AR-networks.4.1).
+pub(crate) fn addr_specs(a: Option<&Address<'_>>, raw: Option<&str>) -> Vec<String> {
+    let unfolded: String = raw.unwrap_or_default().replace(['\r', '\n'], "");
+    let Some(a) = a else {
+        return Vec::new();
+    };
+    a.iter()
+        .filter_map(|x| {
+            let address = x.address()?;
+            let quoted = x
+                .name()
+                .filter(|_| address.starts_with('@'))
+                .map(|n| {
+                    format!(
+                        "\"{}\"{address}",
+                        n.replace('\\', "\\\\").replace('"', "\\\"")
+                    )
+                })
+                .filter(|q| unfolded.contains(q.as_str()));
+            Some(quoted.unwrap_or_else(|| address.to_owned()))
+        })
+        .collect()
+}
+
+fn addresses(a: Option<&Address<'_>>, raw: Option<&str>) -> Vec<String> {
+    addr_specs(a, raw)
+        .iter()
+        .map(|s| s.to_lowercase())
+        .collect()
 }
 
 /// A `Message-ID` as a native id: `<id>`, or none where it is unusable.
@@ -145,12 +170,16 @@ pub(crate) fn parse(bytes: &[u8], sent: bool) -> Parsed {
             references: id_list(m.references()),
             in_reply_to: id_list(m.in_reply_to()),
             subject: m.subject().map(str::to_owned),
-            from: addresses(m.from()),
-            reply_to: addresses(m.reply_to()),
-            to: addresses(m.to()),
-            cc: addresses(m.cc()),
+            from: addresses(m.from(), m.header_raw("From")),
+            reply_to: addresses(m.reply_to(), m.header_raw("Reply-To")),
+            to: addresses(m.to(), m.header_raw("To")),
+            cc: addresses(m.cc(), m.header_raw("Cc")),
         },
-        bcc: if sent { addresses(m.bcc()) } else { Vec::new() },
+        bcc: if sent {
+            addresses(m.bcc(), m.header_raw("Bcc"))
+        } else {
+            Vec::new()
+        },
         date,
         bulk,
         list_post: list_post(m.header_raw("List-Post")),
@@ -258,6 +287,26 @@ mod tests {
         assert!(!p.bulk);
         assert!(p.bcc.is_empty());
         assert_eq!(parse(HEAD, true).bcc, vec!["hidden@example.org"]);
+    }
+
+    #[test]
+    fn a_quoted_local_part_keeps_its_quotes() {
+        // §AR-networks.4.1: mail-parser alone reads `"sales"@x` as `@x`.
+        let head = b"From: \"bo smith\"@supplier.example.org\r\n\
+            Cc: \"Sales\"@Supplier.example.org, Dee <\"dee smith\"@supplier.example.org>,\r\n \
+            \"a\\\"b\"@example.org, cy@example.org, \"Sales\" <@example.org>\r\n\r\n";
+        let p = parse(head, false);
+        assert_eq!(p.headers.from, ["\"bo smith\"@supplier.example.org"]);
+        assert_eq!(
+            p.headers.cc,
+            [
+                "\"sales\"@supplier.example.org",
+                "\"dee smith\"@supplier.example.org",
+                "\"a\\\"b\"@example.org",
+                "cy@example.org",
+                "@example.org",
+            ]
+        );
     }
 
     #[test]
