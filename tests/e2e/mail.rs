@@ -12,6 +12,7 @@ mod five_cases;
 mod generation;
 mod lists;
 mod logs;
+mod moved;
 mod names;
 mod own;
 mod read;

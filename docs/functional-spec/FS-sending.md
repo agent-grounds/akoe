@@ -532,5 +532,10 @@ Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply
   answers, so a reply in a thread whose newest message was deleted answers the
   message before it, rather than being refused for the deleted one's headers
   (reading 2026-12-07).
+- A mail moved to another folder the scope reads, as archiving it on the
+  phone or `settle` moves it, is not deleted. A read that fails before it
+  reaches that folder ([§FS-record.1.2](FS-record.md#12-the-read-is-the-observation)) does not change which message a reply
+  answers: it still answers the newest message the last answer showed
+  (reading 2026-12-07).
 
-Source: reading 2026-12-05 and 2026-12-07; [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would), [§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send), [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated).
+Source: reading 2026-12-05 and 2026-12-07; [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would), [§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send), [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation).

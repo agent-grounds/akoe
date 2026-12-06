@@ -190,7 +190,8 @@ fn a2_in(folder: &str, uidvalidity: u32) -> MailIndexRow {
 #[test]
 fn a_message_gone_from_every_folder_is_never_the_newest() {
     // §AR-networks.4: a message gone from the server leaves the answer, so a reply answers
-    // the newest still there; a row dropped for a new UIDVALIDITY, or a deleted cache,
+    // the newest still there; a dropped row marks nothing until a read that finished marks
+    // what has no row left; a row dropped for a new UIDVALIDITY, or a deleted cache,
     // proves nothing gone, and a header search that finds no copy does.
     let (_dir, mut s) = store();
     let tx = s.begin().unwrap();
@@ -218,12 +219,20 @@ fn a_message_gone_from_every_folder_is_never_the_newest() {
     let a2_newest = Some(NewestMail::Headers(a2_row().headers));
     tx.put_mail_row(&a1_row).unwrap();
     tx.put_mail_row(&a2_row()).unwrap();
+    assert_eq!(newest(&tx), a2_newest);
+    // Archived on the phone: a read drops the INBOX row before it lists Archive, so a
+    // read cut there has a2 in no row, and still not gone.
+    tx.drop_mail_row(&a2_row().location).unwrap();
+    assert!(!tx.mail_gone(&a2.native_id).unwrap());
+    assert_eq!(
+        newest(&tx),
+        Some(NewestMail::Unindexed(a2.native_id.clone()))
+    );
     tx.put_mail_row(&a2_in("Archive", 8)).unwrap();
     assert_eq!(newest(&tx), a2_newest);
-    // Gone from INBOX, a2 is still in Archive.
-    tx.drop_mail_row(&a2_row().location).unwrap();
-    assert_eq!(newest(&tx), a2_newest);
+    // A read that finished drops its last row, then marks it.
     tx.drop_mail_row(&a2_in("Archive", 8).location).unwrap();
+    tx.mark_mail_gone(&a2.native_id).unwrap();
     assert!(tx.mail_gone(&a2.native_id).unwrap());
     assert_eq!(newest(&tx), a1_newest, "gone from every folder");
     // It comes back: a row is put for it again.
@@ -238,6 +247,7 @@ fn a_message_gone_from_every_folder_is_never_the_newest() {
     );
     tx.put_mail_row(&a2_in("INBOX", 9)).unwrap();
     tx.drop_mail_row(&a2_in("INBOX", 9).location).unwrap();
+    tx.mark_mail_gone(&a2.native_id).unwrap();
     assert!(tx.mail_gone(&a2.native_id).unwrap());
     // The cache deleted, nothing is known gone until a header search finds no copy.
     tx.clear_cache(akoe_model::Network::Mail).unwrap();

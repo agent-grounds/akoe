@@ -4,7 +4,8 @@
 //!
 //! Each call is one short transaction of its own: a store transaction cannot
 //! be held across the read's network steps, and the index is cache, so a
-//! read that fails halfway leaves only rows the next read would fetch again.
+//! read that fails halfway leaves only rows the next read would fetch again,
+//! and marks nothing gone: only a read that finished does (§AR-networks.4).
 //! The rows of one header fetch are one call, so one commit (§FS-record.1.1).
 //! What the read observed is written afterwards, in one transaction
 //! (§AR-overview.4.1).
@@ -83,6 +84,13 @@ impl ReadCache for StoreCache<'_> {
 
     fn drop_stale_mail_rows(&mut self, folder: &str, uidvalidity: u32) -> Result<(), CacheError> {
         self.write(|tx| tx.drop_stale_mail_rows(folder, uidvalidity))
+    }
+
+    fn mark_mail_gone(&mut self, ids: &BTreeSet<NativeId>) -> Result<(), CacheError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.write(|tx| ids.iter().try_for_each(|id| tx.mark_mail_gone(id)))
     }
 
     fn conversation_of(&mut self, id: &NativeId) -> Result<Option<ConversationKey>, CacheError> {
