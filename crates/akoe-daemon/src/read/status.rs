@@ -6,7 +6,8 @@
 //! keeper vouches while it holds its lease and no gap is unacknowledged
 //! (§AR-networks.3); a reader vouches only by a read that completes during a
 //! request (§AR-networks.4), so here it is said to vouch where it has its
-//! adapter, and the next read decides.
+//! adapter, and the next read decides. An account whose store did not open
+//! does not vouch, and says why (§AR-overview.5.1).
 
 use akoe_net::lease::LeaseStatus;
 use akoe_rpc::RpcError;
@@ -15,15 +16,35 @@ use akoe_rpc::request::StatusRequest;
 use akoe_rpc::views::GapView;
 
 use crate::actor::AccountCtx;
+use crate::daemon::{Seat, Unopened};
 use crate::server::Ctx;
 
 /// `status` (§AR-rpc.2).
 pub async fn status(ctx: &Ctx, _req: StatusRequest) -> Result<StatusAnswer, RpcError> {
     let mut accounts = Vec::new();
-    for account in ctx.daemon.accounts() {
-        accounts.push(account.run(account_status).await??);
+    for seat in ctx.daemon.seats() {
+        accounts.push(match seat {
+            Seat::Open(account) => account.run(account_status).await??,
+            Seat::Unopened(u) => unopened_status(&u),
+        });
     }
     Ok(StatusAnswer { accounts })
+}
+
+/// An account whose store did not open: it does not vouch, and its record
+/// cannot be read (§AR-overview.5.1).
+fn unopened_status(u: &Unopened) -> AccountStatus {
+    AccountStatus {
+        account: u.account.name.clone(),
+        network: u.account.network,
+        vouches: false,
+        why_not: Some(u.why.clone()),
+        gaps: Vec::new(),
+        record_bytes: 0,
+        quota_bytes: u.account.quota.map_or(0, |q| q.bytes),
+        unknown_operations: Vec::new(),
+        restored_from: None,
+    }
 }
 
 fn account_status(ctx: &mut AccountCtx) -> Result<AccountStatus, RpcError> {

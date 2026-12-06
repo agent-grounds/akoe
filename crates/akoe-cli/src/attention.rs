@@ -118,6 +118,7 @@ pub fn diagnosis(item: &AttentionItem) -> String {
             format!("{account} record quota {bytes} bytes reached")
         }
         AttentionWhat::Restored { copy } => format!("{account} restored from a copy of {copy}"),
+        AttentionWhat::Unopened => format!("{account} store did not open"),
         AttentionWhat::Receipt { interval, .. } => {
             format!("{account} messages {interval} acknowledged as lost")
         }

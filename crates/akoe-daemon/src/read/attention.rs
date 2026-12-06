@@ -5,7 +5,9 @@
 //! Each account answers its items from its own record on its actor: every
 //! `unknown` operation with no finding, every gap no person has acknowledged,
 //! pairing and quota trouble, a restore no person has released, and an
-//! acknowledged gap's receipt for the period the person chose. A merge is
+//! acknowledged gap's receipt for the period the person chose. An account
+//! whose store did not open is one item, since its record cannot be read
+//! (§AR-overview.5.1). A merge is
 //! never an item (ruling V-D03). An item names its account, when it began, the
 //! command that clears it and whether it asks for the person; none carries a
 //! message's words. A reply's row is the source holding the unit it answered,
@@ -21,14 +23,18 @@ use akoe_store::{ConversationVenue, OperationRecord, TroubleKind, Tx};
 use super::failed;
 use super::holding::{Held, held};
 use crate::actor::AccountCtx;
+use crate::daemon::{Seat, Unopened};
 use crate::server::Ctx;
 
 /// `attention` (§AR-rpc.2.4).
 pub async fn attention(ctx: &Ctx, _req: AttentionRequest) -> Result<AttentionAnswer, RpcError> {
     let mut items = Vec::new();
     let mut changed_at = None;
-    for account in ctx.daemon.accounts() {
-        let (mine, changed) = account.run(items_of).await??;
+    for seat in ctx.daemon.seats() {
+        let (mine, changed) = match seat {
+            Seat::Open(account) => account.run(items_of).await??,
+            Seat::Unopened(u) => (vec![unopened_item(&u)], Some(u.since)),
+        };
         items.extend(mine);
         changed_at = changed_at.max(changed);
     }
@@ -36,6 +42,19 @@ pub async fn attention(ctx: &Ctx, _req: AttentionRequest) -> Result<AttentionAns
 }
 
 type Items = (Vec<AttentionItem>, Option<akoe_model::Timestamp>);
+
+/// An account whose store did not open: it asks for the person, who makes the
+/// store usable and runs `reload`, since its own items cannot be read
+/// (§AR-overview.5.1).
+fn unopened_item(u: &Unopened) -> AttentionItem {
+    AttentionItem {
+        account: u.account.name.clone(),
+        since: u.since,
+        resolve: "sudo -u akoe akoe reload".to_owned(),
+        asks: true,
+        what: AttentionWhat::Unopened,
+    }
+}
 
 fn items_of(ctx: &mut AccountCtx) -> Result<Items, RpcError> {
     let now = ctx.now();

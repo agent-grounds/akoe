@@ -176,6 +176,19 @@ pub async fn start(settings: Settings) -> Result<Started, StartError> {
     })
 }
 
+impl StartError {
+    /// Why an account did not open, without its name, as a request for it is
+    /// told until a `reload` opens it (§AR-overview.5.1).
+    pub fn why_unopened(&self) -> String {
+        match self {
+            Self::Store { path, why, .. } => {
+                format!("the store at {} cannot be used: {why}", path.display())
+            }
+            other => other.to_string(),
+        }
+    }
+}
+
 /// Opens `account`'s store, runs its recovery and builds its actor's state;
 /// `reload` starts an added account the same way.
 pub fn open_account(

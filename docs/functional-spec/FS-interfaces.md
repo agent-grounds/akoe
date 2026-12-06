@@ -905,7 +905,12 @@ Source: V-A07, V-A16, V-A21, matters V-A03, matters V-A05, matters V-A14, matter
   whose file now says something else, waiting for what its actor holds to
   finish; every other account runs on, told the owner's identities anew. An
   account that does not open is answered last, as a defect naming it, once the
-  rest is applied.
+  rest is applied. It stays declared until a later `akoe reload` opens it
+  (reading 2026-12-06): a request for it is answered `cannot-vouch` naming
+  why, never `no such account`, `akoe status` and `akoe config show` still
+  report it, `akoe:attention` lists it, and `akoe backup` is refused, nothing
+  written, rather than leave it out of the copy. An account that does not open
+  after `akoe restore` stays declared the same way.
 - The wait for what an account's actor holds is bounded (reading 2026-12-06):
   an account still busy after 60 seconds, such as one whose attempt has not
   ended, runs on as it was, and `akoe reload` or `akoe restore` answers it last
@@ -954,6 +959,10 @@ names. It is `akoe`, not `akoe-forge`, which keeps its four subcommands
     copy and `sudo -u akoe akoe release-restore <account>`, because until then
     every new send on it is held `unknown`, a program's included, with no
     operation to list ([§FS-record.2.3](FS-record.md#23-backup-is-a-persons-act));
+  - an account whose store did not open again at `akoe reload` or `akoe
+    restore`: the account and `sudo -u akoe akoe reload`, because until then
+    its record, with any operation or restore it would list, cannot be read
+    ([§FS-interfaces.7.1](FS-interfaces.md#71-what-a-persons-command-prints), reading 2026-12-06);
   - an acknowledged gap's receipt, only for the period the person chose
     ([§FS-interfaces.7](FS-interfaces.md#7-commands-for-a-person)).
 - **The flag.** The envelope's `needs_response` is true while anything but a
@@ -1025,14 +1034,16 @@ Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A1
 - After its account, an item reads
   `operation <n> may have reached the network`,
   `messages <interval> cannot be recovered`, `pairing: <trouble>`,
-  `record quota <bytes> bytes reached` or `restored from a copy of <date>`, and
-  a receipt reads `messages <interval> acknowledged as lost`.
+  `record quota <bytes> bytes reached`, `restored from a copy of <date>` or
+  `store did not open` (reading 2026-12-06), and a receipt reads `messages
+  <interval> acknowledged as lost`.
 - Each item also carries `item`, naming which of these it is.
 - An item's command is `sudo -u akoe akoe resolve <account> <n> sent|not-sent`
   for an operation, `sudo -u akoe akoe ack-gap <account> <gap>` for a gap,
   `sudo -u akoe akoe pair <account>` for pairing trouble,
   `sudo -u akoe akoe purge <account> <conversation>` for a quota,
-  `sudo -u akoe akoe release-restore <account>` for a restore, and
+  `sudo -u akoe akoe release-restore <account>` for a restore,
+  `sudo -u akoe akoe reload` for a store that did not open, and
   `akoe config show` for a receipt, which asks nothing.
 - Pairing trouble reads `pairing: the session or grant is lost` or
   `pairing: the session or grant expires soon`.

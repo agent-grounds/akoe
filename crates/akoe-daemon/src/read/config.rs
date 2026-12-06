@@ -8,7 +8,8 @@
 //! unknown (§FS-names.3.1), its allowed senders and `replies`, what its
 //! network cannot report, stated in words from the adapter's facts
 //! (§FS-record.6.3), and every acknowledged gap, listed for good
-//! (§FS-record.3.4). `config-sources` answers the printer's proposal
+//! (§FS-record.3.4); an account whose store did not open answers what its file
+//! declares (§AR-overview.5.1). `config-sources` answers the printer's proposal
 //! (`akoe-config`) with the rooms each account's record has seen.
 
 use akoe_model::scope::RoomMode;
@@ -23,15 +24,38 @@ use akoe_store::ConversationVenue;
 
 use super::failed;
 use crate::actor::AccountCtx;
+use crate::daemon::Seat;
 use crate::server::Ctx;
 
 /// `config-show` (§AR-rpc.2, §FS-record.7).
 pub async fn config_show(ctx: &Ctx, _req: ConfigShowRequest) -> Result<ConfigShowAnswer, RpcError> {
     let mut accounts = Vec::new();
-    for account in ctx.daemon.accounts() {
-        accounts.push(account.run(show).await??);
+    for seat in ctx.daemon.seats() {
+        accounts.push(match seat {
+            Seat::Open(account) => account.run(show).await??,
+            Seat::Unopened(u) => declared(&u.account),
+        });
     }
     Ok(ConfigShowAnswer { accounts })
+}
+
+/// What the file of an account whose store did not open declares, with
+/// nothing its record would add (§AR-overview.5.1).
+fn declared(account: &akoe_config::Account) -> AccountConfig {
+    AccountConfig {
+        account: account.name.clone(),
+        network: account.network,
+        scopes: account.scopes(),
+        rooms_seen: Vec::new(),
+        unsupported_threads: Vec::new(),
+        senders: account.senders.clone(),
+        replies: account.replies,
+        cannot_report: crate::adapters::facts_without_adapter(account.network)
+            .as_ref()
+            .map(cannot_report)
+            .unwrap_or_default(),
+        acknowledged_gaps: Vec::new(),
+    }
 }
 
 fn show(ctx: &mut AccountCtx) -> Result<AccountConfig, RpcError> {

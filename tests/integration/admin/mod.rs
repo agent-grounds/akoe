@@ -2,7 +2,8 @@
 //! person runs them with `sudo -u akoe` (§AR-rpc.2, §AR-overview.2,
 //! §AR-testing.4.1): retire and purge ([`units`]), resolve, ack-gap and
 //! reset-identity ([`record`]), backup, restore and release-restore
-//! ([`copies`]), reload ([`reload`]) and mail pairing ([`pair`]).
+//! ([`copies`]), reload ([`reload`]) and mail pairing ([`pair`]), and an
+//! account whose store does not open again ([`unopened`]).
 //!
 //! A record a test needs before `akoed` starts is written into the account's
 //! store directly, as a read or a crash would have left it. Every address is
@@ -14,6 +15,7 @@ mod pair;
 mod record;
 mod reload;
 mod units;
+mod unopened;
 
 use std::process::Output;
 

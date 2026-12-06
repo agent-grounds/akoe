@@ -13,8 +13,10 @@
 //! each account opened runs recovery as at start (§AR-overview.5). The wait
 //! is bounded: an actor still busy after it is put back running as it was,
 //! its old entry kept in the configuration so the next `reload` sees the file
-//! changed again, and it is answered last as not restarted
-//! (§AR-overview.5.1).
+//! changed again, and it is answered last as not restarted. An account whose
+//! store does not open is answered last as a defect naming it, and stays
+//! declared as not open; having no actor, it is started again by the next
+//! `reload` (§AR-overview.5.1).
 
 use akoe_config::Config;
 use akoe_model::AccountName;
@@ -24,7 +26,7 @@ use akoe_rpc::request::ReloadRequest;
 
 use super::{RESHAPE, refused, restart_wait, still_busy};
 use crate::actor;
-use crate::daemon::Daemon;
+use crate::daemon::{Daemon, Unopened};
 use crate::log::Line;
 use crate::server::Ctx;
 use crate::startup;
@@ -75,7 +77,7 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
         .chain(&answer.changed)
         .cloned()
         .collect();
-    let (mut started, mut failed) = (Vec::new(), Vec::new());
+    let (mut started, mut failed, mut unopened) = (Vec::new(), Vec::new(), Vec::new());
     let mut busy: Vec<AccountName> = Vec::new();
     for actor in daemon.take(&out) {
         if let Err(running) = actor.stop_within(restart_wait()).await {
@@ -96,7 +98,14 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
             daemon.kill(),
         ) {
             Ok(ctx) => started.push(actor::spawn(ctx)),
-            Err(e) => failed.push(e.to_string()),
+            Err(e) => {
+                failed.push(e.to_string());
+                unopened.push(Unopened {
+                    account: account.clone(),
+                    why: e.why_unopened(),
+                    since: daemon.clock().now(),
+                });
+            }
         }
     }
     let kept: Vec<_> = new
@@ -116,7 +125,7 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
             None => installed.accounts.push(before.clone()),
         }
     }
-    for left in daemon.install(installed, started) {
+    for left in daemon.install(installed, started, unopened) {
         left.stop().await;
     }
     for handle in daemon.accounts() {

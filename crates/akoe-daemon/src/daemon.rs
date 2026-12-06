@@ -7,13 +7,14 @@
 //! configuration (§AR-rpc.2.2). An unknown account is `not-found` of
 //! `account`, an unknown provider `not-found` of `source` (§AR-rpc.1). An
 //! account taken out for `reload` or `restore` to restart is `cannot-vouch`,
-//! restarting, until the configuration is put back in place
-//! (§AR-overview.5.1).
+//! restarting, until the configuration is put back in place, and one whose
+//! store did not open again is `cannot-vouch`, naming why, until a later
+//! `reload` opens it (§AR-overview.5.1).
 
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use akoe_config::{Config, Layout, Source};
-use akoe_model::{AccountName, ProviderName};
+use akoe_model::{AccountName, ProviderName, Timestamp};
 use akoe_rpc::{ErrorCode, NotFoundOf, RpcError, SocketDir};
 
 use crate::actor::{AccountHandle, Running};
@@ -37,6 +38,41 @@ struct State {
     accounts: Vec<Running>,
     /// The accounts taken out and not yet put back.
     out: Vec<AccountName>,
+    /// The accounts the configuration names whose store did not open.
+    unopened: Vec<Unopened>,
+}
+
+/// An account the configuration names whose store did not open again at a
+/// `reload` or a `restore`. It stays declared, with no actor, until a later
+/// `reload` opens it: every request for it is `cannot-vouch` naming why, and
+/// every view that lists the accounts lists it (§AR-overview.5.1).
+#[derive(Debug, Clone)]
+pub struct Unopened {
+    /// The account as the configuration declares it.
+    pub account: akoe_config::Account,
+    /// Why its store did not open, without the account's name.
+    pub why: String,
+    /// When it did not open.
+    pub since: Timestamp,
+}
+
+impl Unopened {
+    /// What a request for the account is answered.
+    fn refusal(&self) -> RpcError {
+        RpcError::new(
+            ErrorCode::CannotVouch,
+            format!("cannot vouch: {}; akoe reload opens it again", self.why),
+        )
+    }
+}
+
+/// One account the configuration names, in its order: its actor, or why it
+/// has none.
+pub enum Seat {
+    /// Its actor runs.
+    Open(AccountHandle),
+    /// Its store did not open.
+    Unopened(Box<Unopened>),
 }
 
 impl Daemon {
@@ -58,6 +94,7 @@ impl Daemon {
                 config: Arc::new(config),
                 accounts,
                 out: Vec::new(),
+                unopened: Vec::new(),
             }),
         }))
     }
@@ -100,8 +137,43 @@ impl Daemon {
             .collect()
     }
 
+    /// Every account the configuration names, in its order, with its actor or
+    /// why its store did not open; one out for a restart is in neither.
+    pub fn seats(&self) -> Vec<Seat> {
+        let state = self.state();
+        let mut seats = Vec::with_capacity(state.config.accounts.len());
+        for account in &state.config.accounts {
+            if let Some(r) = state
+                .accounts
+                .iter()
+                .find(|r| r.handle.name() == &account.name)
+            {
+                seats.push(Seat::Open(r.handle.clone()));
+            } else if let Some(u) = state
+                .unopened
+                .iter()
+                .find(|u| u.account.name == account.name)
+            {
+                seats.push(Seat::Unopened(Box::new(u.clone())));
+            }
+        }
+        seats
+    }
+
+    /// The accounts whose store did not open, in the configuration's order.
+    pub fn unopened(&self) -> Vec<Unopened> {
+        self.seats()
+            .into_iter()
+            .filter_map(|s| match s {
+                Seat::Unopened(u) => Some(*u),
+                Seat::Open(_) => None,
+            })
+            .collect()
+    }
+
     /// The actor of the account `name`; one out for a restart cannot vouch
-    /// now, and is asked again.
+    /// now, and is asked again, and one whose store did not open cannot vouch
+    /// until a `reload` opens it.
     pub fn account(&self, name: &AccountName) -> Result<AccountHandle, RpcError> {
         let state = self.state();
         if let Some(r) = state.accounts.iter().find(|r| r.handle.name() == name) {
@@ -112,6 +184,9 @@ impl Daemon {
                 ErrorCode::CannotVouch,
                 "cannot vouch: the account is restarting; ask again",
             ));
+        }
+        if let Some(u) = state.unopened.iter().find(|u| &u.account.name == name) {
+            return Err(u.refusal());
         }
         Err(RpcError::not_found(NotFoundOf::Account, name))
     }
@@ -142,19 +217,38 @@ impl Daemon {
     }
 
     /// Puts `config` in place, with `started` beside the actors still in
-    /// place, in the configuration's order; hands back every actor the
+    /// place, in the configuration's order, and `unopened` the accounts whose
+    /// store did not open just now; an account named before as not open, and
+    /// still with no actor, stays so. Hands back every actor the
     /// configuration no longer names, for the caller to stop.
-    pub fn install(&self, config: Config, started: Vec<Running>) -> Vec<Running> {
+    pub fn install(
+        &self,
+        config: Config,
+        started: Vec<Running>,
+        unopened: Vec<Unopened>,
+    ) -> Vec<Running> {
         let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
         let mut pool: Vec<Running> = std::mem::take(&mut state.accounts);
         pool.extend(started);
         let mut ordered = Vec::with_capacity(config.accounts.len());
+        let mut closed = Vec::new();
+        let before = std::mem::take(&mut state.unopened);
         for account in &config.accounts {
             if let Some(i) = pool.iter().position(|r| r.handle.name() == &account.name) {
                 ordered.push(pool.swap_remove(i));
+            } else if let Some(u) = unopened
+                .iter()
+                .chain(&before)
+                .find(|u| u.account.name == account.name)
+            {
+                closed.push(Unopened {
+                    account: account.clone(),
+                    ..u.clone()
+                });
             }
         }
         state.accounts = ordered;
+        state.unopened = closed;
         state.config = Arc::new(config);
         state.out.clear();
         pool
