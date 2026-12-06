@@ -4,8 +4,10 @@
 //! waits behind a read rather than read beside it (§AR-networks.4).
 //!
 //! A wait made while the fake holds a read or an attempt is `within`, and is
-//! asserted only once everything held is released, so a failure fails the
-//! test rather than leave a reply waiting on a hold nothing releases.
+//! asserted only once the thread scope has ended. Every hold is released
+//! before any request is joined, the fake keeping a release scripted before
+//! its call for that call, so a failure fails the test rather than leave a
+//! reply waiting on a hold nothing releases (§AR-testing.4.1).
 
 use akoe_rpc::request::ReplyRequest;
 use akoe_rpc::{ClientError, ErrorCode};
@@ -13,8 +15,7 @@ use akoe_testkit::{Akoed, FakeAccount};
 use serde_json::{Value, json};
 
 use super::{
-    SUPPLIER, Thread, at, command, daemon, eventually, forge_reply, index_row, records, thread,
-    within,
+    SUPPLIER, Thread, at, command, daemon, forge_reply, index_row, records, thread, within,
 };
 use crate::script::{mail, mailbox};
 
@@ -103,22 +104,30 @@ fn a_reply_identical_to_one_reading_headers_waits_and_joins_what_that_one_was_ad
         command(&fake, json!({ "do": c }));
     }
     let text = "Ten crates, please.";
-    std::thread::scope(|s| {
+    let (read, behind, joined, first, second) = std::thread::scope(|s| {
         let first = s.spawn(reply(&d, &t, text));
-        eventually("the first header read", || {
-            records(&fake, "headers").len() == 1
-        });
+        let read = within(|| records(&fake, "headers").len() == 1);
         let second = s.spawn(reply(&d, &t, text));
-        let behind = within(|| d.log().matches("needs-headers").count() == 2);
+        let behind = read && within(|| d.log().matches("needs-headers").count() == 2);
         command(&fake, json!({"do": "release-headers", "finished": true}));
         let joined = within(|| d.log().contains("op=1 joined"));
         command(&fake, json!({"do": "release", "outcome": "accepted"}));
-        let answers = (first.join().unwrap(), second.join().unwrap());
-        assert!(behind && joined, "behind {behind}, joined {joined}");
-        assert_eq!(answers, (accepted(), accepted()));
+        (read, behind, joined, first.join(), second.join())
     });
+    assert!(read, "timed out waiting for the first header read");
+    assert!(behind && joined, "behind {behind}, joined {joined}");
+    assert_eq!((first.unwrap(), second.unwrap()), (accepted(), accepted()));
     assert_eq!(fake.submissions().unwrap(), 1);
     assert_eq!(records(&fake, "headers").len(), 1, "the second read none");
+}
+
+/// Puts `O1`'s row into the mail index, as a read during the reply's header
+/// read would; a failure is returned, since holds are in place.
+fn index_o1(d: &Akoed) -> Result<(), akoe_store::StoreError> {
+    let mut store = akoe_store::Store::open(&d.store_path("mail-me"))?;
+    let tx = store.begin()?;
+    tx.put_mail_row(&index_row(O1, 1, at("2026-12-01T09:00:00Z")))?;
+    tx.commit()
 }
 
 #[test]
@@ -133,26 +142,22 @@ fn a_header_read_that_does_not_finish_looks_up_again_and_joins_what_was_admitted
         command(&fake, json!({ "do": c }));
     }
     let text = "Ten crates, please.";
-    std::thread::scope(|s| {
+    let (read, indexed, sent, joined, first, second) = std::thread::scope(|s| {
         let first = s.spawn(reply(&d, &t, text));
-        eventually("the first header read", || {
-            records(&fake, "headers").len() == 1
-        });
-        let mut store = akoe_store::Store::open(&d.store_path("mail-me")).unwrap();
-        let tx = store.begin().unwrap();
-        tx.put_mail_row(&index_row(O1, 1, at("2026-12-01T09:00:00Z")))
-            .unwrap();
-        tx.commit().unwrap();
-        drop(store);
+        let read = within(|| records(&fake, "headers").len() == 1);
+        let indexed = index_o1(&d);
         let second = s.spawn(reply(&d, &t, text));
-        let sent = within(|| fake.submissions().unwrap() == 1);
+        let sent = within(|| fake.submissions().is_ok_and(|n| n == 1));
         command(&fake, json!({"do": "release-headers", "finished": false}));
         let joined = within(|| d.log().contains("op=1 joined"));
         command(&fake, json!({"do": "release", "outcome": "accepted"}));
-        let answers = (first.join().unwrap(), second.join().unwrap());
-        assert!(sent && joined, "sent {sent}, joined {joined}");
-        assert_eq!(answers, (accepted(), accepted()), "never nothing sent");
+        (read, indexed, sent, joined, first.join(), second.join())
     });
+    assert!(read, "timed out waiting for the first header read");
+    indexed.unwrap();
+    assert!(sent && joined, "sent {sent}, joined {joined}");
+    let answers = (first.unwrap(), second.unwrap());
+    assert_eq!(answers, (accepted(), accepted()), "never nothing sent");
     assert_eq!(fake.submissions().unwrap(), 1);
     assert_eq!(records(&fake, "headers").len(), 1, "the second read none");
 }
@@ -165,23 +170,22 @@ fn a_header_read_that_does_not_finish_is_refused_as_a_step_now_refuses_it() {
     let t = unindexed(&d, &fake);
     d.start().unwrap();
     command(&fake, json!({"do": "hang-headers"}));
-    std::thread::scope(|s| {
+    let (read, answered, first, other) = std::thread::scope(|s| {
         let first = s.spawn(reply(&d, &t, "Ten crates, please."));
-        eventually("the first header read", || {
-            records(&fake, "headers").len() == 1
-        });
+        let read = within(|| records(&fake, "headers").len() == 1);
         let other = s.spawn(reply(&d, &t, "Twelve crates, please."));
-        let answered = within(|| other.is_finished());
+        let answered = read && within(|| other.is_finished());
         command(&fake, json!({"do": "release-headers", "finished": false}));
-        let answers = (first.join().unwrap(), other.join().unwrap());
-        assert!(
-            answered,
-            "the other reply waited for this one's header read"
-        );
-        let stale = json!({"status": "refused", "note": "mail-me: stale: operation 1 was \
-            accepted: \"Twelve crates, please.\"; nothing sent"});
-        assert_eq!(answers, ((0, stale), accepted()));
+        (read, answered, first.join(), other.join())
     });
+    assert!(read, "timed out waiting for the first header read");
+    assert!(
+        answered,
+        "the other reply waited for this one's header read"
+    );
+    let stale = json!({"status": "refused", "note": "mail-me: stale: operation 1 was \
+        accepted: \"Twelve crates, please.\"; nothing sent"});
+    assert_eq!((first.unwrap(), other.unwrap()), ((0, stale), accepted()));
     assert_eq!(fake.submissions().unwrap(), 1);
 }
 
@@ -197,25 +201,27 @@ fn a_reply_identical_to_one_still_reading_headers_is_never_told_nothing_was_sent
         command(&fake, json!({ "do": c }));
     }
     let text = "Ten crates, please.";
-    std::thread::scope(|s| {
+    let (read, behind, sent, first, second) = std::thread::scope(|s| {
         let first = s.spawn(reply(&d, &t, text));
-        eventually("the first header read", || {
-            records(&fake, "headers").len() == 1
-        });
+        let read = within(|| records(&fake, "headers").len() == 1);
         let second = s.spawn(reply(&d, &t, text));
-        let behind = within(|| d.log().matches("needs-headers").count() == 2);
+        let behind = read && within(|| d.log().matches("needs-headers").count() == 2);
         command(&fake, json!({"do": "release-headers", "finished": false}));
-        let first = first.join().unwrap();
         command(&fake, json!({"do": "release-headers", "finished": true}));
-        let sent = within(|| fake.submissions().unwrap() == 1);
+        let sent = within(|| fake.submissions().is_ok_and(|n| n == 1));
         command(&fake, json!({"do": "release", "outcome": "accepted"}));
-        let second = second.join().unwrap();
-        assert!(behind && sent, "behind {behind}, sent {sent}");
-        let unavailable = json!({"stdout": "", "stderr": "mail-me: cannot vouch: the newest \
-            message's headers were not read, and an identical request reads them now; ask \
-            again\n"});
-        assert_eq!(first, (1, unavailable), "ephor keeps the send pending");
-        assert_eq!(second, accepted());
+        (read, behind, sent, first.join(), second.join())
     });
+    assert!(read, "timed out waiting for the first header read");
+    assert!(behind && sent, "behind {behind}, sent {sent}");
+    let unavailable = json!({"stdout": "", "stderr": "mail-me: cannot vouch: the newest \
+        message's headers were not read, and an identical request reads them now; ask \
+        again\n"});
+    assert_eq!(
+        first.unwrap(),
+        (1, unavailable),
+        "ephor keeps the send pending"
+    );
+    assert_eq!(second.unwrap(), accepted());
     assert_eq!(fake.submissions().unwrap(), 1);
 }
