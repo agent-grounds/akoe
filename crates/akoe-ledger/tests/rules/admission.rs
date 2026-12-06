@@ -5,7 +5,7 @@
 use akoe_ledger::{Admission, Asked};
 use akoe_model::{AccountUuid, CalendarDate, Generation, Outcome};
 
-use crate::fixtures::{Harness, answered, assert_accepted, refused, reply, send, wa_me};
+use crate::fixtures::{Harness, answered, assert_accepted, chat_send, refused, reply, send, wa_me};
 use crate::world::t;
 
 /// §AR-testing.2's second example and §AR-ledger.2's: operation 7 accepted,
@@ -34,6 +34,34 @@ async fn the_lookup_runs_before_the_lease() {
         "cannot vouch it has seen the newest messages"
     );
     assert_eq!(h.attempts(), before);
+}
+
+/// §FS-sending.5.6.1: a new chat send on a keeper without its lease is
+/// refused like a reply, to a contact whose stream Akoe lacks as to one it
+/// has, and nothing is written or sent; with the lease back the same send is
+/// admitted.
+#[tokio::test]
+async fn a_new_chat_send_without_the_lease_is_refused() {
+    let mut h = Harness::new(wa_me(false));
+    let bo = h.store.stream("15550143@s.whatsapp.net");
+    let conversations = h.store.state.conversations.len();
+    let to_ana = chat_send("lead-1", "15550142@s.whatsapp.net", "Lunch at 1?");
+    let to_bo = chat_send("lead-2", "15550143@s.whatsapp.net", "Lunch at 1?");
+    for request in [&to_ana, &to_bo] {
+        assert_eq!(
+            refused(h.press(request).await),
+            "cannot vouch it has seen the newest messages"
+        );
+    }
+    assert_eq!(h.store.state.conversations.len(), conversations);
+    assert!(h.store.state.operations.is_empty());
+    assert_eq!(h.store.commits, 0);
+    assert_eq!(h.attempts(), 0);
+    h.account.lease_held = true;
+    assert_accepted(h.press(&to_ana).await, 1, true);
+    assert_accepted(h.press(&to_bo).await, 2, true);
+    assert_eq!(h.store.op(2).conversation, bo);
+    assert_eq!(h.attempts(), 2);
 }
 
 /// §FS-record.2.3's example: a restored account no person has released holds

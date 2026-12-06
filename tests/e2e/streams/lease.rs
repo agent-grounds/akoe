@@ -2,13 +2,15 @@
 //! receiving session by the network's own answer and a completed sync, and
 //! lost past the account's maximum age, when the session ends, and across a
 //! restart; without it `akoe-forge` fails as unable to vouch, which ephor
-//! shows as stale rows (§FS-record.3.2, §FS-record.3.3, §FS-record.3.7).
+//! shows as stale rows (§FS-record.3.2, §FS-record.3.3, §FS-record.3.7),
+//! and a new chat send through `akoe send --to` is refused, nothing sent
+//! (§FS-sending.5.6.1).
 
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::fixture::{ANA, ana_chat, chat};
+use super::fixture::{ANA, ANA_CHAT, ana_chat, chat};
 use super::keeper::{Failed, Keeper, account};
 
 /// The failure of a source that cannot vouch: exit 1, one line naming the
@@ -95,4 +97,43 @@ fn a_cut_connection_fails_the_source_until_a_new_session_catches_up() {
     k.lease();
     k.sync();
     k.until(|a| a.is_empty());
+}
+
+#[test]
+fn a_new_chat_send_is_refused_until_the_session_catches_up() {
+    // §FS-sending.5.6.1: the stream may hold a message Akoe has not received.
+    let k = Keeper::start(&account("all", "senders = [\"rhei\"]\n"));
+    let body = k.d.home().join("lunch.txt");
+    std::fs::write(&body, "Lunch at 1?").unwrap();
+    let body = body.to_str().unwrap();
+    let send = || {
+        k.akoe(&[
+            "send",
+            "--account",
+            "wa-me",
+            "--as",
+            "rhei",
+            "--key",
+            "lunch-1",
+            "--to",
+            ANA_CHAT,
+            "--body-file",
+            body,
+        ])
+    };
+    let (code, out, err) = send();
+    assert_eq!((code, out.as_str()), (4, ""), "{err}");
+    assert_eq!(
+        err.trim(),
+        "wa-me: cannot vouch it has seen the newest messages"
+    );
+    assert_eq!(k.fake.submissions().unwrap(), 0);
+    k.lease();
+    k.sync();
+    k.until(|a| a.is_empty());
+    let (code, out, err) = send();
+    assert_eq!(code, 0, "{out}{err}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["outcome"], json!("accepted"), "{answer}");
+    assert_eq!(k.fake.submissions().unwrap(), 1);
 }

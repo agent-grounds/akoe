@@ -125,6 +125,22 @@ pub fn send(key: &str, body: &str) -> Request {
     }
 }
 
+/// A chat send under `key` to the stream `to`, as `akoe send --to` asks on a
+/// keeper: no subject, no label.
+pub fn chat_send(key: &str, to: &str, body: &str) -> Request {
+    let mut request = send(key, body);
+    if let Asked::Send {
+        payload, stream, ..
+    } = &mut request.asked
+    {
+        payload.to = vec![to.into()];
+        payload.subject = None;
+        payload.label = None;
+        *stream = Some(to.parse().unwrap());
+    }
+    request
+}
+
 /// One account's store and scripted network.
 pub struct Harness {
     pub store: MemoryStore,
