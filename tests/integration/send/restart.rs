@@ -3,14 +3,18 @@
 //! it was, answered as not restarted or not restored, and a later `reload`
 //! restarts it; while it is out, a request for it is answered `unavailable`,
 //! restarting, never not-found, and a reply through `akoe-forge` exits
-//! non-zero, never `refused`, as on an account whose store did not reopen; and
-//! `backup` waits for the restart rather than skip the account
-//! (§AR-overview.5.1, §AR-ledger.3, §AR-rpc.3, §AR-forge.3).
+//! non-zero, never `refused`, as on an account whose store did not reopen;
+//! `status` and `config-show` still list it, and `attention` fails rather than
+//! leave its items out; and `backup` waits for the restart rather than skip
+//! the account (§AR-overview.5.1, §AR-ledger.3, §AR-rpc.3, §AR-rpc.2.4,
+//! §AR-forge.3).
 
 use std::time::Duration;
 
 use akoe_model::{OperationNumber, Outcome};
-use akoe_rpc::request::{ReloadRequest, ReplyRequest, SendRequest, StatusRequest};
+use akoe_rpc::request::{
+    AttentionRequest, ConfigShowRequest, ReloadRequest, ReplyRequest, SendRequest, StatusRequest,
+};
 use akoe_rpc::{ClientError, ErrorCode};
 use serde_json::json;
 
@@ -232,4 +236,62 @@ fn a_reply_replayed_on_an_account_whose_store_did_not_reopen_is_never_refused() 
     assert_eq!(reloaded.status.code(), Some(0), "{reloaded:?}");
     assert_eq!(forge(&d, &t.target(), text), accepted);
     assert_eq!(fake.submissions().unwrap(), 1);
+}
+
+#[test]
+fn an_account_out_for_its_restart_stays_in_every_view() {
+    // §AR-overview.5.1: status and config-show still list it, as restarting, and
+    // attention fails rather than answer a list without its items, which would end the row.
+    let (mut d, fake) = daemon();
+    d.start_with(&[("AKOE_RESTART_WAIT_MS", "6000")]).unwrap();
+    command(
+        &fake,
+        json!({"do": "unknown", "why": "the session timed out"}),
+    );
+    let unknown = d.client().call(request("lead-0")).unwrap();
+    assert_eq!(unknown.outcome, Outcome::Unknown);
+    let listed = d.client().call(AttentionRequest {}).unwrap();
+    assert_eq!(listed.items.len(), 1, "{listed:?}");
+    command(&fake, json!({"do": "hang"}));
+    let first = {
+        let c = d.client();
+        std::thread::spawn(move || c.call(request("lead-1")))
+    };
+    eventually("the submission", || fake.submissions().unwrap() == 2);
+    edit_mail_me(&d);
+    let reload = {
+        let c = d.client().with_timeout(Duration::from_secs(30));
+        std::thread::spawn(move || c.call(ReloadRequest {}))
+    };
+    eventually("restarting", || {
+        let out = d
+            .akoe(&["operation", "--account", "mail-me", "1"], None)
+            .unwrap();
+        out.status.code() == Some(4) && String::from_utf8_lossy(&out.stderr).contains("restarting")
+    });
+    match d.client().call(AttentionRequest {}) {
+        Err(ClientError::Rpc(e)) => {
+            assert_eq!(e.code, ErrorCode::Unavailable, "{e:?}");
+            assert_eq!(
+                e.message,
+                "mail-me: cannot vouch: the account is restarting; ask again"
+            );
+        }
+        other => panic!("never a list without mail-me's items: {other:?}"),
+    }
+    let status = d.client().call(StatusRequest {}).unwrap();
+    assert_eq!(status.accounts.len(), 1, "{status:?}");
+    assert!(!status.accounts[0].vouches, "{status:?}");
+    assert_eq!(
+        status.accounts[0].why_not.as_deref(),
+        Some("the account is restarting; ask again")
+    );
+    let shown = d.client().call(ConfigShowRequest {}).unwrap();
+    assert_eq!(shown.accounts.len(), 1, "{shown:?}");
+    assert_eq!(shown.accounts[0].account.as_str(), "mail-me");
+    command(&fake, json!({"do": "release", "outcome": "accepted"}));
+    first.join().unwrap().unwrap();
+    let _ = reload.join().unwrap();
+    let listed = d.client().call(AttentionRequest {}).unwrap();
+    assert_eq!(listed.items.len(), 1, "op 1 is listed again: {listed:?}");
 }

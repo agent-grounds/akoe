@@ -185,7 +185,11 @@ a receipt, a release or the clearing of a pairing or quota trouble took one off
 
 No merge is listed: a merge asks nothing of the person, and `thread` and the
 diagnostics hold every one. An empty list means there is no row. No item
-carries a message's words.
+carries a message's words. While an account is out for its restart its items
+cannot be read, so `attention` fails `unavailable`, `<account>: cannot vouch:
+the account is restarting; ask again`, rather than answer a list without them,
+which would end the row; ephor keeps a row whose refresh failed as it last read
+it ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), reading 2026-12-07).
 
 A reply's ephor row is the provider name of the source whose scope holds the
 unit the operation answered, the one its row records ([§AR-store.3](AR-store.md#3-the-ledger-tables)), from

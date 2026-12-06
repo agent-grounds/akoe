@@ -261,7 +261,11 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
   configuration is put back in place, an account taken out is answered
   `unavailable`, restarting (reading 2026-12-07), and `backup` takes the
   same lock as `reload` and `restore`, so it never copies while an account is
-  out. Nothing
+  out. Every view that lists the accounts still lists it (reading
+  2026-12-07): `status` says it does not vouch, `the account is restarting;
+  ask again`; `config-show` answers what its file declares; and `attention`
+  fails `unavailable`, naming it, since its items cannot be read and a list
+  without them would end the row ([§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)). Nothing
   holds an account's actor while it waits on a person or on another account:
   `pair` reaches the account by name for each visit, and takes it again under
   that lock once the person confirms, and the follow-up timer holds only the

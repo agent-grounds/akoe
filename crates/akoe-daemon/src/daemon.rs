@@ -43,6 +43,10 @@ struct State {
     unopened: Vec<Unopened>,
 }
 
+/// Why an account out for its restart cannot answer, without its name
+/// (§AR-overview.5.1).
+pub const RESTARTING: &str = "the account is restarting; ask again";
+
 /// An account the configuration names whose store did not open again at a
 /// `reload` or a `restore`. It stays declared, with no actor, until a later
 /// `reload` opens it: every request for it is `unavailable` naming why, and
@@ -74,6 +78,9 @@ pub enum Seat {
     Open(AccountHandle),
     /// Its store did not open.
     Unopened(Box<Unopened>),
+    /// It is out for a restart by `reload` or `restore`, as the configuration
+    /// declares it; every view still lists it (§AR-overview.5.1).
+    Out(Box<akoe_config::Account>),
 }
 
 impl Daemon {
@@ -138,8 +145,8 @@ impl Daemon {
             .collect()
     }
 
-    /// Every account the configuration names, in its order, with its actor or
-    /// why its store did not open; one out for a restart is in neither.
+    /// Every account the configuration names, in its order, with its actor,
+    /// why its store did not open, or that it is out for a restart.
     pub fn seats(&self) -> Vec<Seat> {
         let state = self.state();
         let mut seats = Vec::with_capacity(state.config.accounts.len());
@@ -156,6 +163,8 @@ impl Daemon {
                 .find(|u| u.account.name == account.name)
             {
                 seats.push(Seat::Unopened(Box::new(u.clone())));
+            } else if state.out.contains(&account.name) {
+                seats.push(Seat::Out(Box::new(account.clone())));
             }
         }
         seats
@@ -167,7 +176,7 @@ impl Daemon {
             .into_iter()
             .filter_map(|s| match s {
                 Seat::Unopened(u) => Some(*u),
-                Seat::Open(_) => None,
+                Seat::Open(_) | Seat::Out(_) => None,
             })
             .collect()
     }
@@ -183,7 +192,7 @@ impl Daemon {
         if state.out.contains(name) {
             return Err(RpcError::new(
                 ErrorCode::Unavailable,
-                "cannot vouch: the account is restarting; ask again",
+                format!("cannot vouch: {RESTARTING}"),
             ));
         }
         if let Some(u) = state.unopened.iter().find(|u| &u.account.name == name) {

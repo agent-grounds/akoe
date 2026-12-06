@@ -933,7 +933,10 @@ Source: V-A07, V-A16, V-A21, matters V-A03, matters V-A05, matters V-A14, matter
   reply to it through `akoe-forge` exits non-zero, never `refused`
   ([§FS-interfaces.3.2](FS-interfaces.md#32-reply), reading 2026-12-07), and
   `akoe backup` waits for the restart to end rather than leave the account
-  out of the copy. A person answering `akoe pair`'s questions holds up no
+  out of the copy. Meanwhile `akoe status` and `akoe config show` still
+  report it, `akoe status` saying it does not vouch, `the account is
+  restarting; ask again`, and `akoe attention` fails, naming it, rather than
+  leave its items out ([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), reading 2026-12-07). A person answering `akoe pair`'s questions holds up no
   `reload`, `restore` or `backup`.
 - `akoe status` says a keeper vouches while it holds its lease and no gap is
   unacknowledged. A reader vouches only by a read that completes during a
@@ -993,6 +996,12 @@ names. It is `akoe`, not `akoe-forge`, which keeps its four subcommands
   diagnostics.
 - **Nothing listed, no row.** The answer then carries no matter, and ephor shows
   none. A later trouble brings the same key back, first seen anew.
+- **An account out for its restart.** While `akoe reload` or `akoe restore`
+  restarts an account, its items cannot be read, so `akoe attention` fails,
+  naming it, rather than answer a list without them, which would end the row
+  (reading 2026-12-07). ephor keeps the row through a failed refresh as it last
+  read it (its FS-006-project-interface.4), so the row neither leaves nor comes
+  back first seen anew.
 - **Time, title and state.** The matter's `time` changes only when an item joins
   or leaves the list, so a refresh with nothing new does not read as moved. Its
   title gives the count of what needs the person and the first such item's
@@ -1037,7 +1046,7 @@ else is listed, so the next refresh shows no row, and the merge is still in
 asks for the owner, and the `me` row's `fallback_sources` would not have placed
 it.
 
-Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A17, matters ruling V-D03; ephor's FS-006-project-interface.4 and FS-008-attribution.3 (2026-12-05); settled 2026-12-05; reading where matters is silent: a restore's hold is an active incident that blocks every send, so the row lists it, as V-C13 requires something to ask while a send is held.
+Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A17, matters ruling V-D03; ephor's FS-006-project-interface.4 and FS-008-attribution.3 (2026-12-05); settled 2026-12-05; reading where matters is silent: a restore's hold is an active incident that blocks every send, so the row lists it, as V-C13 requires something to ask while a send is held; reading 2026-12-07: an account out for its restart fails the answer rather than drop its items, since ephor keeps a row through a failed refresh.
 
 ### 8.1 The title's words, and a run at a terminal
 

@@ -8,8 +8,8 @@
 //! unknown (§FS-names.3.1), its allowed senders and `replies`, what its
 //! network cannot report, stated in words from the adapter's facts
 //! (§FS-record.6.3), and every acknowledged gap, listed for good
-//! (§FS-record.3.4); an account whose store did not open answers what its file
-//! declares (§AR-overview.5.1). `config-sources` answers the printer's proposal
+//! (§FS-record.3.4); an account whose store did not open, or one out for its
+//! restart, answers what its file declares (§AR-overview.5.1). `config-sources` answers the printer's proposal
 //! (`akoe-config`) with the rooms each account's record has seen.
 
 use akoe_model::scope::RoomMode;
@@ -34,12 +34,13 @@ pub async fn config_show(ctx: &Ctx, _req: ConfigShowRequest) -> Result<ConfigSho
         accounts.push(match seat {
             Seat::Open(account) => account.run(show).await??,
             Seat::Unopened(u) => declared(&u.account),
+            Seat::Out(account) => declared(&account),
         });
     }
     Ok(ConfigShowAnswer { accounts })
 }
 
-/// What the file of an account whose store did not open declares, with
+/// What the file of an account whose store is not open declares, with
 /// nothing its record would add (§AR-overview.5.1).
 fn declared(account: &akoe_config::Account) -> AccountConfig {
     AccountConfig {
