@@ -247,7 +247,10 @@ does not show whole:
 
 **Example.** `tests/e2e/sending_five_cases.rs` cites [§FS-sending.6](../functional-spec/FS-sending.md#6-the-five-cases) and plays
 cases (a) to (e) with the exact JSON ephor sends, counting the fake network's
-submissions.
+submissions. `tests/e2e/mail/five_cases.rs` plays them again on the real mail
+adapter against the test kit's IMAP and SMTP servers, counting each `MAIL FROM`
+in the SMTP server's log, and `tests/e2e/mail/generation.rs` refuses a draft
+older than a reply the owner sent from the phone, naming it ([§FS-sending.4](../functional-spec/FS-sending.md#4-the-thread-generation)).
 
 **Example.** `tests/e2e/gap_acknowledged.rs`, a state proof, cites
 [§FS-record.3.4](../functional-spec/FS-record.md#34-gaps). The fake keeper reports a gap from 2026-12-01T08:00Z, and
