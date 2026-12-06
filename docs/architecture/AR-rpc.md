@@ -169,7 +169,10 @@ a receipt, a release or the clearing of a pairing or quota trouble took one off
 did not, and a `reload` that fails to open it again lists nothing new; the
 moment a `reload` or a `restore` opens it, or it leaves the configuration, takes
 its item off, and so does the moment a `reload` drops an account whose record
-listed anything. `akoed` keeps those moments while it runs, so after a restart
+listed anything; the moment a `reload` adds an account whose record lists
+anything puts its items on, since the times its record keeps may be older
+than the moment they left, which the person may have read (reading
+2026-12-07). `akoed` keeps those moments while it runs, so after a restart
 the time falls back to the newest the records keep, never later than the one
 answered before. The items are:
 

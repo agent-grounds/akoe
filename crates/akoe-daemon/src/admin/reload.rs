@@ -27,11 +27,11 @@ use akoe_rpc::answer_admin::ReloadAnswer;
 use akoe_rpc::request::ReloadRequest;
 
 use super::{RESHAPE, refused, restart_wait, still_busy};
-use crate::actor;
 use crate::daemon::{Daemon, Unopened, stopping};
 use crate::log::Line;
 use crate::server::Ctx;
 use crate::startup;
+use crate::{actor, read};
 
 /// `reload`: apply a changed configuration (§AR-rpc.2).
 pub async fn reload(ctx: &Ctx, _req: ReloadRequest) -> Result<ReloadAnswer, RpcError> {
@@ -85,12 +85,13 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
         .collect();
     let (mut started, mut failed, mut unopened) = (Vec::new(), Vec::new(), Vec::new());
     let mut busy: Vec<AccountName> = Vec::new();
-    let mut left = false;
+    // An item joined or left at a time no record keeps (§AR-rpc.2.4).
+    let mut moved = false;
     for actor in daemon.take(&out)? {
         let name = actor.handle.name().clone();
         match actor.stop_within(restart_wait()).await {
             // A dropped account's items leave the list with it (§AR-rpc.2.4).
-            Ok(listed) => left |= listed && answer.stopped.contains(&name),
+            Ok(listed) => moved |= listed && answer.stopped.contains(&name),
             Err(running) => {
                 failed.push(still_busy(&name, "restarted"));
                 busy.push(name);
@@ -109,7 +110,11 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
             daemon.clock(),
             daemon.kill(),
         ) {
-            Ok(ctx) => started.push(actor::spawn(ctx, daemon.stop_signal())),
+            Ok(mut ctx) => {
+                // An added account's items join the list, at times its record kept before.
+                moved |= answer.started.contains(name) && read::lists_anything(&mut ctx);
+                started.push(actor::spawn(ctx, daemon.stop_signal()));
+            }
             Err(e) => {
                 failed.push(e.to_string());
                 unopened.push(Unopened {
@@ -137,10 +142,7 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
             None => installed.accounts.push(before.clone()),
         }
     }
-    if left {
-        daemon.note_left();
-    }
-    let Ok(gone) = daemon.install(installed, started, unopened) else {
+    let Ok(gone) = daemon.install(installed, started, unopened, moved) else {
         // Each actor it opened is stopping, and ends once let go (§AR-overview.5.1).
         return Err(stopping(
             "the configuration was not put in place, and its next start loads it",

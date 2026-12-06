@@ -196,7 +196,7 @@ async fn take_in_place(
         None => return Err(RpcError::internal("the paired account no longer runs")),
     }
     let owner = next.owner_identities(Network::Mail);
-    let Ok(left) = ctx.daemon.install(next, Vec::new(), Vec::new()) else {
+    let Ok(left) = ctx.daemon.install(next, Vec::new(), Vec::new(), false) else {
         return Err(crate::daemon::stopping(
             "the account's file and secret are written, and its next start uses them",
         ));

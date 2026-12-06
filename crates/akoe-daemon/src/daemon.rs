@@ -51,10 +51,10 @@ struct State {
     stopping: bool,
     /// The accounts the configuration names whose store did not open.
     unopened: Vec<Unopened>,
-    /// When an item last left `attention`'s list at a time no record keeps:
-    /// an account whose store did not open was opened or dropped, or an
-    /// account with items was dropped (§AR-rpc.2.4).
-    left_at: Option<Timestamp>,
+    /// When an item last joined or left `attention`'s list at a time no
+    /// record keeps: an account whose store did not open was opened or
+    /// dropped, or an account with items was dropped or added (§AR-rpc.2.4).
+    moved_at: Option<Timestamp>,
 }
 
 /// Why an account out for its restart cannot answer, without its name
@@ -129,7 +129,7 @@ impl Daemon {
                 out: Vec::new(),
                 stopping: false,
                 unopened: Vec::new(),
-                left_at: None,
+                moved_at: None,
             }),
         }))
     }
@@ -279,15 +279,19 @@ impl Daemon {
     /// store did not open just now; an account named before as not open, and
     /// still with no actor, stays so, from when it first did not open, and one
     /// that opened or left the configuration takes its item off the list now
-    /// (§AR-rpc.2.4). Hands back every actor the configuration no longer
-    /// names, for the caller to stop. Once the stop has begun it puts nothing
-    /// in place, every account staying out, and hands `started` back as the
-    /// error, each actor already stopping (§AR-overview.5.1).
+    /// (§AR-rpc.2.4); `moved` says an item joined or left otherwise, as with
+    /// an account added or dropped whose record lists any, and moves the
+    /// list's time with the change itself. Hands back every actor the
+    /// configuration no longer names, for the caller to stop. Once the stop
+    /// has begun it puts nothing in place, every account staying out, and
+    /// hands `started` back as the error, each actor already stopping
+    /// (§AR-overview.5.1).
     pub fn install(
         &self,
         config: Config,
         started: Vec<Running>,
         unopened: Vec<Unopened>,
+        moved: bool,
     ) -> Result<Vec<Running>, Vec<Running>> {
         let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
         if state.stopping {
@@ -316,11 +320,12 @@ impl Daemon {
                 });
             }
         }
-        if before
-            .iter()
-            .any(|b| !closed.iter().any(|c| c.account.name == b.account.name))
+        if moved
+            || before
+                .iter()
+                .any(|b| !closed.iter().any(|c| c.account.name == b.account.name))
         {
-            state.left_at = Some(self.0.clock.now());
+            state.moved_at = Some(self.0.clock.now());
         }
         state.accounts = ordered;
         state.unopened = closed;
@@ -329,16 +334,10 @@ impl Daemon {
         Ok(pool)
     }
 
-    /// Notes that an item left `attention`'s list just now at a time no
-    /// record keeps, as when an account with items is dropped (§AR-rpc.2.4).
-    pub fn note_left(&self) {
-        let mut state = self.0.state.write().unwrap_or_else(PoisonError::into_inner);
-        state.left_at = Some(self.0.clock.now());
-    }
-
-    /// When an item last left `attention`'s list at a time no record keeps.
-    pub fn left_at(&self) -> Option<Timestamp> {
-        self.state().left_at
+    /// When an item last joined or left `attention`'s list at a time no
+    /// record keeps.
+    pub fn moved_at(&self) -> Option<Timestamp> {
+        self.state().moved_at
     }
 
     /// Begins `akoed`'s stop: tells every actor, whether in place or held by

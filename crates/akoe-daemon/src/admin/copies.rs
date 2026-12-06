@@ -128,7 +128,7 @@ pub async fn restore(ctx: &Ctx, req: RestoreRequest) -> Result<FilesAnswer, RpcE
             }
         }
     }
-    let Ok(left) = daemon.install((*config).clone(), started, unopened) else {
+    let Ok(left) = daemon.install((*config).clone(), started, unopened, false) else {
         return Err(stopping(
             "what the restore put in place its next start opens",
         ));
