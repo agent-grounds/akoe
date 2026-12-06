@@ -14,12 +14,12 @@ use serde_json::json;
 use super::{MAIN, SUPPLIER, eventually, forge_reply, forge_request, observe, thread};
 
 /// `mail-me` on the peers: a real adapter, trusting the test CA.
-struct World {
-    d: Akoed,
-    peers: Served,
+pub(super) struct World {
+    pub(super) d: Akoed,
+    pub(super) peers: Served,
 }
 
-fn world(imap: ImapConfig) -> World {
+pub(super) fn world(imap: ImapConfig) -> World {
     let gmail = if imap.gmail { "gmail = true\n" } else { "" };
     let peers = Served::start(imap, SmtpConfig::default());
     for (folder, validity) in [("INBOX", 7), ("Archive", 8), ("Sent", 9)] {

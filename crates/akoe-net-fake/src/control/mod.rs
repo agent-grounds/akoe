@@ -89,6 +89,12 @@ pub enum Command {
         /// timed out would.
         finished: bool,
     },
+    /// The next follow-up, such as a Sent filing, waits until a
+    /// `release-follow-up`, as at a server that never answers, then goes on
+    /// to its result.
+    HangFollowUp,
+    /// Lets the oldest held follow-up go on.
+    ReleaseFollowUp,
     /// The next follow-up, such as a Sent filing, fails and may be tried
     /// again.
     FollowUpFails {

@@ -30,6 +30,7 @@ pub struct Control {
     hangs: VecDeque<Release<Attempt>>,
     read_hangs: VecDeque<Release<()>>,
     header_hangs: VecDeque<Release<bool>>,
+    follow_up_hangs: VecDeque<Release<()>>,
 }
 
 impl Control {
@@ -41,6 +42,7 @@ impl Control {
             hangs: VecDeque::new(),
             read_hangs: VecDeque::new(),
             header_hangs: VecDeque::new(),
+            follow_up_hangs: VecDeque::new(),
         }
     }
 
@@ -133,6 +135,12 @@ impl Script {
             Command::ReleaseHeaders { finished } => {
                 control.header_hangs.pop_front()?.release(finished)
             }
+            Command::HangFollowUp => {
+                let (h, r) = hold();
+                self.follow_up_holds.push_back(h);
+                control.follow_up_hangs.push_back(r);
+            }
+            Command::ReleaseFollowUp => control.follow_up_hangs.pop_front()?.go(),
             Command::FollowUpFails { why } => self.follow_ups.push_back(Err(Transient(why))),
             Command::Settle { answer } => self.settles.push_back(match answer {
                 SettleAnswer::Settled => Settle::Settled,

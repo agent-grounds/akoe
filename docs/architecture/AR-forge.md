@@ -155,7 +155,9 @@ means nothing was sent, which is all ephor's `refused` may mean (its
 FS-005-dispatch.13.3). Only an unreachable `akoed` (exit 69), a malformed
 request, a `not-found` whose `of` is `account` or `source`, or an account
 `unavailable`, out for a restart or with no open store (reading 2026-12-07),
-each of which leaves no ledger to look in, `wrong-socket` and `internal` (exit
+each of which leaves no ledger to look in, or a reply `unavailable` because
+an identical one still fetches the newest message's headers, which may yet be
+sent ([§AR-networks.4](AR-networks.md#4-mail), reading 2026-12-07), `wrong-socket` and `internal` (exit
 70) stay non-zero; ephor
 reads such an exit as uncertainty and keeps the send pending. Every note names
 the operation, what moved, or the account's reason, so the person knows where

@@ -12,7 +12,9 @@
 //! leaves the others answering (§FS-interfaces.2.1). Every actor watches
 //! `akoed`'s stop: it drops the visit it is in, such as a read of the network,
 //! records each outcome it holds, and from then on runs only what finishes
-//! without waiting, such as an attempt's record (§AR-ledger.3.1).
+//! without waiting, such as an attempt's record; a visit is run that far
+//! before the stop is looked at, so one taken in just as the stop began is
+//! not dropped unrun (§AR-ledger.3.1).
 
 mod context;
 
@@ -231,15 +233,10 @@ pub fn spawn(mut ctx: AccountCtx, mut stop: StopSignal) -> Running {
                 None => false,
                 // Only what finishes without waiting, such as an attempt's record (§AR-ledger.3.1).
                 Some(job) if stopping => {
-                    once(job(&mut ctx)).await;
+                    once(job(&mut ctx).as_mut()).await;
                     true
                 }
-                Some(job) => tokio::select! {
-                    biased;
-                    // The visit in flight, a read of the network or a settle, is dropped.
-                    () = stop_begun(&mut stop) => false,
-                    () = job(&mut ctx) => true,
-                },
+                Some(job) => serve(job(&mut ctx), &mut stop).await,
             };
             if !ran && !stopping {
                 stopping = true;
@@ -259,16 +256,63 @@ pub fn spawn(mut ctx: AccountCtx, mut stop: StopSignal) -> Running {
     Running { handle, task }
 }
 
+/// Runs a visit taken in before the stop began, and answers whether it
+/// finished. It runs first as far as it goes without waiting, as one taken in
+/// after the stop does, so a visit taken in just as the stop began, such as an
+/// attempt's record, is never dropped unrun; the visit in flight after that,
+/// a read of the network or a settle, is dropped once the stop begins
+/// (§AR-ledger.3.1).
+async fn serve(mut job: BoxFuture<'_, ()>, stop: &mut StopSignal) -> bool {
+    if once(job.as_mut()).await {
+        return true;
+    }
+    tokio::select! {
+        biased;
+        () = stop_begun(stop) => false,
+        () = job => true,
+    }
+}
+
 /// Resolves once `akoed`'s stop has begun, or its daemon is gone.
 async fn stop_begun(stop: &mut StopSignal) {
     let _ = stop.wait_for(|s| *s).await;
 }
 
-/// Runs `job` as far as it goes without waiting, and drops it there.
-async fn once(mut job: BoxFuture<'_, ()>) {
-    std::future::poll_fn(|cx| {
-        let _ = job.as_mut().poll(cx);
-        Poll::Ready(())
-    })
-    .await;
+/// Runs `job` as far as it goes without waiting, and answers whether it
+/// finished; one that did not is dropped there by its owner.
+async fn once(mut job: Pin<&mut (dyn Future<Output = ()> + Send + '_)>) -> bool {
+    std::future::poll_fn(|cx| Poll::Ready(job.as_mut().poll(cx).is_ready())).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    /// A visit that notes its first poll, then finishes or waits for good.
+    fn noting(polled: &Arc<AtomicBool>, finishes: bool) -> BoxFuture<'static, ()> {
+        let polled = Arc::clone(polled);
+        Box::pin(async move {
+            polled.store(true, Ordering::SeqCst);
+            if !finishes {
+                std::future::pending::<()>().await;
+            }
+        })
+    }
+
+    #[tokio::test]
+    async fn a_visit_taken_in_as_the_stop_begins_runs_as_far_as_it_goes_without_waiting() {
+        // §AR-ledger.3.1: an attempt's record the actor took in just as the stop began is
+        // run, not dropped unpolled, so its outcome is recorded; one that waits is dropped.
+        let (begun, mut stop) = watch::channel(false);
+        begun.send_replace(true);
+        let polled = Arc::new(AtomicBool::new(false));
+        assert!(serve(noting(&polled, true), &mut stop).await);
+        assert!(polled.load(Ordering::SeqCst));
+        let polled = Arc::new(AtomicBool::new(false));
+        assert!(!serve(noting(&polled, false), &mut stop).await);
+        assert!(polled.load(Ordering::SeqCst), "as far as it goes");
+    }
 }

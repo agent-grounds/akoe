@@ -55,6 +55,8 @@ pub struct Script {
     pub settles: VecDeque<Settle>,
     /// The next follow-ups' results, in order.
     pub follow_ups: VecDeque<Result<(), Transient>>,
+    /// Gates the next follow-ups wait at before their result.
+    pub follow_up_holds: VecDeque<Hold<()>>,
     /// The events the next keeper session commits as they are.
     pub keeper_events: VecDeque<KeeperEvent>,
     /// The steps keeper sessions play after `keeper_events`; a `Disconnect`
@@ -115,6 +117,7 @@ impl Script {
             render_refusals: VecDeque::new(),
             settles: VecDeque::new(),
             follow_ups: VecDeque::new(),
+            follow_up_holds: VecDeque::new(),
             keeper_events: VecDeque::new(),
             keeper_steps: VecDeque::new(),
             keep_open: false,

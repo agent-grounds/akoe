@@ -99,6 +99,24 @@ pub enum Seat {
     Out(Box<akoe_config::Account>),
 }
 
+/// The actor of the account `name` in `state`, as [`Daemon::account`]
+/// answers it.
+fn account_in(state: &State, name: &AccountName) -> Result<AccountHandle, RpcError> {
+    if let Some(r) = state.accounts.iter().find(|r| r.handle.name() == name) {
+        return Ok(r.handle.clone());
+    }
+    if state.out.contains(name) {
+        return Err(RpcError::new(
+            ErrorCode::Unavailable,
+            format!("cannot vouch: {RESTARTING}"),
+        ));
+    }
+    if let Some(u) = state.unopened.iter().find(|u| &u.account.name == name) {
+        return Err(u.unavailable());
+    }
+    Err(RpcError::not_found(NotFoundOf::Account, name))
+}
+
 /// What a `reload`, `restore`, pairing or `backup` is answered once
 /// `akoed`'s stop has begun; `done` says what it did before.
 pub fn stopping(done: &str) -> RpcError {
@@ -229,20 +247,20 @@ impl Daemon {
     /// now, and is asked again, and one whose store did not open is
     /// unavailable until a `reload` opens it.
     pub fn account(&self, name: &AccountName) -> Result<AccountHandle, RpcError> {
+        account_in(&self.state(), name)
+    }
+
+    /// The actor of the account `name`, for what changes the account in
+    /// place, such as a pairing: as [`Self::account`], but `unavailable`,
+    /// `akoed is stopping; nothing changed`, once the stop has begun, which
+    /// takes every account out for good rather than for a restart
+    /// (§AR-overview.5.1).
+    pub fn to_change(&self, name: &AccountName) -> Result<AccountHandle, RpcError> {
         let state = self.state();
-        if let Some(r) = state.accounts.iter().find(|r| r.handle.name() == name) {
-            return Ok(r.handle.clone());
+        if state.stopping {
+            return Err(stopping("nothing changed"));
         }
-        if state.out.contains(name) {
-            return Err(RpcError::new(
-                ErrorCode::Unavailable,
-                format!("cannot vouch: {RESTARTING}"),
-            ));
-        }
-        if let Some(u) = state.unopened.iter().find(|u| &u.account.name == name) {
-            return Err(u.unavailable());
-        }
-        Err(RpcError::not_found(NotFoundOf::Account, name))
+        account_in(&state, name)
     }
 
     /// The account and source a provider name is, from Akoe's own
