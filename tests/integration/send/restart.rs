@@ -314,6 +314,9 @@ fn an_attention_request_taken_in_as_akoed_stops_fails_rather_than_answer_an_empt
     eventually("the submission", || fake.submissions().unwrap() == 1);
     let path = d.socket_dir().path(akoe_rpc::Socket::Read);
     let mut taken_in = UnixStream::connect(&path).unwrap();
+    // Time for akoed to take the connection in: one still in the backlog closes with the
+    // socket, and is no request taken in.
+    std::thread::sleep(Duration::from_millis(300));
     let pid = d.pid().unwrap().to_string();
     let term = std::process::Command::new("kill")
         .args(["-TERM", &pid])
