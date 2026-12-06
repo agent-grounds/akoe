@@ -1,0 +1,77 @@
+# The layers a pull request skips, because they need more than the fakes: the
+# ephor loop against the pinned ephor, the network layer against GreenMail and
+# the install test in a systemd container (AR-testing.9.2). Every night on
+# main's head, by hand on the commit a release is cut from, and from a release
+# workflow that calls it. Each job sets the switch that makes its layer run, so
+# none of them passes as skipped; the loop job sets the network layer's too,
+# for the loop test that pairs akoed to GreenMail (tests/e2e/loop_greenmail.rs).
+name: nightly
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  loop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2
+      # Outside the checkout, so the repository scan (FS-privacy.3) never
+      # reads ephor's files; read from the pin file, so moving it moves this.
+      - name: Fetch ephor at the commit tests/ephor.pin names
+        run: |
+          pin=$(tr -d '[:space:]' < tests/ephor.pin)
+          git init -q "$RUNNER_TEMP/ephor"
+          git -C "$RUNNER_TEMP/ephor" fetch -q --depth 1 https://github.com/agent-grounds/ephor "$pin"
+      - name: podman and openssl
+        run: podman --version && openssl version
+      - name: The ephor loop
+        env:
+          AKOE_EPHOR_SRC: ${{ runner.temp }}/ephor
+          AKOE_EPHOR_CACHE: ${{ runner.temp }}/ephor-pin
+          AKOE_EPHOR_REQUIRED: "1"
+          # Both layers: the loop on GreenMail needs the container (AR-testing.9.2).
+          AKOE_NETWORK_TESTS: "1"
+        # By name, never --test, which builds none of the binaries (AR-testing.9.2).
+        run: cargo test --workspace --locked -- loop_
+
+  network:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2
+      - name: podman and openssl
+        run: podman --version && openssl version
+      - name: The network layer
+        env:
+          AKOE_NETWORK_TESTS: "1"
+        run: cargo test --workspace --locked
+
+  install:
+    # Pinned: the binaries built here run in Oracle Linux 10 (glibc 2.39), so
+    # the runner's C library must be no newer than that.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2
+      - name: podman
+        run: podman --version
+      - name: The install test
+        env:
+          AKOE_INSTALL_TESTS: "1"
+        run: cargo test --workspace --locked -- programs::install

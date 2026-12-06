@@ -30,6 +30,35 @@ before any real account is read, and stated here.
 
 Source: V-A04, matters V-A04, matters V-A13; settled 2026-10-13, amended 2026-12-05 because a start date now selects whole threads and every read takes in the archive folder settle moves threads into.
 
+#### 1.1.1 What a read costs
+
+`tests/e2e/mail/cost.rs` measured a refresh through `akoe-forge messages`, as
+ephor runs it, in a release build, on synthetic mailboxes of threads of one to
+five messages with the owner's turns in Sent:
+
+| Messages | A cold read, its mail index empty | A warm read, nothing new |
+|---|---|---|
+| 10,000 | 2.8 s, 560 IMAP commands | 1.6 s, 510 IMAP commands |
+| 100,000 | 29.8 s, 5,510 IMAP commands | 17.7 s, 5,010 IMAP commands |
+
+The scripted IMAP server ran in the test's own process, over loopback, so the
+times bound Akoe's own side. A real server adds a round trip to each of the
+read's commands: at 10 ms a round trip, the read of 100,000 messages takes
+about 85 seconds cold and 68 warm, past the 60 seconds a mail block carries, so
+an account on such a server sets its own `timeout_seconds`
+([§FS-interfaces.2.3.1](FS-interfaces.md#231-claims-timeouts-and-rooms-where-the-printer-is-silent)). The read of 10,000 messages stays under 10 seconds either way.
+
+A read searches the server for each id a live thread names that it has not
+found, so one message must not name many. Of a message's `References`, and of
+its `In-Reply-To`, Akoe keeps at most 20 ids, the first and the last 19, as a
+mail client trims a long `References`. So a stranger's mail to the owner whose
+`References` lists 8,000 made-up ids, which fits under a mail server's header
+limit, costs each read a few searches more, not 2,000 round trips more, which
+at 10 ms each add 20 seconds to every refresh and take a warm read of about
+60,000 messages past the block's 60 seconds (reading 2026-12-07).
+
+Source: reading 2026-12-06 and 2026-12-07; [§FS-record.1.1](FS-record.md#11-no-listener-and-no-body-store); measured on 2026-12-06 at 2e238d80ab.
+
 ### 1.2 The read is the observation
 
 A complete read of the declared scopes, made without marking anything, is the
@@ -51,6 +80,38 @@ owner reads it on the phone. The next refresh lists it, because the read does
 not start from the server's next UID or depend on `\Seen`.
 
 Source: V-A04, V-A05, V-C05; ephor's FS-001-forge-interface.6, rule 1.
+
+#### 1.2.1 What a source that cannot vouch says
+
+After the account's name ([§FS-interfaces.1.1.1](FS-interfaces.md#111-how-akoe-forge-is-named-and-how-it-fails)), a source that cannot vouch
+says why:
+
+- `cannot vouch: no network evidence for <n>s`, a lease past its maximum age
+  ([§FS-record.3.7](FS-record.md#37-a-lease-has-a-maximum-age)), `<n>` being the evidence's age in whole seconds rounded
+  up, so it is always past the maximum;
+- `cannot vouch: the session has not caught up`, a keeper that holds no lease
+  yet: its session has not committed its frontier, or has and has given no
+  fresh evidence since, or a gap took its lease;
+- `cannot vouch: the session ended`;
+- `messages <interval> cannot be recovered`, a gap ([§FS-record.3.4](FS-record.md#34-gaps));
+- `<what> did not finish`, such as `read of Sent did not finish`, or
+  `login to the IMAP server did not finish` for a login the server refused;
+- `cannot vouch: <what is missing>`, an account with no adapter, such as
+  `cannot vouch: not paired: no secret` ([§FS-privacy.1.1](FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)) or
+  `cannot vouch: no whatsapp adapter in this build`;
+- `record quota <bytes> bytes reached` ([§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source));
+- `cannot vouch: a native thread's parent room cannot be established, and this scope does not read every room with all`
+  ([§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it)).
+
+These are the diagnoses, which `akoe` and `akoe status` print as they stand;
+through `akoe-forge` one that carries none of ephor's words is led by
+`cannot vouch: ` ([§FS-interfaces.1.1.1](FS-interfaces.md#111-how-akoe-forge-is-named-and-how-it-fails)). So the refused login of
+[§FS-loop.2.1](FS-loop.md#21-when-a-source-cannot-vouch)'s example reaches ephor as `mail-me: cannot vouch: login to the
+IMAP server did not finish`, not as `read failed: authentication refused`, and
+the read of [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation)'s example as `mail-me: cannot vouch: read of Sent
+did not finish`.
+
+Source: reading 2026-12-05 and 2026-12-06; [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation), [§FS-record.3.2](FS-record.md#32-the-vouching-lease), [§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it), [§FS-loop.2.1](FS-loop.md#21-when-a-source-cannot-vouch), [§FS-interfaces.1.1.1](FS-interfaces.md#111-how-akoe-forge-is-named-and-how-it-fails).
 
 ## 2. The per-account record
 
@@ -90,9 +151,13 @@ exception to the account's coverage for good ([§FS-record.3.4](FS-record.md#34-
 
 The **cache** can be rebuilt from the network: the index of mail headers, and the
 messages of the networks read from their history ([§FS-record.3.1](FS-record.md#31-what-is-kept)). Deleting
-the cache changes no answer, only the cost of the next one, except that the read
+the cache changes no answer, only the cost of the next one and the size a quota
+measures ([§FS-record.4.3.1](FS-record.md#431-how-a-quota-is-written-and-when-it-is-full)), except that the read
 which rebuilds it also sees edits and deletions older than the network's edit
-window ([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)).
+window ([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)), and that a mail reply whose newest message is a deleted
+mail no search finds is refused until a refresh has finished, and while that
+mail is the newest where it was sent or received before the day after the
+source's start date or carries no `Date` ([§FS-sending.11.1](FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message)).
 
 **Example.** Mail C arrives citing only B, and Akoe issues `k1`; ephor shows
 row `mail-me:k1` and a run drafts a reply on it. Later B turns up citing an
@@ -101,7 +166,7 @@ been deleted and rebuilt, the thread would come back as `mail-me:k0` with no
 draft, and an `unknown` send on `k1` would be forgotten, so a second press could
 send twice.
 
-Source: V-A04, V-A21, V-C10, matters V-A01, matters V-A02, matters V-A17, matters V-C10; settled 2026-10-13, amended 2026-12-05 because a retirement now names one unit of a stream.
+Source: V-A04, V-A21, V-C10, matters V-A01, matters V-A02, matters V-A17, matters V-C10; settled 2026-10-13, amended 2026-12-05 because a retirement now names one unit of a stream; decided 2026-12-06 (owner-delegated): the cache counts toward the quota, because a quota bounds the disk an account takes; decided 2026-12-06 (owner-delegated): a deleted cache may leave a mail reply refused while its newest message is a deleted mail no refresh can judge, because marking that mail gone could have the reply answer the message before a copy still on the server, a send nothing undoes, so the decision that a deleted cache leaves no reply refused for good holds for mail sent and received from the day after the start date.
 
 ### 2.3 Backup is a person's act
 
@@ -255,6 +320,16 @@ kept failing with `wa-me: cannot vouch` after the acknowledgement.
 
 Source: V-A05, matters V-A17, matters V-C10, matters ruling V-D03; settled 2026-10-13, amended 2026-12-05 because an acknowledgement records the interval for good and vouches for nothing now, so the source answers again only once the keeper observes the account.
 
+#### 3.4.1 How an interval is written
+
+An interval is written `between <from> and <to>`, each time to the minute,
+`2026-03-01T08:00Z`, when its seconds are zero, and otherwise in full RFC 3339,
+`2026-03-01T08:00:07Z`. A fraction of a second is not zero seconds: it is
+written in full too, `2026-03-01T08:00:00.5Z`, never rounded to the minute
+(reading 2026-12-06).
+
+Source: reading 2026-12-05; [§FS-record.3.4](FS-record.md#34-gaps).
+
 ### 3.5 A kill loses no received message
 
 A message the network handed to Akoe is not lost if Akoe is killed before
@@ -300,6 +375,15 @@ refresh at 10:01:30 still answers, and one at 10:02:01 fails with `wa-me: cannot
 vouch: no network evidence for 121s`.
 
 Source: V-A05; settled 2026-10-13.
+
+#### 3.7.1 Where a maximum lease age is set
+
+The maximum lease age is `max_lease_age_seconds`, set on a keeper's account,
+WhatsApp or Signal. Any other account holds no lease, and refuses it. An
+account that sets none takes twice the interval of a keeper's harmless
+exchange, which is 60 seconds on every keeper, so 120 seconds.
+
+Source: reading 2026-12-05 and 2026-12-06; [§FS-record.3.7](FS-record.md#37-a-lease-has-a-maximum-age), whose example's interval is taken for every keeper.
 
 ## 4. Retirement and quotas
 
@@ -397,14 +481,15 @@ that has an `unknown` operation no person has resolved; for an episode or an
 exchange, that is any such operation on its stream, where operations belong
 ([§FS-sending.3](FS-sending.md#3-unknown-blocks-the-thread)). It also refuses, naming the operation, while an accepted
 operation whose words it would delete still owes a follow-up, such as the Sent
-filing, which needs the message's words ([§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)). It deletes the messages
+filing, which needs the message's words ([§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)), and while an operation whose words
+it would delete is still being sent, since once accepted it owes that filing. It deletes the messages
 Akoe holds for it, and keeps the conversation's ids, its aliases and its operations; each operation keeps a hash
 of its payload in place of the words, so an identical request is still
 recognised ([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)). A purged conversation that a new inbound message, or
 an edit or deletion of one of its inbound messages ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act)), reactivates
 starts from that change.
 
-Source: V-A07, V-C11, matters V-A01, matters V-A02, matters V-A07, matters V-A09, matters V-A10, matters V-A17, matters V-C02; settled 2026-10-13, amended 2026-12-05 because the reported unit is now a thread, an issued episode or an exchange, each whole over its members; reading where matters is silent: purge waits for an operation's owed follow-up.
+Source: V-A07, V-C11, matters V-A01, matters V-A02, matters V-A07, matters V-A09, matters V-A10, matters V-A17, matters V-C02; settled 2026-10-13, amended 2026-12-05 because the reported unit is now a thread, an issued episode or an exchange, each whole over its members; reading where matters is silent: purge waits for an operation's owed follow-up; reading 2026-12-06: and for an operation still being sent.
 
 ### 4.3 A full quota fails the source
 
@@ -420,6 +505,44 @@ fails with `wa-me: record quota 2147483648 bytes reached`, every message
 already recorded stays, and `akoe:attention` under `me` lists `wa-me`'s quota.
 
 Source: V-A07, matters ruling V-D03; settled 2026-12-05; reading where matters is silent: a full quota refuses new operations and never an admitted operation's outcome.
+
+#### 4.3.1 How a quota is written and when it is full
+
+- `quota` is written in bytes, or as a whole number with `B`, `KiB`, `MiB`,
+  `GiB` or `TiB`, such as `"2 GiB"`. `quota_warning` is written the same way,
+  or as a percentage of the quota from 1% to 99%; it must be below the quota,
+  and is declared only beside one.
+- The quota is full once the record reaches it, and the warning level is passed
+  once the record is past it.
+- What would take the record past the quota is not recorded, and the source
+  fails; what leaves it at the quota exactly is, and the quota is then full.
+- A quota measures the record as the account's whole store file, its cache
+  included ([§FS-record.2.2](FS-record.md#22-record-and-cache)), such as a mail account's index of headers: a
+  person sets a quota to bound the disk an account takes, the index costs a
+  few hundred bytes a message, and keeping it out would split the file in two.
+  So what a read would add to the cache past the quota is not written either,
+  and the source fails the same way. Deleting the cache also changes the size,
+  and with it whether the quota is full; [§FS-record.2.2](FS-record.md#22-record-and-cache) says what else it
+  changes.
+- A purge deletes a retired conversation's words ([§FS-record.4.2](FS-record.md#42-nothing-is-deleted-or-cut-automatically)) and never
+  the index, so it does not shrink the index. A quota set near what the index
+  alone takes is not cleared by purging; it is cleared by raising the quota,
+  which `akoe:attention` names beside the purge ([§FS-interfaces.8.1](FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal)).
+
+**Example.** `wa-me` declares `quota = "2 GiB"` and `quota_warning = "90%"`.
+`akoe:attention` lists its quota once the record passes 90% of 2 GiB, and the
+source fails once the record holds 2147483648 bytes.
+
+**Example.** `mail-me` reads a mailbox of 20000 messages, whose index takes
+about 6 MiB, and declares `quota = "8 MiB"`. Once the record reaches 8 MiB the
+source fails. Had it declared `"4 MiB"`, its first refresh would fail once the
+index had filled the 4 MiB, and the store would hold no more. A purge of a
+retired thread frees what the store held of its
+words and none of the index, so the owner raises the quota to `"64 MiB"` in
+`mail-me.toml` and runs `sudo -u akoe akoe reload`, and the quota leaves
+`akoe:attention`.
+
+Source: reading 2026-12-05; decided 2026-12-06 (owner-delegated): the quota counts the whole store file, the mail index included, because a quota bounds the disk an account takes and keeping the index out would split the file, and so a purge, which leaves the index, is not the only remedy; decided 2026-12-06 (owner-delegated): what a read writes to the cache is held to the quota too, because a quota that bounds the disk must bound what a read writes; [§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source).
 
 ## 5. Receiving has no side effects
 
@@ -505,6 +628,14 @@ within 7 days`. A message edited three weeks after it was sent keeps its old
 words in the answer, as the owner was told.
 
 Source: V-A16; settled 2026-10-13.
+
+#### 6.3.1 Where an edit window is set
+
+The edit window is `edit_window_days`, a whole number of days, set on a Slack
+or Discord account. Any other account refuses it: mail is never edited, and
+WhatsApp, Signal and Matrix report edits as they arrive.
+
+Source: reading 2026-12-05; [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated).
 
 ### 6.4 A late edit or deletion stays in its unit and brings it back
 
@@ -614,6 +745,16 @@ the exclusion.
 
 Source: matters V-A01, matters V-A02, matters V-A03, matters V-A07, matters V-A13, matters V-A17; ephor's FS-001-forge-interface.1; settled 2026-12-05; reading where matters is silent: an excluded mail sender selects no thread, and a thread selected otherwise stays whole.
 
+#### 7.1.1 Where attention is chosen
+
+A chat account chooses its rooms' attention once, in its `[attention]` table,
+each room spelled as `akoe config show` lists it and set to `all`, `addressed`
+or `none`, and the choice applies to every scope of the account. A room must be
+one of the account's network. A mail account refuses `[attention]`: it chooses
+no attention per room.
+
+Source: reading 2026-12-05; [§FS-record.7](FS-record.md#7-declared-scope), [§FS-record.7.1](FS-record.md#71-attention-per-room-and-exclusion-by-name).
+
 ### 7.2 The mail scope offered at activation
 
 A mail account's activation offers two choices, the filtered one first, and
@@ -662,3 +803,32 @@ and `akoe config show` reports the scope as "all delivered mail, from the
 beginning".
 
 Source: V-A16, matters V-A04 (claude-r2-15 and codex-r2-03: a list address the owner wrote to brings that list back in; codex-r2-03 and codex-r3-09: every selected unretired thread is reported thereafter, the durable-selection rule), matters V-A17; settled 2026-10-13, amended 2026-12-05 because "To or Cc without a List-Id" kept most bulk mail and dropped list mail from people the owner writes to; reading where matters is silent: a list is recognised by its `List-Post` address, and a change the person makes to the declared scope judges selection again.
+
+### 7.3 How a scope is written, and how activation writes it
+
+- A mail scope declares `folders`, required and not empty; `sent` and
+  `archive`, neither among `folders` and each a folder of its own; `selection`,
+  `filtered` or `all-delivered`, which has no default, since nothing is chosen
+  for the person; `start_date`, which `filtered` requires; and
+  `excluded_senders`.
+- On an account split into several mail scopes, Akoe files its own mail into
+  the first `sent` a scope declares, and every scope reads that folder as
+  well as its own `sent`, whether it declares another or none. So the
+  owner's reply stays in the row of the scope holding its thread after
+  another scope's refresh, rather than vanish from it once that refresh has
+  read it (reading 2026-12-07).
+- A chat scope declares `selection`, `direct`, `rooms`, `both` or `named`, with
+  `direct` and `rooms` lists for `named`, and `excluded` for the direct chats
+  it leaves out.
+- An account file with no `[[scope]]` is declared but not activated: it reads
+  nothing, and `akoe config sources` prints no block for it. `akoe pair` writes
+  the scope the person confirmed into the account's file, keeping an existing
+  scope's provider, since a provider name is permanent ([§FS-interfaces.1.2](FS-interfaces.md#12-each-source-has-its-own-block)). It
+  rewrites the whole file in a fixed layout, so comments in it are lost.
+- The all-delivered choice says it leaves out nothing delivered to the folders
+  it reads.
+- A stream's message is dated for the start date by the UTC day of its sent
+  time. One dated before it, delivered late, joins no unit, and an owner's
+  answer never brings it in.
+
+Source: reading 2026-12-05 and 2026-12-07; [§FS-record.7](FS-record.md#7-declared-scope), [§FS-record.7.2](FS-record.md#72-the-mail-scope-offered-at-activation), [§FS-interfaces.1.2](FS-interfaces.md#12-each-source-has-its-own-block), [§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes).

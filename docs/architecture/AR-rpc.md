@@ -23,6 +23,23 @@ with `"progress": …`.
 `{"v":1,"method":"operation","account":"mail-me","number":41}` to `read.sock`
 and reads `{"ok":{"number":41,"state":"accepted",…}}`.
 
+### 1.1 `pair` reads the person's answers on its own connection
+
+`pair` is the one method whose client writes more than its request. Each
+progress object is `{"progress": {"kind": …}}`, of kind `qr`, `code`, `prompt`,
+which carries `secret` for a password the client does not echo, `choice` or
+`confirm`. Each of the last three waits for one line from the client on the
+same connection, `{"answer": …}`, before `akoed` writes its next: the text
+typed at a prompt, the ids of the options chosen, or yes or no to the
+confirmation. A no ends the pairing and writes nothing ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)).
+
+**Example.** Pairing `mail-small`, `akoed` writes a `prompt` with
+`"secret": true`. The client reads the app password with echo off and writes
+`{"answer": {"kind": "text", "text": "…"}}`, and only then does `akoed` connect
+to the server ([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act)).
+
+Source: reading 2026-12-05; [§AR-rpc.2](AR-rpc.md#2-methods)'s `pair` row, which needs the person's choices and confirmation while [§AR-rpc.1](AR-rpc.md#1-framing) frames one request per connection; [§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act).
+
 ## 2. Methods
 
 Each method is answered on one socket only, and what it answers is decided in
@@ -147,7 +164,17 @@ and whether it asks for the person. Beside the items `attention` answers when
 an item last joined or left the list, worked out from the times the record
 keeps: when each item began, and when a finding, an acknowledgement, the end of
 a receipt, a release or the clearing of a pairing or quota trouble took one off
-([§AR-store.2](AR-store.md#2-the-record-tables)). The items are:
+([§AR-store.2](AR-store.md#2-the-record-tables)). Where no record keeps the time, `akoed` does (reading
+2026-12-07): an account whose store did not open is listed from when it first
+did not, and a `reload` that fails to open it again lists nothing new; the
+moment a `reload` or a `restore` opens it, or it leaves the configuration, takes
+its item off, and so does the moment a `reload` drops an account whose record
+listed anything; the moment a `reload` adds an account whose record lists
+anything puts its items on, since the times its record keeps may be older
+than the moment they left, which the person may have read (reading
+2026-12-07). `akoed` keeps those moments while it runs, so after a restart
+the time falls back to the newest the records keep, never later than the one
+answered before. The items are:
 
 - every `unknown` operation with no finding, whoever started it: its number,
   whether it is a reply or a send (the operation's kind), and, for an operation
@@ -160,12 +187,19 @@ a receipt, a release or the clearing of a pairing or quota trouble took one off
 - pairing or quota trouble on an account ([§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source));
 - a restored account no person has released, from when it was restored until
   `release-restore`, which always asks for the person ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act));
+- an account whose store did not open again at a `reload` or a `restore`, from
+  the first time it did not until a `reload` opens it, resolved with `sudo -u akoe akoe reload`,
+  which always asks for the person ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), reading 2026-12-06);
 - an acknowledged gap's receipt, for the period the person gave `ack-gap`,
   which never asks for the person.
 
 No merge is listed: a merge asks nothing of the person, and `thread` and the
 diagnostics hold every one. An empty list means there is no row. No item
-carries a message's words.
+carries a message's words. While an account is out for its restart, or for
+`akoed`'s stop, its items cannot be read, so `attention` fails `unavailable`,
+`<account>: cannot vouch: the account is restarting; ask again`, rather than
+answer a list without them, which would end the row; ephor keeps a row whose refresh failed as it last read
+it ([§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), reading 2026-12-07).
 
 A reply's ephor row is the provider name of the source whose scope holds the
 unit the operation answered, the one its row records ([§AR-store.3](AR-store.md#3-the-ledger-tables)), from
@@ -183,6 +217,52 @@ which `akoe-forge` never parses ([§AR-forge.1](AR-forge.md#1-invocation)).
 resolve mail-me 10 sent|not-sent`, asking for the person. The merge is not an
 item. Once operation 10 has a finding the list is empty, and the row goes.
 
+### 2.5 What the wire carries where the table is silent
+
+- **Names.** A method is named on the wire as the table names it, so
+  `akoe config show` sends `config-show` and `akoe config sources` sends
+  `config-sources`.
+- **`messages`** answers `{"precision": …, "units": […]}`: beside the units,
+  the finest step its network's times carry, so `akoe-forge` keeps `when`
+  unique per author ([§AR-forge.2](AR-forge.md#2-messages)) without asking again.
+- **`operation`** answers the operation's `state`, as [§AR-rpc.1](AR-rpc.md#1-framing)'s example
+  shows, and its `outcome`, as [§FS-interfaces.4.3](../functional-spec/FS-interfaces.md#43-akoe-operation) shows; the outcome is null
+  while the operation is `admitted` or `attempting`.
+- **`wait`** answers the cursor as a string no client reads into: `akoed` alone
+  spells and compares it. It is `c:<n>`, the account's observation sequence,
+  followed on an account ever restored by `/r<n>`, the time of its latest
+  restore in nanoseconds since the Unix epoch. A cursor that is empty, does not read, is
+  ahead of the sequence, or names an earlier restore or none on an account
+  restored since cannot be compared. Beside `cursor` and `conversations` it answers
+  `inbound`, whether a message from someone other than the owner was first
+  observed after the cursor, and `incomparable`, whether the cursor was one
+  Akoe can no longer compare. `akoe` exits 0 when either holds, and 75
+  otherwise ([§FS-interfaces.4.4](../functional-spec/FS-interfaces.md#44-akoe-wait)).
+- **`send`** answers `ok` whatever the outcome, `rejected` included, because
+  its answer names the conversation whatever the outcome ([§FS-interfaces.4.1](../functional-spec/FS-interfaces.md#41-akoe-send));
+  the error `rejected` serves `reply` alone ([§AR-forge.3](AR-forge.md#3-reply)). Under a restore's
+  hold a new mail is answered with `"operation": null` and
+  `"conversation": null`: nothing was admitted, so no id was issued
+  ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act)).
+- **`retire` and `purge`** take `{"account": …, "unit": …}` or `{"row": …}`,
+  the row key as ephor shows it ([§AR-rpc.2.2](AR-rpc.md#22-a-row-key-is-resolved-in-akoed)).
+- **`ack-gap`** takes the receipt's period as a whole number of days, or none.
+  A period longer than 3650 days, ten years, is refused before anything is
+  recorded, so its end is always a time the record can hold (reading
+  2026-12-06).
+- **`config-sources`** carries `sources`, `fallback_sources` and `providers` in
+  ephor's own shapes, as JSON rather than as Akoe's types, because [§AR-forge.5](AR-forge.md#5-source-blocks)
+  gives them by example.
+- **`attention`** items also carry `item`, naming what each is: `operation`,
+  `gap`, `pairing`, `quota`, `restored` or `receipt`, beside the fields
+  [§AR-forge.7](AR-forge.md#7-the-akoeattention-answer) shows, since `kind` already names an operation's kind.
+  A reply whose row recorded no unit, as one admitted on a thread may not, is
+  given the row of its conversation's newest unit, a thread's only one; a
+  reply on a stream with no unit recorded is given no row. Each item's
+  command is the one [§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal) lists.
+
+Source: reading 2026-12-05 and 2026-12-06; [§AR-rpc.2](AR-rpc.md#2-methods)'s table and [§AR-rpc.4](AR-rpc.md#4-versions), under which a field is only ever added; [§FS-interfaces.4](../functional-spec/FS-interfaces.md#4-the-command-line-for-programs), [§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows), [§FS-interfaces.4.4](../functional-spec/FS-interfaces.md#44-akoe-wait).
+
 ## 3. Error codes
 
 | Code | Meaning | `akoe` exits |
@@ -191,6 +271,7 @@ item. Once operation 10 has a finding the list is empty, and the row goes.
 | `failed` | a network act that is not an operation did not finish, such as a `settle` whose move was cut off; asking again finishes it | none: no `akoe` command settles |
 | `rejected` | admitted, and the network definitively refused it | 3 |
 | `cannot-vouch` | the source cannot vouch now | 4 |
+| `unavailable` | the account cannot answer now: it is out for a restart, or its store did not open, or `akoed` is stopping, so nothing was looked up, admitted or changed, save what a `reload`, `restore` or pairing under way when the stop began names as done (reading 2026-12-07, [§AR-overview.5.1](AR-overview.md#51-what-a-start-does-where-this-is-silent)); or a mail reply's header fetch did not finish while an identical request waits to fetch them, so nothing was admitted for it and the other may yet be (reading 2026-12-07, [§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), [§AR-networks.4](AR-networks.md#4-mail)) | 4 |
 | `not-found` | no such source, account, conversation or operation, named by the error's `of` | 5 |
 | `wrong-socket` | this socket does not grant this method | 77 |
 | `internal` | a defect in `akoed` | 70 |
@@ -204,14 +285,20 @@ These exit codes are `akoe`'s own and stay as they are. `akoe operation` is
 answered `ok` with the operation's recorded state, and exits by that state and
 its finding ([§FS-interfaces.4.3](../functional-spec/FS-interfaces.md#43-akoe-operation)).
 
+`akoe` escapes the one line it writes to stderr, since a message may quote an
+outsider's words, as a stale refusal does: `\r\n` or `\n` is written `\n`,
+and any other control character as Rust's `escape_debug` writes it, such as
+`\t` or `\u{1b}` ([§FS-interfaces.4.5](../functional-spec/FS-interfaces.md#45-what-akoe-prints-when-it-fails), reading 2026-12-07). The message itself
+travels whole, and `akoe-forge`'s note carries it as JSON escapes it.
+
 `akoe-forge reply` answers ephor a typed outcome instead ([§AR-forge.3](AR-forge.md#3-reply)):
 `refused`, `rejected`, `cannot-vouch` and a `not-found` whose `of` is
 `conversation` become `{"status": "refused", "note": …}` with exit 0, the note
 built from the error's message, beside `accepted` and `unknown`. Only a failure
 to connect, a request `akoe-forge` cannot parse, a `not-found` whose `of` is
-`source` or `account`, `wrong-socket`
+`source` or `account`, `unavailable`, `wrong-socket`
 and `internal` stay non-zero, because then Akoe could not answer at all: with no
-account, it has no ledger to look in.
+account, or none whose store is open now, it has no ledger to look in.
 `akoe-forge messages` and `settle` keep every error a non-zero exit, as ephor's
 contract asks of them ([§AR-forge.1](AR-forge.md#1-invocation)).
 
@@ -221,6 +308,88 @@ lead-12-outreach-1 is operation 41 with a different body`. A reply through
 `akoe-forge` on `slack-ag-rooms`, whose account `slack-ag` cannot send, is
 answered `refused` too, and `akoe-forge` prints `{"status": "refused", "note":
 "slack-ag: this account cannot send; nothing sent"}` with exit 0.
+
+### 3.1 What answers the cases the table leaves out
+
+- A request `akoed` cannot read, or one of a version it does not speak, is
+  answered `internal`: the clients and `akoed` ship from one release
+  ([§AR-rpc.4](AR-rpc.md#4-versions)), so it is a defect on one side of the socket. For an unknown
+  version the error also carries `versions`, the versions `akoed` speaks.
+- `resolve` refuses a finding that differs from the one an operation already
+  has, and a finding on an operation that is not `unknown`; both are `refused`.
+  A number the ledger lacks is `not-found` of `operation`. The same finding
+  again is done ([§AR-ledger.6.1](AR-ledger.md#61-a-finding-asked-for-again)).
+- `not-found` names no gap, so `ack-gap` on a gap the account lacks is
+  `refused`, `no gap <n> on this account; nothing acknowledged`, and on a gap
+  already acknowledged is `refused`, naming when.
+- A read on an account with no adapter is `cannot-vouch`, its message
+  `cannot vouch: <what is missing>`, since the account cannot vouch now
+  ([§FS-record.1.2.1](../functional-spec/FS-record.md#121-what-a-source-that-cannot-vouch-says)). A `settle` there is `internal`, naming what is missing: no
+  refusal says why such an account cannot settle, and the answer is about its
+  setup, not the server.
+- A `reply` or `send` on an account with no adapter runs admission all the
+  same, as on an account that cannot send (reading 2026-12-06): the lookup
+  reads only the ledger, so what Akoe already admitted is answered as
+  recorded, a restored account holds anything new, and anything else new is
+  refused at the Allowed step, "this account cannot send" ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)). It is
+  never `internal`, because the ledger holds the answer whatever the setup.
+
+Source: reading 2026-12-05 and 2026-12-06; [§AR-rpc.3](AR-rpc.md#3-error-codes), [§AR-rpc.4](AR-rpc.md#4-versions), [§AR-ledger.6](AR-ledger.md#6-resolving-an-unknown), [§FS-record.3.4](../functional-spec/FS-record.md#34-gaps).
+
+### 3.2 How a client reads an answer
+
+A client reads the answer line as bytes, at most 64 MiB of it, the frame's
+limit on either side, and only then as UTF-8 and as the JSON its method
+answers. What arrived before the connection ended decides the exit:
+
+- Nothing at all is a connection that broke, as when `akoed` dies under the
+  request: 69, `the connection to akoed failed: connection closed before akoed
+  answered`. So is a read that fails or times out.
+- An answer begun and ended without its newline was cut off part way through,
+  and cannot be read: 70, `akoed's answer cannot be read: akoed's answer was
+  cut off after <n> bytes`.
+- A line that reaches 64 MiB unended, or one that is not UTF-8 or not the
+  answer's JSON, cannot be read either: 70, its words naming which. The limit
+  is checked before the line is decoded, so an answer the limit cuts inside a
+  character still says `akoed's answer runs past 67108864 bytes`, never that
+  the connection failed.
+
+**Example.** `akoed` killed while it writes a long `messages` answer leaves
+`{"ok":[{"id":"k1",…` without its newline. `akoe-forge messages` prints
+`mail-me: akoed's answer cannot be read: akoed's answer was cut off after
+<n> bytes` and exits 70, and ephor marks the source broken, not Akoe down
+([§FS-interfaces.1.1.1](../functional-spec/FS-interfaces.md#111-how-akoe-forge-is-named-and-how-it-fails)).
+
+Source: reading 2026-12-06; [§AR-rpc.1](AR-rpc.md#1-framing), [§AR-rpc.3](AR-rpc.md#3-error-codes), [§FS-interfaces.1.1.1](../functional-spec/FS-interfaces.md#111-how-akoe-forge-is-named-and-how-it-fails), which
+keeps 69 for a connection closed before `akoed` answers and 70 for an answer
+`akoe-forge` cannot read.
+
+### 3.3 How a request is written and read
+
+The frame's limit holds the request too, and the same reading answers it
+(reading 2026-12-06):
+
+- `akoed` reads the request line as bytes, at most 64 MiB of it, and only then
+  as UTF-8 and as JSON. A line that reaches 64 MiB unended is answered
+  `internal`, `the request runs past 67108864 bytes`, even where the limit cuts
+  inside a character, and a line that is not UTF-8 `internal`, `the request is
+  not UTF-8: <why>`. Each is logged `request outcome=unreadable`, as any request
+  `akoed` cannot read is ([§AR-rpc.3.1](AR-rpc.md#31-what-answers-the-cases-the-table-leaves-out)), and none is dropped without an answer.
+- A client never writes a request longer than the frame. It answers it itself,
+  before it connects, with the answer `akoed` would give: `internal`, `the
+  request runs past 67108864 bytes`, exit 70. Nothing reaches `akoed`, so
+  nothing is admitted.
+- A request whose write fails is not yet a connection that broke: `akoed`
+  answers a request it cannot read and closes, so the client still reads its
+  answer, and only nothing at all is 69 ([§AR-rpc.3.2](AR-rpc.md#32-how-a-client-reads-an-answer)).
+
+**Example.** crop-warden's `akoe send` with a 65 MiB body file exits 70 with
+`mail-sourcing: the request runs past 67108864 bytes`, never 69, so a program
+reading only the exit code does not retry a send that cannot succeed
+([§FS-interfaces.4.1.1](../functional-spec/FS-interfaces.md#411-recipients-the-body-and-answers-the-example-leaves-out)).
+
+Source: reading 2026-12-06; [§AR-rpc.3.1](AR-rpc.md#31-what-answers-the-cases-the-table-leaves-out), [§AR-rpc.3.2](AR-rpc.md#32-how-a-client-reads-an-answer), [§FS-interfaces.4](../functional-spec/FS-interfaces.md#4-the-command-line-for-programs), which keeps 69 for
+Akoe not running or not reachable.
 
 ## 4. Versions
 

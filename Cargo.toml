@@ -1,0 +1,128 @@
+# The workspace of AR-crates: one crate per seam, every one unpublished.
+# The root package, akoe-acceptance, owns the tests/ targets (AR-testing.1).
+
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT"
+repository = "https://github.com/agent-grounds/akoe"
+publish = false
+
+# Every library is pinned to an exact version, and Cargo.lock is committed;
+# every build is --locked (AR-crates.3, DA-network-libraries.2).
+[workspace.dependencies]
+# Akoe's own crates.
+akoe-model = { path = "crates/akoe-model" }
+akoe-units = { path = "crates/akoe-units" }
+akoe-config = { path = "crates/akoe-config" }
+akoe-store = { path = "crates/akoe-store" }
+akoe-ledger = { path = "crates/akoe-ledger" }
+akoe-net = { path = "crates/akoe-net" }
+akoe-net-fake = { path = "crates/akoe-net-fake" }
+akoe-net-mail = { path = "crates/akoe-net-mail" }
+akoe-rpc = { path = "crates/akoe-rpc" }
+akoe-daemon = { path = "crates/akoe-daemon" }
+akoe-forge = { path = "crates/akoe-forge" }
+akoe-cli = { path = "crates/akoe-cli" }
+akoe-testkit = { path = "crates/akoe-testkit" }
+
+# Runtime, data and errors.
+tokio = { version = "=1.54.1", default-features = false }
+futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }
+async-trait = "=0.1.92"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+thiserror = "=2.0.21"
+time = { version = "=0.3.55", features = ["formatting", "parsing", "macros"] }
+uuid = { version = "=1.29.3", features = ["v4"] }
+sha2 = "=0.11.3"
+unicode-normalization = "=0.1.26"
+toml = "=1.2.3"
+
+# The store (AR-store.1).
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+
+# Mail: the libraries DA-network-libraries names, over rustls with the ring
+# provider (no aws-lc: it needs clang to build).
+async-imap = { version = "=0.11.3", default-features = false, features = ["runtime-tokio"] }
+lettre = { version = "=0.11.25", default-features = false, features = [
+    "builder",
+    "hostname",
+    "smtp-transport",
+    "tokio1",
+    "tokio1-rustls",
+    "ring",
+    "webpki-roots",
+] }
+mail-parser = { version = "=0.11.9", features = ["full_encoding"] }
+# An address's domain in ASCII for Akoe's own Message-ID; lettre's own (AR-networks.4.1).
+idna = "=1.1.0"
+rustls = { version = "=0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "=1.16.0"
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "=1.0.12"
+
+# Binaries and logs.
+clap = { version = "=4.6.10", features = ["derive"] }
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", features = ["env-filter", "fmt"] }
+
+# Tests.
+rcgen = { version = "=0.14.11", default-features = false, features = ["crypto", "pem", "ring"] }
+tempfile = "=3.27.0"
+jsonschema = { version = "=0.64.1", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+
+# Line tables are enough to read a backtrace, and keep target dirs small.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[package]
+name = "akoe-acceptance"
+description = "The integration and end-to-end tests of Akoe (AR-testing.1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "e2e"
+path = "tests/e2e/main.rs"
+
+[[test]]
+name = "integration"
+path = "tests/integration/main.rs"
+
+[[test]]
+name = "network"
+path = "tests/network/main.rs"
+
+[dev-dependencies]
+akoe-config.workspace = true
+akoe-model.workspace = true
+akoe-rpc.workspace = true
+akoe-store.workspace = true
+akoe-daemon = { workspace = true, features = ["fake-network", "fault-injection"] }
+akoe-testkit.workspace = true
+jsonschema.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

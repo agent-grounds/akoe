@@ -1,22 +1,26 @@
 # AGENTS.md
 
 Akoe is a message gateway between mail and chat accounts and ephor. The
-repository holds specifications and architecture, and no code yet; start at
-README.md and docs/grund.md, and write or change the spec point before any
-behavior. The crates and the order they land in are
+repository holds the specifications and architecture, and the code of the
+first slice, mail, under `crates/` and `tests/`; start at README.md and
+docs/grund.md, and write or change the spec point before any behavior. The
+crates and the order they land in are
 [§AR-crates](docs/architecture/AR-crates.md#ar-crates-one-workspace-one-crate-per-seam-so-each-part-can-be-built-and-tested-on-its-own); how each is tested is [§AR-testing](docs/architecture/AR-testing.md#ar-testing-every-spec-example-is-a-test-the-networks-are-faked-where-they-can-be-and-proven-by-hand-where-they-cannot).
 
 Examples and fixtures are synthetic: `example.org` addresses and +1 555 01xx
 numbers, never a real name, address, number, message or session
 ([§FS-privacy.3](docs/functional-spec/FS-privacy.md#3-the-repository-holds-nothing-personal)).
 
-Validation: `grund check --full` and `grund fmt --check`, with grund 0.19.0 or
-later. Nothing pins the version yet, since akoe has no CI and no commit hook,
-and the CI that comes pins 0.19.0 or later from the start. `grund.toml` is
-config version 2, which no grund before 0.18.0 reads, and the managed block
-below is the one 0.19.0 renders, which 0.18.0 refuses as malformed. An older
-grund stops with `unsupported config version 2`; install a current release
-with `cargo install grund --locked`.
+Validation: the gates `.github/workflows/ci.yml` runs on every pull request,
+`cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`,
+`cargo test --workspace --locked`, `grund check --full`, `grund fmt --check`
+and `fissile check`, with grund 0.23.0 and fissile 0.11.3, the releases CI
+pins. The managed block below is v47, the one grund 0.23.0 renders, and an
+older grund refuses it; install the pins with `cargo install <tool> --version
+<version> --locked`. Test with `--workspace` and narrow a run by name after
+`--`, never with `--test`, which builds none of the binaries the tests start
+and so tests stale ones. The network layer, the ephor loop and the install
+test skip unless their switches are set; README.md lists them.
 
 <!-- BEGIN GRUND MANAGED BLOCK -->
 ## Grounding with grund (block v47)

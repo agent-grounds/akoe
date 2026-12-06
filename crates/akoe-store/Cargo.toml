@@ -1,0 +1,26 @@
+[package]
+name = "akoe-store"
+description = "The per-account SQLite store: schema, migrations and every query (AR-store)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Depends on the model alone; nothing else in Akoe writes SQL (AR-store).
+[dependencies]
+akoe-model.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

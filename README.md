@@ -8,7 +8,10 @@ answer stay with ephor, the consuming project and the person. [§GRUND-akoe](doc
 
 ## Status
 
-Specifications and architecture, no code. The owner confirmed on 2026-10-07
+The specifications and architecture, and the first slice of the code: mail
+on a synthetic IMAP account through `akoed`, `akoe-forge` and `akoe`, with the
+ledger, the lease and the cutter proven on the fake network. The chat
+adapters are specified and not built yet. The owner confirmed on 2026-10-07
 that the grund is real and serves the workspace's intake rather than adding a
 reason of its own, that Akoe is a project of its own under agent-grounds, and
 that it builds on the libraries ZeroClaw wraps ([§DA-network-libraries](docs/decisions/architectural/DA-network-libraries.md#da-network-libraries-akoe-builds-on-the-libraries-zeroclaw-wraps-not-on-zeroclaw)). On
@@ -51,9 +54,104 @@ says when a point was settled after it. Entries prefixed `matters`, such as
 `akoe-matters` agora of 2026-12-05; both verdicts are kept locally, outside
 this repository. Examples are synthetic.
 
-## Checking
+## Build and test
 
-Run `grund check --full` and `grund fmt --check` before committing, with grund
-0.19.0 or later: nothing runs them for you yet, and an older grund stops with
-`unsupported config version 2`. Install a current release with
-`cargo install grund --locked`.
+The workspace builds with the toolchain `rust-toolchain.toml` pins, and every
+build is `--locked` ([§AR-crates.3](docs/architecture/AR-crates.md#3-the-toolchain)):
+
+```bash
+cargo build --workspace --locked
+cargo test --workspace --locked
+```
+
+Always test with `--workspace`, and narrow a run by test name after `--`, as in
+`cargo test --workspace --locked -- loop_`, never with `--test`. The end-to-end
+and integration tests start the built `akoed`, `akoe` and `akoe-forge`, which
+belong to other crates; only a workspace run builds them, with the features the
+tests need, and a `--test` run tests whatever binaries an earlier run left.
+
+Three layers need more than the fakes, and each skips unless its switch is set.
+A skipped test still passes, with a line starting `skipped` on stderr beside its
+`ok`, `--nocapture` or not ([§AR-testing.9.2.2](docs/architecture/AR-testing.md#922-a-skipped-test-says-so-beside-its-ok)).
+`.github/workflows/nightly.yml` sets the three switches every night and before a
+release ([§AR-testing.9.2](docs/architecture/AR-testing.md#92-the-nightly-run)):
+
+| Layer | Switch | Needs |
+|---|---|---|
+| the ephor loop | `AKOE_EPHOR_SRC`, a clone of agent-grounds/ephor holding the commit in `tests/ephor.pin`; `AKOE_EPHOR_REQUIRED=1` fails a loop that cannot run instead of skipping it | a network to build ephor |
+| the network layer | `AKOE_NETWORK_TESTS=1` | `podman`, `openssl`, the GreenMail image |
+| the install test | `AKOE_INSTALL_TESTS=1`; `AKOE_INSTALL_IMAGE` and `AKOE_INSTALL_PODMAN_ARGS` change the image and podman's options | `podman`, an image with systemd, Oracle Linux 10 unless set |
+
+One loop test, `tests/e2e/loop_greenmail.rs`, pairs `akoed` to GreenMail and
+needs both the loop's switch and the network layer's; it skips, saying which
+it lacks, until both are set, and the nightly `loop` job sets both.
+
+## Gates
+
+Before committing, run what `.github/workflows/ci.yml` runs on every pull
+request ([§AR-testing.9](docs/architecture/AR-testing.md#9-continuous-integration)):
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+grund check --full
+grund fmt --check
+fissile check
+```
+
+with grund 0.23.0 and fissile 0.11.3, the releases CI pins
+([§AR-testing.9.1](docs/architecture/AR-testing.md#91-the-gates-are-pinned)). The managed block in `AGENTS.md` is v47, the one grund 0.23.0
+renders, and an older grund refuses it. Install both with
+`cargo install grund --version 0.23.0 --locked` and
+`cargo install fissile --version 0.11.3 --locked`.
+
+## Run
+
+`akoed` is the daemon, and `akoe` and `akoe-forge` reach it through its three
+sockets ([§AR-overview.2](docs/architecture/AR-overview.md#2-users-groups-and-sockets)). `AKOE_HOME` names its home in place of
+`/var/lib/akoe` and `AKOE_SOCKET_DIR` its socket directory in place of
+`/run/akoe`, for the daemon and the clients alike, so it can be tried as your
+own user, on synthetic accounts only:
+
+```bash
+export AKOE_HOME=/tmp/akoe/home AKOE_SOCKET_DIR=/tmp/akoe/run
+mkdir -p "$AKOE_HOME" "$AKOE_SOCKET_DIR"
+target/debug/akoed &
+until target/debug/akoe status >/dev/null 2>&1 || ! kill -0 $!; do sleep 0.1; done
+target/debug/akoe status
+```
+
+`akoed &` returns before the daemon answers: it opens its sockets last, after
+its stores and recovery ([§AR-overview.2.1](docs/architecture/AR-overview.md#21-how-the-sockets-and-the-service-are-installed)). Waiting for `read.sock`'s path is
+not enough, because an `akoed` that was killed leaves its sockets behind until
+the next one replaces them, last. So the block asks `akoe status` until it
+answers, and stops asking if `akoed` exits, whose error then says why. Where
+`CARGO_TARGET_DIR` is set, the binaries are in `$CARGO_TARGET_DIR/debug/`
+rather than `target/debug/`.
+
+The configuration is `$AKOE_HOME/.config/akoe/akoe.toml` and a file per
+account beside it ([§FS-privacy.2.1](docs/functional-spec/FS-privacy.md#21-configuration-secrets-and-record)).
+
+## Install
+
+`packaging/` holds the unit, Akoe's user and groups, and its directories
+([§AR-overview.2.1](docs/architecture/AR-overview.md#21-how-the-sockets-and-the-service-are-installed)). As root, with `akoed`, `akoe` and `akoe-forge` from
+`cargo build --workspace --locked --release` in `/usr/bin`:
+
+```bash
+install -m 0644 packaging/systemd/akoed.service /usr/lib/systemd/system/
+install -m 0644 packaging/sysusers.d/akoe.conf /usr/lib/sysusers.d/
+install -m 0644 packaging/tmpfiles.d/akoe.conf /usr/lib/tmpfiles.d/
+systemd-sysusers
+systemd-tmpfiles --create /usr/lib/tmpfiles.d/akoe.conf
+systemctl daemon-reload
+systemctl enable --now akoed
+usermod -aG akoe-read,akoe-send <owner>
+```
+
+The package cannot know who the owner is, so `usermod` puts them in both
+groups, and the owner has them from their next login ([§FS-loop.1.1](docs/functional-spec/FS-loop.md#11-installing-akoe)).
+
+The unit has no `RuntimeDirectory`: `/run/akoe` is the tmpfiles entry's, so
+`systemd-tmpfiles --create` runs before the first start, as every boot does.

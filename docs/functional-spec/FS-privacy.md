@@ -43,6 +43,68 @@ states no end, and is never listed for its age.
 
 Source: V-A21; the owner's choice of 2026-10-13; matters V-C05, matters ruling V-D03; settled 2026-12-05.
 
+### 1.1 Expiry, the mail connection and secrets in the configuration
+
+- The warning period is `expiry_warning_days`. An end is listed once it is no
+  further off than the period; with none declared, only once it has passed.
+- A mail account's `[mail]` table holds `address`, required, in lower case;
+  `login`, the address unless given; `auth`, `app-password` unless it says
+  `oauth`; `gmail`, false unless set, and required true for a Gmail host;
+  `imap`, a host and a port, 993 unless given; `smtp`, likewise with 465,
+  without which the account cannot send; and `ca_file`, trust roots added for a
+  private or test server, whose certificate is still verified. The PEM
+  certificates in `ca_file` are added to the Mozilla roots Akoe trusts
+  otherwise, never put in their place, so a `ca_file` takes no other server's
+  trust away. A `ca_file` that holds no certificate leaves the account without
+  its adapter, `ca_file holds no certificate`.
+- A mail account's app password, or its OAuth token, is the file
+  `~/.secrets/akoe/<account>/secret`, which `akoe pair` writes, mode 0600 in a
+  directory of mode 0700, and nothing else reads. While that file is missing
+  the account is not paired: it has no reader and no sender, its sources fail
+  with `cannot vouch: not paired: no secret` ([§FS-record.1.2.1](FS-record.md#121-what-a-source-that-cannot-vouch-says)), and `akoed`
+  starts all the same, with every other account.
+- TLS is implicit on 993 and 465, and `STARTTLS` on any other port, unless
+  `tls` says `implicit` or `starttls`. There is no plaintext setting.
+- A secret is refused by its key's name anywhere in a configuration file:
+  `password`, `app_password`, `token`, `access_token`, `refresh_token`,
+  `secret`, `client_secret`, `passphrase` and `api_key`. The refusal names the
+  key, never the value.
+
+Source: reading 2026-12-05 and 2026-12-06; [§FS-privacy.1](FS-privacy.md#1-pairing-is-a-persons-act), [§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content), [§FS-privacy.2.1](FS-privacy.md#21-configuration-secrets-and-record).
+
+### 1.2 Pairing at a terminal
+
+- A QR payload is printed as text.
+- A secret prompt reads with echo off when its input is a terminal.
+- A choice is answered by the options' numbers or ids, separated by spaces or
+  commas; an empty answer keeps the preselected options, and an answer naming
+  no offered option is asked again.
+- The end of the input answers an empty text, the preselected options, or no to
+  the confirmation, so a pairing fed no input confirms nothing.
+- This build pairs a mail account by app password alone. Pairing by OAuth, a
+  chat network, a mail account split into scopes, or a store that already
+  holds another identity, whose new namespace this build cannot start
+  ([§FS-names.4.1](FS-names.md#41-the-account-namespace)), is refused before anything is written.
+- An account no `[[scope]]` names yet is asked for its provider name, the key
+  ephor gives its rows for good, since a provider is never worked out from the
+  account's name ([§FS-interfaces.1.2.1](FS-interfaces.md#121-names-and-a-block-without-a-scope)). The name must be a valid one, and one no
+  other source uses.
+- Pairing verifies the IMAP server alone: a login over verified TLS and a
+  `LIST` of the folders, never a `SELECT` or an `EXAMINE`. The SMTP server is
+  first used by a send.
+- The folders read, Sent and the archive folder are three choices. Sent and
+  the archive folder are each one folder or none, offered from what the
+  folders chosen to read leave. A new scope preselects INBOX to read, the
+  folders the server marks `\Sent` and `\Archive`, or so named, and the
+  filtered selection of [§FS-record.7.2](FS-record.md#72-the-mail-scope-offered-at-activation). Paired again, an account preselects
+  what it chose before, and a start date once confirmed is offered unchanged.
+- A no to the confirmation is refused, `the scope was not confirmed; nothing
+  written`. A yes writes the account's file, its secret and the store's
+  identity, and applies that one account in place, as its file on disk says
+  now; any other edit waiting in the files waits for `akoe reload`.
+
+Source: reading 2026-12-05 and 2026-12-06; [§FS-privacy.1](FS-privacy.md#1-pairing-is-a-persons-act), [§FS-record.7](FS-record.md#7-declared-scope), [§FS-record.7.2](FS-record.md#72-the-mail-scope-offered-at-activation), [§FS-names.4.1](FS-names.md#41-the-account-namespace), [§FS-names.4.3](FS-names.md#43-an-identity-reset).
+
 ## 2. Where things live
 
 ### 2.1 Configuration, secrets and record
@@ -66,6 +128,19 @@ an agent running as the same user.
 machine the owner's Signal identity, so it is guarded as a password would be.
 
 Source: V-A21, V-A22; the owner's choice of 2026-10-13.
+
+#### 2.1.1 The configuration's files
+
+- `~/.config/akoe/akoe.toml` holds `accounts`, the list that fixes the
+  accounts' order wherever they are listed, and the settings that are not one
+  account's: `[identities]`, `report_from` and `forge`. Each account has a file
+  of its own, `<account>.toml`.
+- Every listed account has a file, and every `.toml` file is a listed account.
+  Hidden files, and files not ending in `.toml`, are ignored. `akoe` is not an
+  account's name.
+- A missing directory, or one with no files, is an empty configuration.
+
+Source: reading 2026-12-05; [§FS-privacy.2.1](FS-privacy.md#21-configuration-secrets-and-record), [§FS-interfaces.2.3](FS-interfaces.md#23-a-budget-of-about-ten-sources), [§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes).
 
 ### 2.2 Akoe's own Unix user
 
@@ -118,6 +193,28 @@ Akoe's own log records `mail-me conv=17 refused=stale`, and nothing more.
 
 Source: V-A21; the owner's choice of 2026-10-13.
 
+#### 2.3.1 A configuration's problems
+
+A configuration with a problem is refused whole. Each problem gives the file's
+path, line and column, the key's path and the reason, and never quotes a value,
+which can be an address or a group's id. A key that is itself a network's id,
+such as a room in `[attention]` or `report_from`, is printed as `<room>` and
+found by its line.
+
+**Example.**
+`/var/lib/akoe/.config/akoe/acct.toml:2:11: replies: expected true or false`.
+
+Source: reading 2026-12-05; [§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content).
+
+#### 2.3.2 Every level of the log
+
+"Never" holds at every level of the log, the most verbose one a person can ask
+for with `AKOE_LOG=trace` included. So no library's own line reaches the
+journal at any level: only Akoe's own lines, which name only what a log line
+may name.
+
+Source: reading 2026-12-06; [§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content).
+
 ## 3. The repository holds nothing personal
 
 The repository holds only code, schemas and synthetic fixtures. No real name,
@@ -129,6 +226,23 @@ under `example.org` and numbers of the form +1 555 01xx.
 confirmed." and "See you Monday".
 
 Source: V-A21.
+
+### 3.1 What the repository's scan accepts
+
+A test scans every file the repository holds and accepts only:
+
+- an address under `example.org`, `example.com` or `example.net`, or a domain
+  under one of them;
+- a number of the form +1 555 01xx, and a chat id, such as a WhatsApp JID,
+  whose number follows that rule;
+- a group id of one of the made-up forms: `1203630000000000` and two more
+  digits, a synthetic number joined to a time by `-`, or a placeholder with no
+  digits, such as `G@g.us`.
+
+A scan cannot tell a name, a message or a session from code, so review keeps
+those out.
+
+Source: reading 2026-12-06; [§FS-privacy.3](FS-privacy.md#3-the-repository-holds-nothing-personal).
 
 ## 4. Confinement is a precondition, not a feature
 

@@ -1,0 +1,18 @@
+[package]
+name = "akoe-units"
+description = "The cutter: which episode or exchange a message joins, and when a unit closes (AR-crates.1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Pure rules over model types, the time passed in (AR-crates.1).
+[dependencies]
+akoe-model.workspace = true
+thiserror.workspace = true
+time.workspace = true

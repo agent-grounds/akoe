@@ -12,14 +12,24 @@ three changes [§FS-loop.7](FS-loop.md#7-what-akoe-may-ask-of-ephor-later) names
 ### 1.1 Installing Akoe
 
 Installing Akoe creates its user `akoe`, the groups `akoe-read` and
-`akoe-send`, and the service that holds every account, and puts the owner in
-both groups ([§FS-privacy.2.2](FS-privacy.md#22-akoes-own-unix-user)). Nothing is paired yet, and no real account is
-paired before agents are confined ([§FS-privacy.4.3](FS-privacy.md#43-no-real-account-before-confinement)).
+`akoe-send`, and the service that holds every account ([§FS-privacy.2.2](FS-privacy.md#22-akoes-own-unix-user)). The
+package cannot know who the owner is, so the install's last step puts the
+owner in both groups by hand, and the owner has them from their next login
+(reading 2026-12-07). Nothing is paired yet, and no real account is paired
+before agents are confined ([§FS-privacy.4.3](FS-privacy.md#43-no-real-account-before-confinement)).
 
-**Example.** After the install, `akoe status` run as the owner prints `no
-accounts`, and `id` lists `akoe-read` and `akoe-send` among the owner's groups.
+**Example.** After the install and `usermod -aG akoe-read,akoe-send owner`,
+`id` in the owner's next login lists `akoe-read` and `akoe-send`, and
+`akoe status` run there prints an empty account list, as indented JSON
+([§FS-interfaces.7.1](FS-interfaces.md#71-what-a-persons-command-prints)):
 
-Source: V-A21, V-A22; settled 2026-10-13.
+```json
+{
+  "accounts": []
+}
+```
+
+Source: V-A21, V-A22; settled 2026-10-13; reading 2026-12-07.
 
 ### 1.2 Pairing an account and choosing its scope
 
@@ -74,12 +84,19 @@ and the registry, and it stays ephor's configuration, which Akoe never writes:
   own troubles land under `me` and can ask for the owner ([§FS-interfaces.8](FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row));
 - a site may add an action to the menu `x` opens on ephor's overview that
   retires a row in Akoe
-  ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act), [§FS-loop.3.4](FS-loop.md#34-an-answered-conversation-stays-until-a-person-retires-it)), such as `{"description": "retire in Akoe",
+  ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act), [§FS-loop.3.4](FS-loop.md#34-an-answered-conversation-stays-until-a-person-retires-it)), such as `{"icon": "r", "description": "retire in Akoe",
   "command": "sudo -u akoe akoe retire \"$EPHOR_ITEM_ID\"", "cwd": "root",
   "confirm": true, "when": {"kinds": ["msg"], "sources": ["mail-me",
-  "wa-me-direct"]}}`. It is not ephor's own `ephor work retire`, which refuses a
-  conversation, and `m` still only clears the row from the overview's unread
-  view.
+  "wa-me-direct"]}}`. It runs `akoe retire` through `sudo -u akoe`, behind
+  the owner's password as at a terminal, never over the send socket:
+  retirement is a person's act, and there an agent running as the owner could
+  retire rows too ([§FS-privacy.2.2](FS-privacy.md#22-akoes-own-unix-user)). ephor requires the `icon`: without one it refuses the
+  whole `status.json`, and every ephor command fails until it is added
+  (reading 2026-12-07). From the command line the same entry runs as
+  `ephor actions run "retire in Akoe" --item <row> --yes`, `--yes` being the
+  confirmation the menu asks with a second key. It is not ephor's own `ephor
+  work retire`, which refuses a conversation, and `m` still only clears the row
+  from the overview's unread view.
 
 No row lists the owner's own address: every conversation the owner spoke in
 would match it.
@@ -94,7 +111,7 @@ would match it.
 "answer"}` to the providers of `me` in `status.json`. A supplier row claims
 `orders@supplier.example.org`.
 
-Source: V-A10, V-A11, V-A12, V-A13; matters V-A05, matters V-A14, matters V-A16, matters V-C05, matters V-C06, matters ruling V-D03; ephor's FS-008, FS-018 and DF-005 (2026-10-08), and FS-004-quick-actions.3; settled 2026-10-13 and 2026-12-05.
+Source: V-A10, V-A11, V-A12, V-A13; matters V-A05, matters V-A14, matters V-A16, matters V-C05, matters V-C06, matters ruling V-D03; ephor's FS-008, FS-018 and DF-005 (2026-10-08), and FS-004-quick-actions.3; settled 2026-10-13 and 2026-12-05; decided 2026-12-06 (owner-delegated): the `x` action retires through `sudo -u akoe`, because retirement is a person's act ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act)) and over `send.sock` an agent running as the owner could retire rows; reading 2026-12-07: the `icon` and the command-line spelling, from ephor at the pin, whose `src/feed/config.rs` `RawAction` has no default for `icon` and whose `src/commands.rs` `actions_run` asks a confirmed entry for `--yes`.
 
 ## 2. A conversation reaches the feed
 
@@ -251,6 +268,20 @@ draft on the thread posts normally.
 
 Source: V-A01, V-A08; matters V-C05, matters V-C13, matters ruling V-D03; ephor's FS-005-dispatch (`--resolve`, 2026-10-08) and FS-005-dispatch.13 (resolve at the forge first); settled 2026-10-13, amended 2026-12-05, because Akoe cannot see a resolution made only in ephor.
 
+### 4.1 The next reply after a resolution in ephor alone
+
+At the ephor Akoe is pinned to, ephor itself refuses another reply on a
+descriptor whose send it has confirmed: `The confirmed reply descriptor is
+unchanged; refresh before an intentional repeat`, with no call to
+`akoe-forge`. An `unknown`
+operation moves no descriptor, so after a resolution in ephor alone the next
+draft on `mail-me:k1` reaches Akoe only once the thread has moved, as with the
+supplier's next mail, and Akoe then refuses it with `mail-me: blocked:
+operation 10 may have been accepted; nothing sent`. Until then ephor's own
+refusal is what the person sees, and `akoe:attention` still asks.
+
+Source: reading 2026-12-06; [§FS-loop.4](FS-loop.md#4-when-a-send-is-unknown), [§FS-sending.5.2](FS-sending.md#52-a-blocked-thread-admits-nothing); ephor at 2a23f22a3a.
+
 ## 5. Other turns the loop can take
 
 | What happens | ephor | Akoe | The person |
@@ -276,6 +307,14 @@ the supplier's next reply brings it back. `s` on a delivery bot's chat on
 `wa-me-direct` is refused, naming the account, and `m` clears today's row.
 
 Source: V-A01, V-A08, V-A15, ruling V-D02; matters V-A12, matters V-A13, matters V-A16, matters V-A17, matters V-C04, matters V-C12; ephor's FS-001-forge-interface (reply reconciliation, 2026-10-08), DF-004-settle-at-the-source (2026-10-08) and FS-005-dispatch.13.3 (2026-10-17); settled 2026-10-13, amended 2026-12-05, because ephor now ends a send its carrier refused.
+
+### 5.1 Where a renamed provider's rows go
+
+No fallback claim names a renamed provider, so its rows that no room or author
+places are placed in no project: `ephor feed --unattributed` lists them, and no
+project's feed does, until the name is put back.
+
+Source: reading 2026-12-06; [§FS-loop.5](FS-loop.md#5-other-turns-the-loop-can-take), [§FS-interfaces.2.3](FS-interfaces.md#23-a-budget-of-about-ten-sources); ephor at 2a23f22a3a.
 
 ## 6. Programs go round without ephor
 

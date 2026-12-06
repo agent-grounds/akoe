@@ -150,6 +150,17 @@ after a refresh ephor refuses it itself, because its reply target changed.
 
 Source: ruling V-D04, V-A08; matters V-A01, matters V-A02, matters V-A08, matters V-A09, matters V-A17; settled 2026-10-13 and 2026-12-05.
 
+### 4.1 A message no read has observed yet
+
+The generation counts what Akoe has observed. A mail that has reached the
+server and that no read has observed yet has not moved it, so a reply drafted
+before that mail arrived is admitted until a refresh, an `akoe wait` or an
+`akoe thread` reads it. A program that wants the stale floor to hold against
+the newest mail observes the account before it sends, as [§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused)'s
+example refreshes before the owner presses `p`.
+
+Source: reading 2026-12-06; [§FS-sending.4](FS-sending.md#4-the-thread-generation), [§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused), [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation).
+
 ## 5. Admission
 
 Akoe tests each request in this order: the lookup of [§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome), a
@@ -280,6 +291,55 @@ reply, "Running late", is refused with
 
 Source: matters V-A12, matters V-A17; settled 2026-12-05.
 
+#### 5.6.1 A new chat send without the lease
+
+A new chat send, `akoe send --to` on a keeper's account, is refused the same
+way while the account holds no lease: the stream may hold a message Akoe has
+not received, and the send would join it.
+
+Source: reading 2026-12-05; [§FS-sending.5.6](FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new), [§FS-sending.7](FS-sending.md#7-new-outbound-mail-takes-a-caller-key).
+
+### 5.7 What a refusal says
+
+After `<account>: refused: ` from `akoe`, or before `; nothing sent` in a
+refused reply's note, a refusal says why:
+
+- `blocked: operation <n> may have been accepted`, or
+  `blocked: operation <n> is being attempted` ([§FS-sending.5.2](FS-sending.md#52-a-blocked-thread-admits-nothing));
+- `stale: ` and what moved: `newer message from <author>: "<words>"`, or
+  `at <time>` where Akoe keeps no words;
+  `<author> edited a message: "<words>"`;
+  `<author> deleted a message at <time>: "<deletion text>"`;
+  `operation <n> was accepted`; `operation <n> was found sent`; or
+  `found to be one thread with <id> at <time>`. Where it moved another unit of
+  the stream, ` in ~<n>` follows the author ([§FS-sending.5.3](FS-sending.md#53-a-stale-never-sent-draft-is-refused));
+- `used generation: operation <n> holds generation <g> with other words`
+  ([§FS-sending.5.4](FS-sending.md#54-a-used-generation-refuses-a-different-payload));
+- `this account cannot send`, `replies are off on this account`, or
+  `<project> is not among this account's senders` ([§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes));
+- `record quota <bytes> bytes reached` ([§FS-record.4.3](FS-record.md#43-a-full-quota-fails-the-source));
+- `the reply target names another account`, or
+  `the reply target is of akoe version <v>, which this akoe does not know`;
+- `cannot read the newest message's headers`, for a mail reply;
+- `a chat account takes no subject`;
+- `cannot render the message: <why>`.
+
+`<words>` are a message's words with the space around them trimmed: on mail,
+the whole text Akoe reads from the server for the newer message, and
+`at <time>` in their place when they cannot be read there. On `akoe`'s line
+their line breaks and other control characters are escaped
+([§FS-interfaces.4.5](FS-interfaces.md#45-what-akoe-prints-when-it-fails), reading 2026-12-07). Where Akoe still
+holds an accepted operation's words, the refusal quotes them as well,
+`operation <n> was accepted: "<words>"`, as [§FS-sending.4](FS-sending.md#4-the-thread-generation)'s first example
+names "Can you deliver by Friday?". Since the blocked and stale tests run
+first ([§FS-sending.5](FS-sending.md#5-admission)), `used generation: …` is reached only by a store whose
+generation no longer counts an operation it holds, as after a restore: a
+different payload at the generation of an operation still being attempted
+is refused `blocked: operation <n> is being attempted`, as [§FS-sending.5.4](FS-sending.md#54-a-used-generation-refuses-a-different-payload)'s
+example is.
+
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; [§FS-sending.5](FS-sending.md#5-admission), [§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes), [§FS-privacy.2.3](FS-privacy.md#23-logs-carry-no-content), [§FS-sending.4](FS-sending.md#4-the-thread-generation), [§FS-sending.5.4](FS-sending.md#54-a-used-generation-refuses-a-different-payload), [§FS-interfaces.4.5](FS-interfaces.md#45-what-akoe-prints-when-it-fails).
+
 ## 6. The five cases
 
 The thread below is a supplier thread at generation 3. Cases (b), (d) and (e)
@@ -367,6 +427,14 @@ crop-warden's `akoe send` goes on working.
 
 Source: V-A13, V-A17, V-A22; matters V-A15; settled 2026-10-13 and 2026-12-05.
 
+### 8.1 What an account allows when its file is silent
+
+`replies` is true and `senders` is empty when the account's file does not say,
+so a new account answers ephor and admits no `akoe send` until the person names
+a project.
+
+Source: reading 2026-12-05; [§FS-sending.8](FS-sending.md#8-the-sender-allowlist-guards-against-mistakes).
+
 ## 9. What Akoe never does when sending
 
 - It never makes a second attempt for an operation.
@@ -447,5 +515,94 @@ found it and nothing would be appended. A supplier's mail from
 noreply@supplier.example.org with `Reply-To: sales@supplier.example.org` is
 answered to sales@.
 
-Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply All reads `Reply-To` in place of `From`, and a retried Sent filing first looks for the copy.
+Source: V-A08, V-A16; settled 2026-10-13; decided 2026-12-06 (owner-delegated): Reply All reads `Reply-To` in place of `From`, because the settled rule says "as a mail client's Reply All does" and mail clients honour `Reply-To` (RFC 5322 3.6.2); reading where matters is silent: a retried Sent filing first looks for the copy.
 
+### 11.1 Filing, and a reply to the owner's own message
+
+- Every filing searches Sent for the operation's `Message-ID` before it
+  appends, the first included, since a filing cannot know whether an earlier
+  one was stored.
+- When the newest message is the owner's own, Reply All has no sender to
+  answer: the reply goes to that message's `To`, with its `Cc` as Cc, both less
+  the owner's identities, as a mail client does.
+- `akoe send --reply-to` is addressed and given its subject in exactly this
+  way, never from its own arguments. A mail reply whose newest message's
+  headers Akoe cannot read is refused
+  `cannot read the newest message's headers`, unless a request identical to
+  it ([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)) waits to read them: that one may yet be sent, so this
+  one cannot say nothing was sent. It is answered `cannot vouch: the newest
+  message's headers were not read, and an identical request reads them now;
+  ask again`, and nothing is admitted for it. Through `akoe-forge` it exits
+  non-zero, never `refused`, so ephor keeps the send pending
+  ([§FS-interfaces.3.2](FS-interfaces.md#32-reply)); `akoe send` exits 4. Asked again, it is answered with
+  what the other was admitted as, or, where the other was not admitted, reads
+  the headers itself (reading 2026-12-07).
+- A recipient of the newest message other than its sender that no mail can
+  be addressed to, such as a local-only `sales` that internal mail carries or
+  `bo@supplier..example.org`, is left out of the reply, as a mail client
+  leaves it, rather than refuse every reply in the thread for one
+  participant's header. Only the sender's own address refuses the reply,
+  `cannot render the message: the sender's address does not parse`, since
+  then there is no one to answer (reading 2026-12-07). So does a sender with
+  no address at all: a `(no-from)` mail ([§FS-names.4.4.1](FS-names.md#441-a-mail-with-no-address-to-report)) is no message of
+  the owner's, and a reply to it is refused the same way, never sent to its
+  other recipients alone (reading 2026-12-07).
+- A newest message whose `Message-ID` holds a byte past 7-bit, as a sender
+  on an internationalized domain may write it, is named in the reply's
+  `In-Reply-To` and `References` as it was written, in UTF-8, as a message
+  sent under `SMTPUTF8` may carry it (RFC 6532), so the reply is threaded at
+  the recipient as [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would) asks. Such a reply needs `SMTPUTF8`: where
+  the owner's submission server does not offer it, the reply is rejected
+  before any of it is sent,
+  `the SMTP server offers no SMTPUTF8 for a message id past ASCII`, nothing
+  sent. An id whose bytes were not UTF-8, which Akoe reads with U+FFFD in
+  their place, is not the id its sender wrote, and the reply does not name
+  it. Ana writes from `ana@münchen.example.org` under
+  `<1@münchen.example.org>`; the owner's reply goes out with
+  `In-Reply-To: <1@münchen.example.org>`, and `k1` shows the reply read back
+  from Sent, then her answer to it, which names only the reply's id
+  (reading 2026-12-07). Only the newest message's own id makes a reply need
+  `SMTPUTF8`: an older id past 7-bit, such as the one a thread began under,
+  is named only beside a newest one past 7-bit. Where Bo answers Ana's
+  question under `<b2@example.org>`, the owner's reply to him names his id
+  alone and goes out through a server with or without `SMTPUTF8`
+  (reading 2026-12-07).
+- The newest message is the newest one the answer shows. A mail deleted from
+  the server is no longer read ([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)) and is never the one a reply
+  answers, so a reply in a thread whose newest message was deleted answers the
+  message before it, rather than being refused for the deleted one's headers
+  (reading 2026-12-07). Where the refresh that found it missing could not
+  list a folder only another source reads, where it may have moved, and its
+  `Message-ID` is 8-bit or missing, which no search finds, the reply is
+  refused `cannot read the newest message's headers` until a later refresh
+  has listed that folder, and from then on answers the message before
+  (reading 2026-12-07). So too after the cache is deleted
+  ([§FS-record.2.2](FS-record.md#22-record-and-cache)), which forgets that the mail was deleted: such a reply is
+  refused, nothing sent, until a refresh has finished, and from then on
+  answers the message before. A deleted mail sent or received before the day
+  after the source's start date, by its `Date` or by when the server received
+  it, or one with no `Date`, is the exception, since no refresh lists the days
+  before then, where a copy of it may still sit, as when a list releases its
+  copy days after the one sent to the owner: once the cache is deleted, a
+  reply whose newest message it is stays refused while it is the newest,
+  rather than risk answering the message before a mail still on the server
+  (decided 2026-12-06). Ana's "Still on?", sent on 2026-11-10 with no
+  `Message-ID` under a source that starts on 2026-11-05, is deleted and the
+  cache deleted after; the reply is refused until the next refresh, then
+  answers "October plans?". Had she dated it 2026-11-04, or sent it with no
+  `Date`, the reply would stay refused while "Still on?" is the newest.
+- A mail moved to another folder the scope reads, as archiving it on the
+  phone or `settle` moves it, is not deleted. A read that fails before it
+  reaches that folder ([§FS-record.1.2](FS-record.md#12-the-read-is-the-observation)) does not change which message a reply
+  answers: it still answers the newest message the last answer showed
+  (reading 2026-12-07).
+- A message the server holds in more than one folder, as when a list sends
+  it back under the same `Message-ID` with its `From` rewritten and its
+  subject tagged, is answered as the answer shows it, the owner's own copy
+  first ([§FS-record.6.1](FS-record.md#61-the-owners-own-messages-from-other-clients)). Bo's mail to the owner, Cc a list, whose list
+  copy is filed in Archive, is answered to Bo with the list in Cc and
+  subject `Re: Order 12`, never to the list alone under
+  `Re: [Growers] Order 12`; a reply after the owner's own post comes back
+  from the list keeps the post's subject (reading 2026-12-07).
+
+Source: reading 2026-12-05 and 2026-12-07; decided 2026-12-06 (owner-delegated): a deleted cache must not leave a reply refused for good where a refresh can prove the mail gone, nor make one answer the message before a mail still there; decided 2026-12-06 (owner-delegated): a refresh proves such a mail gone only where both its `Date` and its receipt fall in the days the refresh lists, because copies of one mail may reach the server days apart and only the `Date` bounds them all; [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would), [§FS-record.2.2](FS-record.md#22-record-and-cache), [§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send), [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation), [§FS-record.6.1](FS-record.md#61-the-owners-own-messages-from-other-clients).

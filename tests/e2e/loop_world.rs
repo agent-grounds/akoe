@@ -1,0 +1,295 @@
+//! The loop's world: `akoed` with `mail-me` on the test mail servers, or on
+//! the servers [`Options::mail`] names, and `wa-me` on the fake network, and
+//! the pinned ephor configured from what `akoe config sources` printed, pasted
+//! unchanged as a person pastes it (§FS-loop.1.3, §FS-interfaces.2.3).
+//!
+//! ephor runs with a home, a registry and a `status.json` of its own, and
+//! this world's `bin/` first on its `PATH`, holding the [`commands`] that
+//! keep what ephor asked and what it was answered. The registry has `me`,
+//! with no checkout, claiming the proposed fallback sources
+//! (§FS-privacy.5.4), and `supplier`, claiming the supplier's address. The
+//! test mail servers carry the [`mail`] a test delivers. Every name, address
+//! and number is synthetic (§FS-privacy.3).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Output;
+use std::time::{Duration, Instant};
+
+use akoe_testkit::{Akoed, FakeAccount, Served, SmtpConfig};
+use serde_json::{Value, json};
+
+mod commands;
+mod config;
+mod mail;
+
+use commands::{LOSE, install};
+use config::akoe_config;
+pub use config::{MailAt, Options};
+pub use mail::{from_now, rfc2822};
+
+/// The owner's mailbox.
+pub const OWNER: &str = "owner@example.org";
+/// The supplier whose project the registry has.
+pub const SUPPLIER: &str = "orders@supplier.example.org";
+/// Ana's WhatsApp chat.
+pub const ANA: &str = "15550142@s.whatsapp.net";
+/// The secret `mail-me` logs in with.
+pub const SECRET: &str = "app-password";
+
+/// `akoed`, its peers and the pinned ephor, configured as §FS-loop.1.3 says.
+pub struct World {
+    /// The daemon.
+    pub d: Akoed,
+    /// The test mail servers, which `mail-me` is on unless [`Options::mail`]
+    /// names others.
+    pub peers: Served,
+    /// `wa-me` on the fake network.
+    pub wa: FakeAccount,
+    /// What `akoe config sources` printed.
+    pub proposal: Value,
+    dir: tempfile::TempDir,
+    pub(crate) ephor: PathBuf,
+    words: Vec<String>,
+    checked: bool,
+}
+
+impl World {
+    /// A world with the default options; `ephor` is the pinned build.
+    pub fn new(ephor: PathBuf) -> Self {
+        Self::with(ephor, Options::default())
+    }
+
+    /// A world made as `options` says.
+    pub fn with(ephor: PathBuf, options: Options) -> Self {
+        let peers = Served::start(options.imap.clone(), SmtpConfig::default());
+        for (folder, validity) in [("INBOX", 7), ("Archive", 8), ("Sent", 9)] {
+            peers.imap.create(folder, validity);
+        }
+        let mut d = Akoed::new().expect("the test binaries are built");
+        let dir = tempfile::Builder::new()
+            .prefix("akoe-loop")
+            .tempdir()
+            .unwrap();
+        for sub in ["bin", "forge-log", "me", "supplier", "private"] {
+            fs::create_dir_all(dir.path().join(sub)).unwrap();
+        }
+        let at = options.mail.clone().unwrap_or_else(|| MailAt {
+            imap: peers.imap.port(),
+            smtp: peers.smtp.port(),
+            ca: peers.ca.root_pem().to_owned(),
+        });
+        let ca = d.home().join("ca.pem");
+        fs::write(&ca, &at.ca).unwrap();
+        let forge = dir.path().join("bin").join("akoe-forge");
+        let (main, mail, chat) = akoe_config(&at, &ca, &forge, &options);
+        d.write_config(&main, &[("mail-me", &mail), ("wa-me", &chat)])
+            .unwrap();
+        let secrets = d.secrets_dir("mail-me");
+        fs::create_dir_all(&secrets).unwrap();
+        fs::write(secrets.join("secret"), format!("{SECRET}\n")).unwrap();
+        let wa = d.fake("wa-me").unwrap();
+        install(dir.path(), &d);
+        d.start().unwrap();
+        let mut world = Self {
+            d,
+            peers,
+            wa,
+            proposal: Value::Null,
+            dir,
+            ephor,
+            words: Vec::new(),
+            checked: false,
+        };
+        world.lease();
+        // The keeper catches up on its own time; a refresh before it would
+        // find `wa-me` unable to vouch (§FS-record.3.2).
+        world.eventually("wa-me's lease", || world.vouches("wa-me"));
+        world.proposal = world.akoe_json(&["config", "sources"]);
+        world.paste();
+        world
+    }
+
+    /// ephor's directory: its home, registry, `status.json` and state.
+    pub fn dir(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// Writes ephor's registry and `status.json` from the proposal, unchanged
+    /// (§FS-loop.1.3): the site sources, `me`'s attention provider, the
+    /// private list with a root, and `me`'s fallback claim.
+    fn paste(&self) {
+        let p = &self.proposal;
+        let row = |id: &str| {
+            json!({"id": id, "type": "monorepo", "display_name": id,
+                   "root": self.dir().join(id), "main_branch": "main", "branches": []})
+        };
+        let mut me = row("me");
+        me["fallback_sources"] = p["fallback_sources"]["me"].clone();
+        let mut supplier = row("supplier");
+        supplier["addresses"] = json!([SUPPLIER]);
+        let registry = json!({
+            "project_types": [{
+                "id": "monorepo", "layout": "monorepo",
+                "repos": [{"id": "repo", "path": ".", "role": "Repository root",
+                           "required": true, "update_mode": "branch",
+                           "default_branch": "{branch}"}],
+                "agents": {"template": self.dir().join("agents.tmpl"),
+                           "structure_intro": "One root.", "summary_template": "{display_name}"}
+            }],
+            "hook_sets": [],
+            "projects": [me, supplier]
+        });
+        fs::write(self.dir().join("agents.tmpl"), "# AGENTS.md\n").unwrap();
+        write_json(&self.dir().join("workspaces.json"), &registry);
+        let private_root = self.dir().join("private").join("{project}");
+        self.configure(json!({
+            "defaults": {"ttl_seconds": 600},
+            "sources": p["sources"],
+            "projects": {
+                "me": {"providers": p["providers"]["me"]},
+                "supplier": {"providers": []}
+            },
+            "work": {
+                "runner": "rhei",
+                "private": {"sources": p["private_sources"], "root": private_root}
+            }
+        }));
+    }
+
+    /// Replaces ephor's `status.json`.
+    pub fn configure(&self, status: Value) {
+        write_json(&self.status_path(), &status);
+    }
+
+    /// ephor's `status.json`, as it stands.
+    pub fn status(&self) -> Value {
+        read_json(&self.status_path())
+    }
+
+    pub(crate) fn status_path(&self) -> PathBuf {
+        self.dir().join("status.json")
+    }
+
+    /// The keeper's session catches up and holds its lease (§FS-record.3.2).
+    pub fn lease(&self) {
+        crate::loop_script::lease(&self.wa);
+    }
+
+    /// Whether `akoe status` says `account` vouches for what it has seen.
+    pub fn vouches(&self, account: &str) -> bool {
+        let status = self.akoe_json(&["status"]);
+        let accounts = status["accounts"]
+            .as_array()
+            .expect("status lists accounts");
+        accounts
+            .iter()
+            .find(|a| a["account"] == account)
+            .is_some_and(|a| a["vouches"] == true)
+    }
+
+    /// `akoe <args>`: exit code and stdout as JSON, or stdout and stderr.
+    pub fn akoe(&self, args: &[&str]) -> (i32, Value) {
+        let out = self.d.akoe(args, None).unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let value = serde_json::from_str(&text).unwrap_or_else(
+            |_| json!({"stdout": text, "stderr": String::from_utf8_lossy(&out.stderr)}),
+        );
+        (out.status.code().unwrap_or(-1), value)
+    }
+
+    /// `akoe <args>`, which must exit 0, as JSON.
+    pub fn akoe_json(&self, args: &[&str]) -> Value {
+        let (code, value) = self.akoe(args);
+        assert_eq!(code, 0, "akoe {args:?}: {value}");
+        value
+    }
+
+    /// The next `akoe-forge reply` runs to its end and its answer is kept, but
+    /// ephor reads no answer and a failed call (see the module's doc).
+    pub fn lose_next_acknowledgement(&self) {
+        fs::write(self.dir().join(LOSE), "").unwrap();
+    }
+
+    /// Where the world's wrappers keep each call (see [`crate::loop_contract`]).
+    pub fn forge_log(&self) -> PathBuf {
+        self.dir().join("forge-log")
+    }
+
+    /// Remembers `words` as content the daemon's log must never carry.
+    pub fn content(&mut self, words: &str) {
+        self.words.push(words.to_owned());
+    }
+
+    /// Every message the SMTP server took whole.
+    pub fn submissions(&self) -> usize {
+        self.peers.smtp.submissions().len()
+    }
+
+    /// How many submissions the SMTP server's command log shows: each `DATA`
+    /// it was sent, held to the messages it took whole.
+    pub fn smtp_attempts(&self) -> usize {
+        let data = self.peers.smtp.log().count("DATA");
+        assert_eq!(
+            data,
+            self.submissions(),
+            "every DATA carried a whole message"
+        );
+        data
+    }
+
+    /// Waits up to ten seconds for `done`.
+    pub fn eventually(&self, what: &str, mut done: impl FnMut() -> bool) {
+        let until = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < until, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    /// Holds every logged `akoe-forge` answer and `akoe attention` envelope to
+    /// ephor's vendored schemas, and the daemon's log to carrying no content
+    /// (§FS-privacy.2.3); answers how many answers were checked.
+    pub fn check(&mut self) -> usize {
+        self.checked = true;
+        let n = crate::loop_contract::check_log(&self.forge_log());
+        let log = self.d.log();
+        for w in self
+            .words
+            .iter()
+            .map(String::as_str)
+            .chain(["example.org", "example.com"])
+        {
+            assert!(!log.contains(w), "akoed's log carries {w:?}:\n{log}");
+        }
+        n
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        if !self.checked && !std::thread::panicking() {
+            self.check();
+        }
+    }
+}
+
+/// What a command said, both streams.
+pub fn said(out: &Output) -> String {
+    format!(
+        "exit {:?}\n{}{}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+}
+
+/// A JSON file.
+pub fn read_json(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// Writes a JSON file.
+pub fn write_json(path: &Path, value: &Value) {
+    fs::write(path, serde_json::to_string_pretty(value).unwrap()).unwrap();
+}

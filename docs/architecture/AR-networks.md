@@ -123,6 +123,27 @@ again finishes it. The actor answers them as done, `refused` and `failed`
 ([§AR-rpc.2.3](AR-rpc.md#23-settle-acts-at-the-network-and-is-not-an-operation)). Settle writes nothing to the record: no unit closes, no
 generation advances, and nothing leaves the answer.
 
+### 2.1 The traits as built
+
+- `render` is `fn render(&self, op: &Admitted) -> Result<Frozen, Refusal>`:
+  synchronous, because it runs inside the admission transaction ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)),
+  and able to refuse a message it cannot render,
+  `cannot render the message: <why>`, which admits nothing.
+- The cache a reader is given also answers what the mail scope's selection
+  reads from the record: the conversation a native id belongs to, the threads
+  already selected, and the people the owner has written to ([§AR-networks.4](AR-networks.md#4-mail),
+  [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)), and the native ids of Akoe's own accepted
+  messages no read has shown yet, whose list copy speaks for none of them
+  ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent), reading 2026-12-07).
+- `Sender` also has `share`, a second sender the actor hands an attempt or a
+  follow-up pass so that `render` stays reachable meanwhile ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)),
+  or none where the adapter cannot share; `headers_of`, which reads a
+  message's headers on the account's own connection when the index lacks the
+  newest message's row; and `words_of`, which reads the words a stale refusal
+  names ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)). The three read and send nothing.
+
+Source: reading 2026-12-05 and 2026-12-06; [§AR-networks.2](AR-networks.md#2-the-adapter-traits), which gives the traits only roughly; [§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor), [§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent), [§AR-networks.4](AR-networks.md#4-mail).
+
 ## 3. The lease
 
 The actor keeps one lease per keeper account, built only from `Lease` events of
@@ -144,6 +165,16 @@ arrives; at 120 seconds the lease is lost, and the next refresh fails `wa-me:
 cannot vouch: no network evidence for 121s`, which is [§GRUND-akoe.3](../grund.md#3-when-it-shrinks)'s
 check 1.
 
+### 3.1 Which connection is the receiving one
+
+No event says that a connection began, so a session's receiving connection is
+the one it committed its `Frontier` on. The lease is granted there, evidence
+naming any other connection counts for nothing, a session catches up on exactly
+one connection, and each session uses a connection number of its own. The
+conformance kit and the actor hold the same rule ([§AR-testing.3.1](AR-testing.md#31-how-the-kit-reads-its-checks)).
+
+Source: reading 2026-12-05; [§AR-networks.3](AR-networks.md#3-the-lease), [§FS-record.3.2](../functional-spec/FS-record.md#32-the-vouching-lease).
+
 ## 4. Mail
 
 The mail reader keeps no connection between requests. Each `observe`:
@@ -151,7 +182,8 @@ The mail reader keeps no connection between requests. Each `observe`:
 1. connects with TLS and authenticates with the account's OAuth grant or app
    password, as every mail connection does (below);
 2. for each folder of the declared scope ([§FS-record.7](../functional-spec/FS-record.md#7-declared-scope)), the archive folder
-   included, opens it with `EXAMINE`, never `SELECT`, and lists every UID since
+   included, and each archive folder another mail scope of the account
+   declares, opens it with `EXAMINE`, never `SELECT`, and lists every UID since
    the scope's start date, by `UID SEARCH SINCE`, which reads `INTERNALDATE`,
    except that for the scope offered first Sent is
    listed from its first UID, headers only, to learn whom the owner has written
@@ -233,24 +265,160 @@ inline part its HTML draws by `Content-ID`.
 
 A mail reply is rendered from the mail index: the newest message's `Subject`,
 `From`, `Reply-To`, `To`, `Cc`, `Message-ID` and `References`
-([§FS-sending.11](../functional-spec/FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)). Where the newest message is an accepted operation of Akoe's own
-that no read has shown yet, as while its Sent filing is still owed, they are
-taken from that operation's frozen bytes. Where the index lacks the newest
+([§FS-sending.11](../functional-spec/FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)), read from the copy that speaks for it where the index holds
+more than one, of those in the folders the account's mail scopes read
+([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent), reading 2026-12-07). Where the newest message is an
+accepted operation of Akoe's own that no read has shown yet, as while its Sent
+filing is still owed, they are taken from that operation's frozen bytes. The
+newest message is the last by its place in the thread ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent)), so Akoe's own mail, shown or not,
+goes by its `Date` and a late-filed Sent copy is not the newest for its
+`INTERNALDATE`; the message whose headers the actor fetches is the one
+admission found newest (reading 2026-12-06). Where the index lacks the newest
 message's row, as after the cache was deleted, the actor first runs admission's
 steps 1 to 7 as a read ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)): a request the lookup finds, or one a
 step refuses, is answered as that step says and needs no headers. Only for a
 request that would be admitted does it fetch the headers, as in step 3, on a
 connection of its own and outside any transaction, so `render` stays
 synchronous; the admission transaction then runs every step again. A fetch
-that does not finish refuses the request with `cannot-vouch`, "cannot read the
+that does not finish runs them again too, the lookup first, before any refusal
+(reading 2026-12-07): the actor served other requests during the fetch, so a
+request identical to one admitted meanwhile joins it or is answered from the
+ledger, and one a step now refuses is refused as that step says. Only a request
+that would still be admitted is refused with `cannot-vouch`, "cannot read the
 newest message's headers; nothing sent", and nothing is admitted.
+A request holds its fetch until its admission is over, admitted, answered or
+refused, and a request identical to it, as the lookup finds requests identical,
+that needs the headers too does not fetch beside it: it waits for that
+admission to be over and then runs every step again, the lookup first, so it
+joins what the first was admitted as, and fetches for itself only where the
+first was not admitted (reading 2026-12-07). A request whose fetch did not
+finish while an identical one waits behind it says nothing sent of neither:
+the one behind may yet be admitted, so it is answered `unavailable`, "cannot
+vouch: the newest message's headers were not read, and an identical request
+reads them now; ask again", and `akoe-forge` exits non-zero, so ephor keeps
+the send pending and its replay reads what the other came to
+([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), [§AR-overview.4.2](AR-overview.md#42-reply-and-send), [§AR-forge.3](AR-forge.md#3-reply)).
+
+A message gone from the server is never the newest, since no answer shows it
+([§FS-record.6.3](../functional-spec/FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message)): the newest message is the last of those not
+known gone (reading 2026-12-07). A message is known gone once a read that
+finishes has dropped the last index row it had in any declared folder, a
+`UID FETCH` or a complete listing having proved each gone, once a reply's
+header fetch searches every declared folder, finishing, and finds no copy,
+and, where its id cannot be searched for, once a read that finishes has
+listed every declared folder and finds no row of it in any (below, decided
+2026-12-06); it is marked in `mail_gone`, a cache table ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)). A row put for it again, as when the message is restored,
+unmarks it; a row dropped for a new UIDVALIDITY proves nothing gone. A row the
+index still holds of a folder no scope reads any longer, as after the person
+took the folder out of the scope or renamed it, keeps nothing from being gone:
+no read lists that folder or drops the row, and no copy there speaks, so the
+mark drops such rows with it, and a read of the folder once it is declared
+again fetches the message afresh and unmarks it (reading 2026-12-07). A read
+marks only once it finishes, in one cache write, those of the messages whose
+rows it dropped that have no row left: it lists incoming before the archive,
+so a read cut between the two has dropped the row of a message the owner
+archived and not yet put its new one, and that message is not gone
+([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), [§FS-record.1.2](../functional-spec/FS-record.md#12-the-read-is-the-observation); reading 2026-12-07).
+The message stays dropped in `mail_dropped`, a cache table written with the
+row's removal, until a read that finishes marks it gone or finds a row of it,
+which settles it either way: once the row is gone and the message gone from
+the server, no later read finds a row of it to drop, so a read that does not
+finish leaves the mark to the next one that does rather than lose it
+(reading 2026-12-07).
+
+A drop is cache, though, and so is the mark: once the cache is deleted
+([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)), a message that left the server before then has no row for any
+read to drop, so no drop marks it again. Where its id can be searched for, a
+reply's header fetch finds it gone, at the cost of one search. Where it is a
+digest or an 8-bit id ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)), no search can, and every reply in
+its thread would be refused `cannot read the newest message's headers` for
+good. So the gone mark of such an id is a property of a read that finished
+listing every declared folder: that read marks gone every message the record
+holds of the account whose id cannot be searched for, that its sender dated,
+and the server received, at least a day after the scope's start date, or at
+any time where it has none, and that has no row in any declared folder and no
+mark yet (decided 2026-12-06). Such a listing has a row of every copy those
+folders hold that the server received on or after the start date, `UID
+SEARCH SINCE` reading `INTERNALDATE`'s day in the server's time zone, and a
+message's copies, which may come days apart, as a list's held copy does, all
+come after the `Date` they share; the day's margin covers the zone and half a
+day of a sender's clock, so a message the read judges and holds no row of is
+in no declared folder. The record dates a mail with no `Date` by the copy it
+took, which bounds no other, so a read with a start date judges none (decided
+2026-12-06). One dated or received earlier may have no row after the cache is
+deleted and still be on the server, where completion cannot search for it,
+and marking it would have a reply answer the message before one still there,
+a send no later read undoes, where leaving it unmarked only refuses the
+reply, nothing sent. So such a message is marked only from a drop, and after
+the cache is deleted a reply whose newest message it is stays refused while
+it is the newest ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), decided 2026-12-06). The sweep
+marks as a drop does, in the same cache write: a row of a folder no scope
+reads any longer is dropped with the mark, and a row put for the message
+again unmarks it, so no mark stands beside a row a read found.
+`mail_dropped` keeps its role beside the sweep: it alone marks a message the
+sweep cannot judge that a read proved gone, and the ids that can be searched
+for stay on its path and the header fetch's, since for them a missing row
+proves nothing (decided 2026-12-06). The sweep is one query a read on a
+partial index of `observed` ([§AR-store.4.1](AR-store.md#41-how-the-mail-index-and-the-people-written-to-are-read)), so on a
+100,000-message account a read with nothing to mark lists nothing more and
+writes nothing ([§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs), decided 2026-12-06).
+
+A read marks any only once it has listed every folder of the account's mail
+scopes, incoming, Sent and archives alike, each scope's own `sent` among them
+(reading 2026-12-07). On an account whose scopes read
+different incoming folders, one scope's own folders cannot show a message that
+moved into a folder only another reads. So where a message whose row the read
+dropped, or one the sweep judges, has no row left in any declared folder and
+its scope does not read every one, the read lists the others too before it
+marks, as it lists its own and after its answer is made, so their messages
+join no answer of its scope's.
+A message moved into one of them gets its row there and is not taken for gone,
+and one in none is marked, also one known by a digest or an 8-bit id, which no
+header search finds ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)). So a reply in a thread whose newest
+message was deleted answers the message before it whichever scope read first
+since, also where no scope reads every folder ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), reading
+2026-12-07). Where every dropped message still has a row and the sweep judges
+none without one, the read lists nothing more (decided 2026-12-06). Where that
+listing does not finish, the read marks none and its answer stands, and the
+messages stay dropped, or unmarked, for the next read that finishes, of any
+scope, to list the folders and mark. Until then a reply whose newest message
+is one of them has no row of it, and searches every declared folder,
+finding the message or proving it gone, where its id can be searched for;
+where it is a digest or an 8-bit id, the reply is refused `cannot read the
+newest message's headers` until that next read has marked it
+([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), reading 2026-12-07).
+Each `sent` a scope declares is such a folder, besides the Sent folder Akoe
+files into: its scope reads it ([§FS-record.7.3](../functional-spec/FS-record.md#73-how-a-scope-is-written-and-how-activation-writes-it)), so its rows keep a message
+from being gone, a reply's newest message may be the owner's mail filed only
+there, and the header fetch searches it. So on an account whose scopes declare
+different `sent` folders, a read of a scope that does not list another's own
+lists it before it marks any message gone (reading 2026-12-07).
+A search that finds no copy is not a fetch that does not finish: the actor
+marks the message gone and runs admission again, on the newest message still
+there. So a reply in a thread whose newest message was deleted answers the one
+before it, also after the cache is deleted, at the cost of one search, or,
+where no search finds the message, once a read has finished
+(decided 2026-12-06).
+
+**Example.** Under the filtered scope that starts on 2026-11-05, Ana's "Still
+on?", sent on 2026-11-10 with no `Message-ID`, is deleted on the phone, and
+the next refresh drops its row and marks it gone. The cache is then deleted.
+A reply in `k1` is refused `cannot read the newest message's headers`, nothing
+sent: nothing says the message left, and no search can find its digest. The
+next refresh lists INBOX, Archive and Sent, holds no row of the digest in any,
+and marks it, as Ana dated it, and the server received it, on or after
+2026-11-06; the reply then answers "October plans?".
 
 The cost of steps 5 and 6 grows with the selected threads not retired, and
 nothing in Akoe caps it ([§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically)). The start date selects threads
 but does not cut them: a selected thread's older messages are read too, however
 far back it began. The person's retirements bound the cost. A read that cannot
 finish within the source's timeout fails like any incomplete read, and its cost
-is measured ([§AR-testing.7](AR-testing.md#7-measurements)).
+is measured ([§AR-testing.7](AR-testing.md#7-measurements)). One message names at most 20 ids to steps 4
+and 5, though: of a longer `References` or `In-Reply-To`, step 3 keeps the
+first and the last 19, as a mail client trims a long `References`, so one
+header of made-up ids cannot make every read search for thousands of them
+([§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs), reading 2026-12-07).
 
 **Example.** The owner reads a supplier's mail on the phone while `akoed` is
 stopped. The next `observe` lists the folder's UIDs from the scope's start date,
@@ -265,8 +433,10 @@ passes the filter; step 5 finds Ana's October message through the reply's
 because it names Ana's message in `In-Reply-To`. The thread is reported with
 all three.
 
-Settle moves a thread to the account's archive folder ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)).
-That folder is named in the account's configuration and read by its declared
+Settle moves a thread to the archive folder of the request's own scope
+([§FS-interfaces.3.3.1](../functional-spec/FS-interfaces.md#331-what-a-refused-settle-says)), which must be the scope holding the thread now
+([§FS-names.6.1](../functional-spec/FS-names.md#61-how-a-split-holds-a-conversation-once-and-a-stream-in-no-scope)), or nothing moves.
+That folder is named in the account's configuration and read by that
 scope, so the moved messages are still read and a later reply brings the thread
 back whole; an account whose scope reads no archive folder refuses settle. The
 actor runs a settle between observations, never while one is in flight, so no
@@ -302,6 +472,197 @@ its id and descriptor, the messages are still unread on the phone, and ephor's
 done mark is what clears the row. When the supplier writes again, the reply
 lands in INBOX, joins `k12` by its `In-Reply-To`, and the row comes back with
 all four messages.
+
+### 4.1 What the mail adapter decides where the steps are silent
+
+- **Rooms.** The reader reports every mail thread as direct. Whether a thread
+  is in a label room is the actor's, from the record ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)), since a
+  plain IMAP server has no labels. A thread's venue name is its first message's
+  `Subject` by `INTERNALDATE`; the title the actor gives the thread follows
+  each member's place instead ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07).
+- **Digest.** A message with no `Message-ID` is known as `akoe-digest:` and 32
+  hex digits, the first 128 bits of SHA-256 over the length-prefixed fields,
+  its addresses in lower case. A digest is never searched for on the server,
+  and never written into a reply's `In-Reply-To` or `References`.
+- **8-bit ids.** An id holding a byte past 7-bit, a raw UTF-8 `Message-ID` or
+  one whose stray bytes were read as U+FFFD, is never searched for either,
+  completion, settle and the header and words reads alike: a quoted string
+  carries 7-bit only (RFC 3501 section 9), and a server holding to that
+  answers `BAD`, which would leave every read of the folder unfinished until
+  the message left it. Such a message is found as a digest is, through the
+  listing and the index (reading 2026-12-07). A reply names it in
+  `In-Reply-To` and `References` as it was written, in UTF-8 (RFC 6532), one
+  id to a line, where lettre would write an RFC 2047 encoded word that no
+  reader takes for an id; its attempt then declares `SMTPUTF8`, as an address
+  past ASCII does (below). An older id past 7-bit, one the newest message's
+  `References` or `In-Reply-To` name, is named in the reply's `References`
+  only where the newest message's own id is past 7-bit too, which needs
+  `SMTPUTF8` anyway: a reply to a 7-bit id stays 7-bit, so a server without
+  `SMTPUTF8` sends it, threaded under the newest message's id, however the
+  thread began ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), reading 2026-12-07). An id read with U+FFFD for bytes that were not
+  UTF-8 is not the id its sender wrote, and a reply leaves it out, as it
+  leaves a digest out. Akoe's record does not depend on the two headers: the
+  reply's own `Message-ID` joins the conversation's aliases when it is
+  admitted ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor) step 8), so its Sent copy and every answer that
+  names it join the conversation on the next read (reading 2026-12-07).
+- **Akoe's own ids.** The `Message-ID` Akoe assigns is
+  `<akoe.<operation>.<16 hex digits>@<domain>>`, the domain the from
+  address's, written in ASCII: a domain past it, as `müller.example.org` is,
+  in its IDNA form, `xn--mller-kva.example.org`. So every id Akoe issues can
+  be searched for, and its Sent filing, a Gmail label and a later reply's
+  header fetch find the message, where an 8-bit id would leave each follow-up
+  owed for good and `akoe purge` refused (reading 2026-12-07).
+- **Addresses.** An address is read as written, in lower case, a quoted
+  local part with its quotes: mail-parser reads a bare `"john doe"@example.org`
+  as a display name and `@example.org`, so where the header holds the quoted
+  form the local part is put back. The SMTP envelope is read from the frozen
+  headers the same way, and a recipient they name that cannot be an envelope
+  address rejects the attempt before `MAIL FROM`, so no message is accepted
+  with a recipient it shows left out of the envelope. The envelope writes a
+  domain past ASCII in its IDNA form, `owner@xn--mller-kva.example.org`,
+  which a server holding to RFC 6531 takes without `SMTPUTF8`; a local part
+  past ASCII declares `SMTPUTF8` where the server offers it and is rejected
+  before `MAIL FROM` where it does not, nothing sent. So does a message id
+  past ASCII in `In-Reply-To` or `References`, which has no ASCII form either,
+  rejected `the SMTP server offers no SMTPUTF8 for a message id past ASCII`.
+  The headers keep each address as the account and the newest message wrote
+  it, so the owner's copy in Sent reads back as the owner's identity
+  (reading 2026-12-07).
+- **Retired threads** (step 4). An inbound message new to the store is one
+  present on the server whose id is not among the thread's ids in the record
+  and whose `From` is not one of the owner's identities. A retired thread with
+  nothing new is reported as found, with no words and no body fetched.
+- **Held threads** the scope does not select are found by the conversation
+  their ids belong to, and reported as not selected, with no words and their
+  attachments unknown, so the messages that join them are recorded (step 4).
+- **A split by label** (step 4). On an account split by label, the threads in
+  the source's scope are the ones the record places in its label rooms, or,
+  for the scope of the threads in no label room, every other thread, a new
+  one included. The reader is given each thread in a label room with its
+  label and ids ([§AR-store.4.1](AR-store.md#41-how-the-mail-index-and-the-people-written-to-are-read)), and selects, completes and reads the bodies
+  of no thread another scope holds. The read marks a thread selected only
+  under the version of the scope holding it, so another scope's read never
+  moves the mark that keeps it selected ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)), and a thread a
+  person retired stays retired to its own scope (reading 2026-12-06). Each
+  scope's read lists every archive folder of the account's mail scopes, not
+  its own alone (step 2): settle moves a thread into the archive of the scope
+  holding it, and a first label may later move it to a scope with another
+  archive, which must still find the settled messages to report the thread
+  whole ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key), reading 2026-12-07). It lists the
+  Sent folder Akoe files into too, the first `sent` of the account's mail
+  scopes, after its own: another scope's read records Akoe's reply as a
+  message of a held thread, and from then on only a read that finds its copy
+  shows it, so a scope declaring another `sent`, or none, would lose the
+  reply from the thread it holds ([§FS-record.7.3](../functional-spec/FS-record.md#73-how-a-scope-is-written-and-how-activation-writes-it), reading 2026-12-07). A
+  scope's own `sent` other than that one is a declared folder of the account
+  all the same, though only its scope's read lists it, and a Sent folder: a
+  copy there speaks for the owner's message, a reply's header fetch searches
+  it with the other Sent folders, a mark of a message gone keeps its rows,
+  and a read of another scope lists it before it marks a message gone. So the
+  owner's mail filed there by a client of that scope's identity is the newest
+  message a reply answers, while the answer shows it ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message),
+  reading 2026-12-07).
+- **Author's name.** `author_name` is read from the `From` display name only
+  where the body was read, so a retired or held thread's message has none; the
+  index keeps no display name. It is the name of the mailbox the author is
+  read from, the first with an address: `Smith, John <john@…>`, which
+  mail-parser splits at the comma, is named `John`, never `Smith`, and a bare
+  quoted local part, which mail-parser reads as a display name, gives none
+  ([§FS-names.4.4.1](../functional-spec/FS-names.md#441-a-mail-with-no-address-to-report), reading 2026-12-07).
+- **Settle** carries the archive folder of the request's own scope, which the
+  actor reads from the configuration, and moves into it; the adapter refuses
+  one its account does not declare (reading 2026-12-06). It works in the
+  folders of every mail scope of the account. In each it moves the UIDs the
+  index holds under the current UIDVALIDITY, and searches a folder with none
+  by `Message-ID`, so a repeat with nothing found is `Settled` with no command.
+  A message known by a digest alone is found only through the index, so a
+  folder with no rows and no `Message-ID` to search is passed over, and a
+  thread with a digest answers `Failed`, never `Settled`, only where the index
+  locates none of it: no row under the current UIDVALIDITY in a folder settle
+  moves from, and none in Sent or the archive, where a row shows the message
+  already put away (reading 2026-12-06).
+- **`can_settle`** is true until a settle learns the server lacks `MOVE`, then
+  false. On Gmail it stays true, so the Gmail refusal reaches the caller.
+- **Settle again.** Settle writes nothing, so after a move the index still
+  holds the moved UIDs under the incoming folder's UIDVALIDITY until the next
+  read. A second settle before then moves those absent UIDs, which moves
+  nothing, and answers `Settled`.
+- **Times.** The record keeps a time as a 64-bit count of nanoseconds since
+  the Unix epoch, which holds 1677-09-21 to 2262-04-11, and a row it cannot
+  write fails the whole header fetch it came in. So a `Date` header outside
+  that span is read as missing, as one that does not parse is, and an
+  `INTERNALDATE` outside it as the span's nearest end, rather than leave every
+  read of the folder unfinished while the message is there
+  ([§FS-interfaces.3.4.1](../functional-spec/FS-interfaces.md#341-titles-links-and-words-where-the-list-is-silent), reading 2026-12-07).
+- **Steps.** Each network step, a connection, a handshake, a command, may take
+  20 seconds before it counts as not finished; the `QUIT` or `LOGOUT` that
+  ends a session is a step too, and one unanswered changes no outcome
+  (reading 2026-12-06). The adapter names itself `localhost` in `EHLO`, a
+  name that is no host of the owner's.
+- **Untagged answers.** A server may tell of another session's change, such
+  as a flag the owner set on the phone, by an untagged `FETCH` inside the
+  reader's own `UID FETCH`. Every answer for one UID is taken together, each
+  item from whichever answer carries it, so an answer of flags alone is no
+  unfinished step, and a UID counts as returning nothing only where no answer
+  for it carries the item asked for (reading 2026-12-06).
+- **Refusals.** A command finishes only on its own tagged `OK`. A `NO` or
+  `BAD`, to `CAPABILITY`, `LIST`, `UID SEARCH`, `UID FETCH`, `UID STORE` or
+  any other, is a step that did not finish, whatever untagged answers came
+  before it: a refused fetch is no message gone, a refused search no empty
+  folder and no copy missing from Sent, a refused label `STORE` no label set,
+  and a refused `CAPABILITY` no server without `MOVE` (reading 2026-12-06).
+  The other way round, an untagged `NO` or `BAD` refuses nothing: it is a
+  warning (RFC 3501 7.1.2), such as the quota alert a server sends as
+  `EXAMINE` or `SELECT` opens a folder, and a command it came during
+  finishes on its tagged `OK`, so a read, settle or Sent filing is not failed
+  for as long as the warning lasts (reading 2026-12-07).
+- **Copies** (step 6). A message listed in more than one place, delivered
+  twice or in both INBOX and the archive, has its body read from its first
+  present copy in reading order. Where that copy's `BODY.PEEK` returns
+  nothing, the copy is gone from its folder and the next present copy is read,
+  so a live thread leaves a message out only when none of its copies is left
+  (reading 2026-12-06). The owner's own copy comes first, though: a copy in
+  Sent, then one whose `From` is one of the owner's identities, and only then
+  the rest in reading order. A copy in a scope's own `sent` is a copy in Sent
+  too, as the read of that scope takes it ([§FS-record.7.3](../functional-spec/FS-record.md#73-how-a-scope-is-written-and-how-activation-writes-it), reading
+  2026-12-07). Its author, headers, time and words are all that
+  copy's, and the actor titles the thread from it, because the owner's mail
+  is captured from Sent ([§FS-record.6.1](../functional-spec/FS-record.md#61-the-owners-own-messages-from-other-clients)) and a list that rewrites `From` for
+  DMARC sends the owner's post back under the same `Message-ID`, with the list
+  as its author, a subject tag and a footer. So the owner's post stays
+  `mine`, and Akoe's own reads its frozen bytes before the list's copy is read
+  and after ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07). A reply is rendered from that
+  copy's index row too, never from the first the index lists, and the header
+  fetch where the index lacks the row picks the same copy: it searches Sent
+  and every scope's own `sent` first, then the rest in reading order, and
+  takes the first copy whose `From` is one of the owner's identities, or else
+  the first found. So a reply to Bo's mail whose list copy sits in Archive
+  goes to Bo, and one after the owner's post comes back from the list keeps
+  the post's subject
+  ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), reading 2026-12-07). Where the list's copy is all the
+  server holds of Akoe's own accepted message that no read has shown yet, as
+  while a Sent filing that failed waits on its next pass, the copy does not
+  speak for it either: the read leaves the message out, and the answer goes
+  on showing it from its frozen bytes until its copy in Sent is read, so the
+  order the two copies arrive in changes neither its author, nor its words,
+  nor `mine` (reading 2026-12-07). Whichever copy a read does report it
+  from, a message whose `Message-ID` is an operation's of its conversation
+  is recorded as Akoe's own: by the account's address, `mine`, at the `Date`
+  of its frozen bytes (reading 2026-12-07).
+- **Labels.** A Gmail label is written into the `UID STORE` command line as a
+  quoted string, which carries no CR or LF, so rendering refuses a label
+  holding any control character, and a label follow-up never writes one
+  (reading 2026-12-06). Rendering also refuses an empty label, which names no
+  room ([§FS-interfaces.4.5](../functional-spec/FS-interfaces.md#45-what-akoe-prints-when-it-fails)), so no operation is admitted whose accepted
+  Record could not note its label (reading 2026-12-06). A quoted string is
+  7-bit too, so the follow-up writes the name in IMAP's modified UTF-7 (RFC
+  3501 section 5.1.3), `Suppliers/Café` as `Suppliers/Caf&AOk-` ([§AR-networks.7](AR-networks.md#7-how-an-adapter-spells-a-room)),
+  and a server holding to that grammar takes it; the room keeps the label as
+  the operation gave it (reading 2026-12-07).
+- **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
+  SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
+
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; decided 2026-12-06 (owner-delegated): a read that finished listing every declared folder marks gone the recorded messages no search finds and no row locates, within the days its listing covers, and `mail_dropped` stays for the rest, so a deleted cache leaves no reply refused for good where a read can prove the message gone, and none answers a message before one still there; decided 2026-12-06 (owner-delegated): those days are judged by the `Date` as well as by the copy the record took, and a mail with no `Date` not at all, because a message's copies may reach the server days apart and only its `Date` bounds them all, so the decision holds for mail sent and received from the day after the start date, and the rest stays refused while it is the newest; [§AR-networks.4](AR-networks.md#4-mail), [§AR-store.4.1](AR-store.md#41-how-the-mail-index-and-the-people-written-to-are-read), [§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room), [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act), [§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act).
 
 ## 5. Slack, Discord and Matrix
 

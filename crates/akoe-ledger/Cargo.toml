@@ -1,0 +1,25 @@
+[package]
+name = "akoe-ledger"
+description = "Admission, the attempt protocol, recovery and the generation (AR-ledger)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The model and the adapter traits only; the store is reached through a trait
+# of the ledger's own (AR-crates.1, AR-ledger).
+[dependencies]
+akoe-model.workspace = true
+akoe-net.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+akoe-net-fake.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }

@@ -1,0 +1,5 @@
+# One toolchain for every adapter, high enough for matrix-sdk 0.19.1 (AR-crates.3).
+[toolchain]
+channel = "1.96"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

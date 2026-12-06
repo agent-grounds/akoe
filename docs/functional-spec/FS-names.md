@@ -166,6 +166,39 @@ years stays one thread.
 
 Source: matters V-A01, matters V-A02, matters V-A10, matters V-A13, matters V-A17, matters V-C01, matters V-C11, matters V-C14, matters ruling V-D01; ephor's FS-007-matters.1 and FS-007-matters.4; settled 2026-12-05.
 
+#### 1.5.1 When a close holds, and what it reads
+
+- A close is dated when the rule first held: at the end of the quiet after the
+  owner's last word, or when a member's task was resolved, if that came later,
+  and never when Akoe noticed. Where a resolution's time is unknown, the
+  quiet's end dates it. A forced seal ([§FS-names.6](FS-names.md#6-a-thread-that-changes-scope-changes-its-key)) is dated when Akoe applied
+  the change.
+- The quiet has passed at its end exactly: after an answer at 21:00, a message
+  sent at 09:00 opens the next episode.
+- A close counts before a message only if it held by the earliest of the
+  message's sent time, the time Akoe vouches to, and now. So a message sent
+  within the quiet joins the open unit even when it is delivered late; once a
+  seal is recorded, a late message sent before it opens the next unit, since a
+  sealed unit takes no member.
+- The last word and the last member are taken by sent time, ties going to the
+  one recorded later. "Recorded since the owner's previous answer" and
+  "recorded before the exchange opened" ([§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)) are taken by the order
+  Akoe recorded the messages.
+- The owner's reactions are read as they stand, so a removed reaction no longer
+  counts, and tasks in their current state.
+- An edit or a deletion changes no membership and closes nothing: a deleted
+  message stays a member, and a deleted last word of the owner's is still the
+  last word.
+- The quiet is `quiet_hours`, a whole number of hours from 1, set on a chat
+  account; 12 unless set. A mail account has no stream to cut, and refuses it.
+
+**Example.** The owner answers Ana at 21:00 and nothing follows. Akoe next
+looks three days later, vouching for all of it: `~3` is sealed at 09:00 the
+next morning, when the quiet ended, and a message Ana sent at 09:00 exactly
+opened `~4`.
+
+Source: reading 2026-12-05 and 2026-12-06; [§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes), [§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange), [§FS-names.6](FS-names.md#6-a-thread-that-changes-scope-changes-its-key), [§FS-record.6.2](FS-record.md#62-edits-are-revisions-deletions-are-tombstones).
+
 ### 1.6 In a room read with `addressed`, the unit is the exchange
 
 In a room the person reads with `addressed` ([§FS-record.7.1](FS-record.md#71-attention-per-room-and-exclusion-by-name)), the reported unit
@@ -233,6 +266,16 @@ target. A fixture built from a WhatsApp-shaped
 message never stands in for that third number.
 
 Source: matters V-A01, matters V-A02, matters V-A03, matters V-A17, matters V-C08, matters ruling V-D02; settled 2026-12-05.
+
+#### 1.6.1 Who opens an exchange and who answers it
+
+- No message of the owner's opens an exchange, not even one that mentions,
+  replies to or quotes another of the owner's identities.
+- While an exchange is open, every message of the owner's in the room answers
+  it, whatever it replies to, and brings in the room messages waiting since the
+  previous answer.
+
+Source: reading 2026-12-05; [§FS-names.1.6](FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange), [§FS-names.4.2](FS-names.md#42-the-owners-identities-and-mine).
 
 ## 2. Threading generic mail
 
@@ -431,6 +474,14 @@ there with `mine: true`.
 
 Source: V-A06; matters V-A11, matters V-A17; settled 2026-12-05.
 
+#### 4.2.1 Where the identities come from
+
+The owner's identities on a network are all of these together: the ones
+`akoe.toml` lists under `[identities]`, each account's `identity`, and each
+mail account's `[mail]` `address`. Mail addresses are compared in lower case.
+
+Source: reading 2026-12-05; [§FS-names.4.2](FS-names.md#42-the-owners-identities-and-mine), [§FS-privacy.2.1.1](FS-privacy.md#211-the-configurations-files).
+
 ### 4.3 An identity reset
 
 A deliberate identity reset gives an account's conversations new ids. It keeps
@@ -451,6 +502,22 @@ A person resets an account with `sudo -u akoe akoe reset-identity <account>`,
 which asks for the account's name to be typed again before it acts.
 
 Source: V-A27, V-C10; matters V-C01; ephor's FS-019-waiting.1.1 and 1.3; settled 2026-10-13 and 2026-12-05.
+
+#### 4.3.1 How an issued id names its epoch
+
+An issued id carries its epoch as letters after its key: none in the first
+epoch, then `b` to `z` for the second to the 26th, then `aa`, `ab` and on, as a
+spreadsheet names its columns, so no two epochs share a spelling.
+
+**Open:** how a reset gives new ids to the conversations whose ids are the
+network's own, a native thread's or a stream's, and to the units cut from a
+stream. Until that is settled Akoe reports them unchanged after a reset, and
+only issued ids move.
+
+**Example.** After a first reset `mail-me:k1` comes back as `mail-me:k1b`, and
+after the 26th as `mail-me:k1aa`.
+
+Source: reading 2026-12-05; [§FS-names.1.2](FS-names.md#12-issued-for-generic-mail), [§FS-names.1.3](FS-names.md#13-an-issued-id-never-changes), [§FS-names.4.3](FS-names.md#43-an-identity-reset).
 
 ### 4.4 An author is reported by address
 
@@ -478,6 +545,25 @@ The contact's messages, old and new, are still reported as `8411337102341@lid`,
 and `akoe thread` lists `+15550142` as its alias.
 
 Source: V-A06, V-A12; ephor's FS-001-forge-interface (attribution from authors, 2026-10-08); settled 2026-10-13.
+
+#### 4.4.1 A mail with no address to report
+
+A mail with no `From` Akoe can read an address from is reported with the author
+`(no-from)`, which is no address, so it names no one.
+
+A `From` address with a quoted local part holding a space is an address all the
+same, and is its message's author. Since an author holds no whitespace
+([§FS-interfaces.1.2.1](FS-interfaces.md#121-names-and-a-block-without-a-scope)), each whitespace or control character in it is written as
+`%` and the hex digits of its bytes: `"bo smith"@supplier.example.org` is
+reported as `"bo%20smith"@supplier.example.org`. A reply goes to that address
+with its space, never `%20`, and in lower case, as Akoe reads every mail
+address ([§FS-names.4.4](FS-names.md#44-an-author-is-reported-by-address)): a `From` of `"Bo Smith"@supplier.example.org` is
+answered at `"bo smith"@supplier.example.org`, in the envelope and in `To`
+(reading 2026-12-07). The author's name is the display name of that same
+`From` mailbox, the first with an address, and none where it has none (reading
+2026-12-07).
+
+Source: reading 2026-12-05 and 2026-12-07; [§FS-names.4.4](FS-names.md#44-an-author-is-reported-by-address), [§FS-interfaces.1.2.1](FS-interfaces.md#121-names-and-a-block-without-a-scope).
 
 ## 5. A group seen from two accounts
 
@@ -523,3 +609,29 @@ still waiting on the owner, and the next message that addresses the owner opens
 exchange `~6`.
 
 Source: V-A06, V-A12; matters V-A02, matters V-A03, matters V-A17, matters V-C01; ephor's FS-019-waiting.1.1 and 1.3; settled 2026-12-05.
+
+### 6.1 How a split holds a conversation once, and a stream in no scope
+
+- A split account holds each conversation once. Split by label, every mail
+  scope declares its `labels`, a list or `"none"`; at most one says `"none"`,
+  and no label is in two lists. On a chat account at most one scope catches the
+  direct chats no scope names, and at most one the rooms; a chat or room is
+  named by one scope only, and a name wins over the catch-all. A direct chat
+  excluded by name is held by no scope.
+- While a stream's room is read `none`, or no scope holds the stream, its
+  messages join no unit, and none of them joins one after the stream comes
+  back. The numbering continues where it was.
+- Switching back to `all` or `addressed` reports the stream's earlier units
+  again, those not retired, since what is reported follows the current reading
+  alone.
+- A forced seal is recorded as `scope` when the scope and the attention mode
+  both changed, or the stream left every scope, and as `mode` only when the
+  mode alone changed. `akoe thread` shows which.
+- A native thread whose parent room cannot be established ([§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it)) is
+  held by a scope that admits rooms and reads every room it admits with `all`.
+  A scope that admits no rooms does not hold it, and in any other scope it
+  fails that scope's source as an unsupported mapping. A native thread in a direct
+  conversation is held by the account's scope for direct chats, or, where
+  there is none, by its only scope.
+
+Source: reading 2026-12-05 and 2026-12-06; [§FS-names.6](FS-names.md#6-a-thread-that-changes-scope-changes-its-key), [§FS-interfaces.2.2](FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation), [§FS-record.7.1](FS-record.md#71-attention-per-room-and-exclusion-by-name), [§FS-interfaces.4.2](FS-interfaces.md#42-akoe-thread), [§FS-names.3.1](FS-names.md#31-a-room-is-the-networks-venue-whichever-account-sees-it).

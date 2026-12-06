@@ -77,6 +77,33 @@ file or directory`. The owner at a terminal runs `akoe retire mail-me:k1` and is
 told to run it as `sudo -u akoe akoe retire mail-me:k1`; a menu action that left
 out `sudo -u akoe` would be refused the same way.
 
+### 2.1 How the sockets and the service are installed
+
+- `akoed` gives each socket its mode as it opens it, and its group where
+  `/etc/group` names that group: it is a member of `akoe-read` and `akoe-send`,
+  which lets it. Where the host has no such group, as on a test's host, the
+  socket keeps `akoed`'s own group, and nothing fails.
+- Each socket is bound under a hidden name, given its mode and group, and
+  only then renamed into place, so no client meets it with looser permissions
+  and a path that appears while `akoed` runs means it answers there (reading
+  2026-12-06). Only a graceful stop removes the sockets: an `akoed` that was
+  killed or crashed leaves them, and the next one replaces each as it binds
+  it, last ([§AR-overview.5](AR-overview.md#5-startup-and-recovery)), so until then a path can be there with nothing
+  answering on it (reading 2026-12-07). A script that starts `akoed` in the
+  background therefore waits for a client call to succeed, not for the path,
+  as `README.md`'s Run block asks `akoe status` until it answers
+  ([§AR-testing.9.4](AR-testing.md#94-the-readmes-run-block-runs-as-written)).
+- tmpfiles.d cannot create a socket, so it makes `/run/akoe` `0755 akoe:akoe`
+  and Akoe's home `0700`; the sockets' own modes and groups are what decide.
+  sysusers.d makes the user `akoe`, the two groups, and `akoe` a member of
+  both. The owner is put in the groups by hand, with `usermod`.
+- The unit runs `akoed` with `UMask=0077`, `NoNewPrivileges=yes` and
+  `ProtectSystem=full`. It leaves out `PrivateTmp` and `ProtectSystem=strict`,
+  because `akoe backup <dir>` has `akoed` write to a directory the person
+  names.
+
+Source: reading 2026-12-06 and 2026-12-07; [§AR-overview.2](AR-overview.md#2-users-groups-and-sockets), [§FS-loop.1.1](../functional-spec/FS-loop.md#11-installing-akoe), [§FS-privacy.2.2](../functional-spec/FS-privacy.md#22-akoes-own-unix-user), [§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act).
+
 ## 3. Account actors
 
 Each configured account is one actor inside `akoed`: a task that owns the
@@ -207,6 +234,72 @@ that is a receiving session reconnecting, never an operation retried.
 boot, recovery records operation 12 `unknown`, the WhatsApp actor starts without
 a lease, and `wa-me` fails as unable to vouch until its first completed sync.
 
+### 5.1 What a start does where this is silent
+
+- Before it reads the configuration or opens any store, a start takes an
+  exclusive lock on `akoed.lock` in the home, held until `akoed` exits
+  (reading 2026-12-06). One that finds it held exits 71 with `akoed: <path>:
+  another akoed is running on this home`, having opened, migrated and
+  recovered nothing: one account's store has exactly one writer
+  ([§AR-overview.3](AR-overview.md#3-account-actors)), and recovery settles a daemon that stopped, never the
+  in-flight operations of one that runs. The lock is the kernel's, so a daemon
+  that died, even by `SIGKILL`, leaves it free.
+- A store that cannot be opened or recovered stops the whole start: `akoed`
+  exits 71 with `akoed: <account>: the store at <path> cannot be used: <why>`,
+  and no account starts. `reload` and `restore` open an account the same way,
+  and answer one that does not open as a defect naming it. Such an account
+  stays in the configuration as not open, with no actor, until a later
+  `reload`, which starts it again, opens it (reading 2026-12-06): a request
+  for it is answered `unavailable`, `cannot vouch: the store at <path> cannot
+  be used: <why>; akoe reload opens it again`, never `no such account`, and
+  never a refusal, since with no ledger to look in it can refuse nothing
+  ([§AR-rpc.3](AR-rpc.md#3-error-codes), reading 2026-12-07);
+  `status` says it does not vouch and why; `config-show` answers what its file
+  declares; `attention` lists it, since its own items cannot be read; and
+  `backup` refuses, writing nothing, rather than leave it out of the copy.
+- A restart by `reload` or `restore` waits for the account's actor at most 60
+  seconds (reading 2026-12-06). An actor still held after that, as by an
+  attempt that has not ended, is put back running with the configuration
+  entry it was started with, so the next `reload` finds its file changed
+  again, and a restore puts no copy under its open store. Until the
+  configuration is put back in place, an account taken out is answered
+  `unavailable`, restarting (reading 2026-12-07); `akoed`'s stop takes every
+  account out the same way, so a request taken in before the sockets closed
+  is answered so too, never as though the account were not configured
+  (reading 2026-12-07); and `backup` takes the
+  same lock as `reload` and `restore`, so it never copies while an account is
+  out. Nothing puts an account back once the stop has begun, so no store is
+  opened, and no recovery run, under an actor still running (reading
+  2026-12-07): a `reload`, `restore`, `backup` or pairing that reaches its
+  turn after the stop took the accounts out changes and copies nothing, and
+  is answered `unavailable`, `akoed is stopping; nothing changed`; one already
+  under way finishes with the stores whose actors it stopped itself, puts no
+  actor in place, and is answered `unavailable`, naming what its next start
+  takes up; and each actor it opened is told of the stop like every other
+  ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)). Every view that lists the accounts still lists it (reading
+  2026-12-07): `status` says it does not vouch, `the account is restarting;
+  ask again`; `config-show` answers what its file declares; and `attention`
+  fails `unavailable`, naming it, since its items cannot be read and a list
+  without them would end the row ([§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)). Nothing
+  holds an account's actor while it waits on a person or on another account:
+  `pair` reaches the account by name for each visit, and takes it again under
+  that lock once the person confirms, and is answered `akoed is stopping;
+  nothing changed` at either visit once the stop has begun (reading
+  2026-12-07); a follow-up pass holds its account only for its visits, never
+  while a follow-up waits on the network, and the timer passes over each
+  account on its own ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)); and `status`, `attention`, `config-show`,
+  `config-sources` and `reload`'s word to each account it keeps reach each
+  account by name at its own visit (reading 2026-12-07), so a view waiting
+  behind one account's read never keeps another from its restart.
+- An account with no adapter, such as a mail account whose secret is missing,
+  starts all the same, and its sources fail naming why ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
+- A keeper's session that ends reconnects after 100 ms, doubled after each
+  session that did not catch up, up to 2 s, and back to 100 ms after one that
+  did. An idle session looks every 500 ms whether its actor still runs, and
+  stops once the actor is gone, as after `reload` or `restore`.
+
+Source: reading 2026-12-06 and 2026-12-07; [§AR-rpc.3](AR-rpc.md#3-error-codes), [§AR-overview.5](AR-overview.md#5-startup-and-recovery), [§AR-overview.3](AR-overview.md#3-account-actors), [§AR-networks.3](AR-networks.md#3-the-lease).
+
 ## 6. Logs carry no content
 
 `akoed` logs to the journal. A log line names an account, a source, an internal
@@ -219,3 +312,13 @@ not written to the log.
 **Example.** A stale refusal prints `mail-me: stale: newer message from
 orders@supplier.example.org: "€1,000"` to the caller, and the journal records
 `mail-me conv=17 op=- refused=stale`.
+
+### 6.1 What a line names beside the list
+
+- A request's line also names the protocol method, `method=status`, beside its
+  outcome: the method is a word of Akoe's protocol, not content.
+- No level carries content, `AKOE_LOG=trace` included, so a library's own
+  lines never reach the journal at any level: only Akoe's own lines are
+  written ([§FS-privacy.2.3.2](../functional-spec/FS-privacy.md#232-every-level-of-the-log)).
+
+Source: reading 2026-12-06; [§AR-overview.6](AR-overview.md#6-logs-carry-no-content), [§FS-privacy.2.3](../functional-spec/FS-privacy.md#23-logs-carry-no-content).

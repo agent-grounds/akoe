@@ -58,7 +58,7 @@ native thread, a mail thread included, or one episode or exchange of a stream
 | `id` | the unit's reported id ([§FS-names.1](../functional-spec/FS-names.md#1-conversation-ids)): a native thread's id, or `<stream>~<n>` for an episode or an exchange |
 | `title` | mail: the subject of the thread's current first message, read at each refresh ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)); a native chat thread: the network's name for it, or else the first line of its first message, or `[<attachment name>]` when that message has no text; an episode or an exchange: `<counterpart or room name>: <first line of its first message>`, or `<counterpart or room name>: [<attachment name>]` when that message has no text; a chat unit's title is fixed when the unit opens, except that its words follow an edit of the message they came from and give way to the deletion text once it is deleted ([§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments)) |
 | `url` | the link the network issues, where it issues one: a Slack permalink, a Discord message link, a matrix.to link; for mail only where the account opts in; absent otherwise |
-| `updated_at` | the time of the unit's newest member, or of the latest revision or tombstone of one of its members, whichever is later; for mail, the latest `INTERNALDATE` among the members, or for Akoe's own accepted message no read has shown yet its acceptance time, so a mail that arrives late moves it whatever its `Date` |
+| `updated_at` | the time of the unit's newest member, or of the latest revision or tombstone of one of its members, whichever is later; for mail, the latest `INTERNALDATE` among the members, or for Akoe's own message, shown or not, the `Date` it was rendered with ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent)), so a mail that arrives late moves it whatever its `Date` |
 | `room` | the room ([§FS-names.3](../functional-spec/FS-names.md#3-rooms)); absent for a direct conversation |
 | `reasons` | [§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason)'s words |
 | `threads` | exactly one thread: every member of the unit in order, and no message of an earlier unit before them; the reply descriptor only where the account can send, its `replies` setting is on, and the unit is a native thread or its stream's newest unit ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor), [§FS-sending.8](../functional-spec/FS-sending.md#8-the-sender-allowlist-guards-against-mistakes)) |
@@ -81,8 +81,8 @@ reactions for reading only.
 
 ephor recognises a message by its author, `when` and text, and a thread by its
 first message ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones)). A chat unit's order is the network's; a mail
-thread's is by `INTERNALDATE`, ties by native id, and Akoe's own accepted
-message no read has shown yet by its acceptance time ([§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments)).
+thread's is by `INTERNALDATE`, ties by native id, and Akoe's own message,
+shown or not, by the `Date` it was rendered with ([§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments)).
 So `akoe-forge` keeps the order of a unit's messages, never drops its first message, and keeps `when` unique for each
 author within it: two messages from one author at the same instant, at the
 network's precision, are told apart by adding the smallest step that precision
@@ -100,6 +100,42 @@ last word of `~3`, and Ana's uncaptioned photo at 09:30 the next day opens
 `Ana: [photo]`, since WhatsApp gives a photo no file name, holding only its own
 messages and the descriptor.
 
+### 2.1 Order and `when` where the table is silent
+
+- A chat unit's network order is taken as the sent time at the network's full
+  precision, ties in the order Akoe recorded the messages. A mail thread is
+  ordered by the time its server received each message, its `INTERNALDATE`,
+  ties by native id.
+- When moving a message's `when` by the precision's step collides with a later
+  message of the same author, `akoe-forge` moves that one too, by the step,
+  until every `when` of that author is unique; the same members in the same
+  order are always moved the same way.
+- Akoe's own mail reads the same before its Sent copy is read and after
+  (reading 2026-12-06), and whichever copy a read finds meanwhile, such as a
+  list's that rewrote its `From` (reading 2026-12-07). It is reported from
+  its frozen bytes, which its Sent copy holds, as a read of that copy reports
+  it, by the account's address, `mine`: `when` the `Date` it was rendered with, and
+  `text` its words decoded as every read decodes them, line endings as sent,
+  not the request's text. Shown or not, it is placed, and counts toward
+  `updated_at`, by that `Date` rather than by an `INTERNALDATE`, which the
+  server stamps whenever the copy is filed, a minute or more later where the
+  first filing failed; a tie with another message at that second goes by the
+  `Message-ID` it was rendered with, the native id its copy is read under
+  (reading 2026-12-07). So filing the copy moves neither the row nor a message,
+  and ephor neither marks a draft stale nor shows the row unread for it. Where
+  the frozen bytes carry no readable `Date`, its acceptance time stands in.
+- A mail thread's title is taken by the actor, from the first member by that
+  place: the subject the mail index holds for a message the read found, from
+  the copy the read reports it from ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)), the one whose author,
+  `Date` and `INTERNALDATE` the read reported, never another folder's copy
+  of it; and for Akoe's own mail, the `Subject` of its frozen bytes, or
+  where no read has shown it and they cannot be read the request's (reading
+  2026-12-07). The reader's
+  venue name, the subject of its first message by `INTERNALDATE`, stands in
+  only where the index holds no row of that member.
+
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; [§AR-forge.2](AR-forge.md#2-messages), [§FS-interfaces.3.1](../functional-spec/FS-interfaces.md#31-messages), [§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments), [§FS-interfaces.3.4.1](../functional-spec/FS-interfaces.md#341-titles-links-and-words-where-the-list-is-silent).
+
 ## 3. `reply`
 
 `akoe-forge` sends the block's account and the request's `target` and `text` to
@@ -110,15 +146,19 @@ refusal. Every result Akoe can give is an answer on stdout with exit 0:
 |---|---|---|
 | accepted now, or found accepted, or found sent by a person | `{"status": "accepted"}` | confirms the saved send and retires the draft |
 | `unknown` now, or found `unknown`; or a new request on an account restored and not yet released ([§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act)) | `{"status": "unknown", "note": "<account>: operation <n> may have reached the network; resolve it with akoe resolve"}`, or for a restored account a note naming the copy | holds the saved send for the person |
-| `rejected` by the network; refused as blocked, stale or a used generation; replies off, or an account that cannot send; a full record quota; a keeper that cannot vouch, or a mail reply whose newest message's headers could not be read, with no admitted operation found; a descriptor of another account, or of an `akoe` version `akoed` does not know ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)); a descriptor naming no conversation of a known account that no restore holds ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)) | `{"status": "refused", "note": "<account>: <diagnosis>; nothing sent"}` ([§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply)) | ends the saved send as not sent, and the draft stays ([§FS-privacy.5.5](../functional-spec/FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)) |
+| `rejected` by the network; refused as blocked, stale or a used generation; replies off, or an account that cannot send; a full record quota; a keeper that cannot vouch, or a mail reply whose newest message's headers could not be read, with no admitted operation found and no identical request waiting to read them; a descriptor of another account, or of an `akoe` version `akoed` does not know ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor)); a descriptor naming no conversation of a known account that no restore holds ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)) | `{"status": "refused", "note": "<account>: <diagnosis>; nothing sent"}` ([§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply)) | ends the saved send as not sent, and the draft stays ([§FS-privacy.5.5](../functional-spec/FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)) |
 
 `akoe-forge` turns `akoed`'s errors `refused`, `rejected`, `cannot-vouch` and a
 `not-found` whose `of` is `conversation` ([§AR-rpc.1](AR-rpc.md#1-framing), [§AR-rpc.3](AR-rpc.md#3-error-codes)) on a reply into
 that `refused`: each
 means nothing was sent, which is all ephor's `refused` may mean (its
 FS-005-dispatch.13.3). Only an unreachable `akoed` (exit 69), a malformed
-request, a `not-found` whose `of` is `account` or `source`, which leaves no
-ledger to look in, `wrong-socket` and `internal` (exit 70) stay non-zero; ephor
+request, a `not-found` whose `of` is `account` or `source`, or an account
+`unavailable`, out for a restart or with no open store (reading 2026-12-07),
+each of which leaves no ledger to look in, or a reply `unavailable` because
+an identical one still fetches the newest message's headers, which may yet be
+sent ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), [§AR-networks.4](AR-networks.md#4-mail), reading 2026-12-07), `wrong-socket` and `internal` (exit
+70) stay non-zero, the others exiting 1 (reading 2026-12-07); ephor
 reads such an exit as uncertainty and keeps the send pending. Every note names
 the operation, what moved, or the account's reason, so the person knows where
 to look.
@@ -134,6 +174,22 @@ and the keeper has lost its lease. ephor's replay of 7 prints `{"status":
 reply that matches neither prints `{"status": "refused", "note": "wa-me: cannot
 vouch it has seen the newest messages; nothing sent"}` with exit 0; ephor ends
 that send as not sent, and its draft stays.
+
+### 3.1 Notes where the table is silent
+
+- A `refused` note is `akoed`'s error message as it stands, so `akoed`'s
+  message is the one that names the operation or what moved
+  ([§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply)).
+- A reply answered `rejected` as an answer rather than an error is printed
+  `refused`, with its note, or `rejected by the network` when it has none.
+- An `unknown` with no note is given the operation's note, or
+  `this reply may have reached the network` when no operation is named either.
+- `akoed`'s message for a reply the network rejected is
+  `operation <n> was rejected by the network: <why>`, or `no reason given` in
+  place of `<why>` where the network gave none, so the note names the
+  operation.
+
+Source: reading 2026-12-05 and 2026-12-06; [§AR-forge.3](AR-forge.md#3-reply), [§AR-rpc.3](AR-rpc.md#3-error-codes), [§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply).
 
 ## 4. The reply descriptor
 
@@ -218,6 +274,14 @@ under it.
 and lists `slack:T024BE7LD/C0123ABCD` as seen by `slack-ag`. The owner adds an
 eighth account and prints again; the first seven blocks are byte-identical, and
 saved sends on them stay recoverable.
+
+### 5.1 Claims beside `me`'s
+
+`fallback_sources` always carries `me`'s key, and also one key for each project
+that owns a scope, such as `{"crop-warden": ["wa-org-crop"]}`, since that
+project's registry row claims its scope's source ([§FS-interfaces.2.3.1](../functional-spec/FS-interfaces.md#231-claims-timeouts-and-rooms-where-the-printer-is-silent)).
+
+Source: reading 2026-12-05; [§AR-forge.5](AR-forge.md#5-source-blocks), [§FS-interfaces.2.2](../functional-spec/FS-interfaces.md#22-a-split-for-ownership-or-for-a-selector-never-for-isolation), [§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources).
 
 ## 6. `settle`
 
@@ -305,9 +369,18 @@ and is `unknown`, and Akoe has just found that `k4` names the same thread as
 [{"key": "akoe:attention", "kind": "status", "title": "Akoe: 1 needs you:
 mail-me operation 10 may have reached the network", "state": "attention",
 "time": "2026-12-05T09:12:00Z", "data": {"items": [{"account": "mail-me",
-"operation": 10, "kind": "reply", "row": "mail-me:k1", "since":
+"item": "operation", "operation": 10, "kind": "reply", "row": "mail-me:k1", "since":
 "2026-12-05T09:12:00Z", "resolve": "sudo -u akoe akoe resolve mail-me 10
 sent|not-sent", "asks": true}]}}]}`, and says nothing of the merge. The owner
 resolves the send in ephor alone, and the row stays, flagged. Once `sudo -u
 akoe akoe resolve mail-me 10 sent` records the finding, the next refresh writes
 `{"v": 1, "matters": []}`, and the row ends.
+
+### 7.1 The answer where this is silent
+
+`akoe attention` passes the items as `akoed` serializes them, `item` included
+([§AR-rpc.2.5](AR-rpc.md#25-what-the-wire-carries-where-the-table-is-silent)). When `akoed` answers no time of change, `time` is the newest
+item's `since`. The title's words, and what it does with no `$EPHOR_ANSWER`,
+are [§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal).
+
+Source: reading 2026-12-05; [§AR-forge.7](AR-forge.md#7-the-akoeattention-answer), [§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows).

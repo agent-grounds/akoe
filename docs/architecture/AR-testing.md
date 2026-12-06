@@ -17,7 +17,9 @@ gates below pass.
 | addressed-room proof | `tests/room-proof/` | [§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange) | by hand, before a release and after a WhatsApp library bump; three test numbers ([§AR-testing.10](AR-testing.md#10-the-addressed-room-proof)) |
 
 The workspace's root package `akoe-acceptance` owns the `tests/` targets.
-Nothing in `tests/` holds a real name, address, number, message or session
+`tests/keeper-proof/` and `tests/room-proof/` land with the keepers they prove
+([§AR-crates.2](AR-crates.md#2-what-lands-first)), so the first slice, mail, has neither. Nothing in `tests/`
+holds a real name, address, number, message or session
 ([§FS-privacy.3](../functional-spec/FS-privacy.md#3-the-repository-holds-nothing-personal)).
 
 ## 2. Unit tests hold the rules
@@ -148,6 +150,50 @@ conformance test fails if that connection's log holds any `SELECT`, `STORE` or a
 fetch without `PEEK`. A settle logs `SELECT INBOX` and `UID MOVE … Archive` on a
 connection of its own, and the test fails if that log holds a `STORE`.
 
+### 3.1 How the kit reads its checks
+
+- **One submission** is counted whenever any byte of the message's content
+  reaches the peer: for SMTP, a `DATA` whose content began. A fault before that
+  point leaves 0, and every later fault, and acceptance, exactly 1, counted
+  again after a quiet period and after each follow-up.
+- **Classification** knows seven points of failure: `unreachable`, `handshake`
+  and `destination` are `rejected` with nothing submitted; `content`, the
+  network refusing the message itself as with a 550 to its data, is `rejected`
+  though submitted; `transfer`, `reset` and `silence` are `unknown`. A peer may
+  say a point does not exist in its exchange, but scripts acceptance and at
+  least one `rejected` and one `unknown` point.
+- **Commit before acknowledgement** is the only keeper path the kit accepts, as
+  this section asks; an adapter that relies on redelivery, which [§AR-networks.2](AR-networks.md#2-the-adapter-traits)
+  allows with the kill-and-replay proof, fails it. A refused commit ends the
+  session, and the message stays unacknowledged.
+- **A reader** skips the commit and lease checks, since it acknowledges nothing
+  and holds no lease; a reader that offers a keeper fails.
+- **A mention of another member.** `akoe-net` may not depend on `akoe-units`,
+  so the kit asserts what the cutter reads: the mention decodes as the member's
+  id and does not address the owner. A network with no native mentions, mail,
+  skips it.
+- **Edits.** The first time is kept when no later report of the edited message
+  has another sent time, and no marker when the revision's words are the peer's
+  new words exactly. A placed time sits exactly on the network's step, and for
+  a sub-second precision has a sub-second part that is not zero. A tombstone's
+  text, and any later report of the message, hold none of the words the earlier
+  reception saw.
+- **Rooms.** A mail room is each account's own label room, read from the
+  ledger, so for mail the two-account comparison is skipped; every other
+  network needs a second account. The fake reports a mail thread as direct.
+  That a thread with no parent is reported only from a scope that reads every
+  room with `all` is shown at the daemon.
+- **Settle.** The kit cannot see connections, so a settle's own `SELECT` and
+  move are not among the peer's visible acts, and a flag it set would be. The
+  id and the generation belong to the store; at the adapter the kit finds the
+  thread whole in one conversation, with the later reply. A network that cannot
+  settle passes as the actor's refusal, and an account without an archive
+  refuses, or states it cannot settle.
+- **Connections.** A session's receiving connection is the one it committed its
+  `Frontier` on ([§AR-networks.3.1](AR-networks.md#31-which-connection-is-the-receiving-one)).
+
+Source: reading 2026-12-05; [§AR-testing.3](AR-testing.md#3-adapter-conformance), [§AR-networks.2](AR-networks.md#2-the-adapter-traits), [§AR-networks.3](AR-networks.md#3-the-lease), [§AR-crates.1](AR-crates.md#1-the-crates).
+
 ## 4. End-to-end tests prove the functional spec
 
 An end-to-end test starts the built `akoed` with a temporary home and socket
@@ -182,19 +228,28 @@ show that a keeper detects a gap, which only a test pair's live session shows
 Beside the tests that play each example, these hold rules a single example
 does not show whole:
 
-- `tests/e2e/settle.rs`, citing [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle): on the fake IMAP account,
-  `settle k1` answers `{}`, the scripted server logs the move on a connection
-  that is not an observe, the next `messages` reports `k1` unchanged, and a
+- `tests/e2e/mail/settle.rs`, citing [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle): on the synthetic IMAP
+  account, `settle k1` answers `{}`, the scripted server logs the move on a
+  connection no read used, the next `messages` reports `k1` unchanged, and a
   later reply filed in Archive still arrives. On a fake WhatsApp account settle
   exits non-zero with a diagnosis, and the store and the next answer are
-  unchanged.
-- `tests/e2e/reply_without_lease.rs`, citing [§FS-interfaces.3.2](../functional-spec/FS-interfaces.md#32-reply): [§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules)'s
-  second example through `akoe-forge reply`, each answer typed, all with exit
-  0, and no `attempt` on the fake adapter.
-- `tests/e2e/origin.rs`, citing [§FS-names.3.4](../functional-spec/FS-names.md#34-origin-does-not-place): after `akoe send --as rhei` to
-  a fake WhatsApp contact, the next `messages` answer has that DM with no room,
-  `"reasons": []` and nothing naming rhei, and `akoe thread` shows `as: rhei`.
-- `tests/e2e/attention.rs`, citing [§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), plays its example.
+  unchanged; `tests/e2e/loop_settle.rs` plays that through the pinned ephor
+  ([§AR-testing.6](AR-testing.md#6-the-ephor-contract)), so it runs where the loop runs.
+- [§AR-testing.2](AR-testing.md#2-unit-tests-hold-the-rules)'s second example through `akoe-forge reply`, citing
+  [§FS-sending.5.6](../functional-spec/FS-sending.md#56-a-keeper-without-its-lease-admits-nothing-new), on a fake WhatsApp keeper that has lost its lease, with no
+  new submission. In `tests/e2e/kill/keeper.rs` a replay of an `unknown` reply
+  is answered `unknown` and a new reply is refused, each a typed answer with
+  exit 0; in `tests/e2e/loop_lease.rs`, through the pinned ephor, a replay of
+  an `accepted` reply is answered `accepted` and a new one is refused.
+- `tests/e2e/mail/rooms.rs`, citing [§FS-names.3.4](../functional-spec/FS-names.md#34-origin-does-not-place): after `akoe send --as
+  crop-warden --label suppliers`, the next `messages` answer places the thread
+  by its label alone and nothing in it names crop-warden, `akoe thread` shows
+  `as: crop-warden`, and a later send with another label does not move it.
+- `tests/e2e/streams/attention.rs`, citing [§FS-interfaces.8](../functional-spec/FS-interfaces.md#8-akoes-own-troubles-reach-the-feed-as-one-status-row), on a fake
+  WhatsApp account: an `unknown` operation and a gap each ask for the person,
+  with the command that clears it, until cleared, a merge neither makes nor
+  keeps the row, and nothing listed is no row. The example's resolution in
+  ephor alone is `tests/e2e/loop_unknown.rs`'s, through the pinned ephor.
 - `tests/e2e/printer.rs`, citing [§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources), on the generated ten-source
   fixture: the proposed private sources are the personal sources plus each
   organization account's direct scope ([§FS-privacy.5.1](../functional-spec/FS-privacy.md#51-ownership-follows-the-source)), the proposed `me`
@@ -203,13 +258,53 @@ does not show whole:
 
 **Example.** `tests/e2e/sending_five_cases.rs` cites [§FS-sending.6](../functional-spec/FS-sending.md#6-the-five-cases) and plays
 cases (a) to (e) with the exact JSON ephor sends, counting the fake network's
-submissions.
+submissions. `tests/e2e/mail/five_cases.rs` plays them again on the real mail
+adapter against the test kit's IMAP and SMTP servers, counting each `MAIL FROM`
+in the SMTP server's log, and `tests/e2e/mail/generation.rs` refuses a draft
+older than a reply the owner sent from the phone, naming it ([§FS-sending.4](../functional-spec/FS-sending.md#4-the-thread-generation)).
 
-**Example.** `tests/e2e/gap_acknowledged.rs`, a state proof, cites
+**Example.** `tests/e2e/streams/gaps.rs`, a state proof, cites
 [§FS-record.3.4](../functional-spec/FS-record.md#34-gaps). The fake keeper reports a gap from 2026-12-01T08:00Z, and
 `messages` fails. `akoe ack-gap` while the fake session produces no network
 evidence leaves `messages` failing as unable to vouch. Once the fake session
 renews its lease, `messages` answers, and `akoe config show` lists the interval.
+
+### 4.1 How a test's `akoed` is set up
+
+- `AKOE_HOME` names the home in place of `/var/lib/akoe`, and `AKOE_SOCKET_DIR`
+  the socket directory in place of `/run/akoe`, for `akoed` and the clients
+  alike. Neither falls back to `$HOME`, which would be the owner's
+  ([§FS-privacy.2.1](../functional-spec/FS-privacy.md#21-configuration-secrets-and-record)).
+- A fake account is scripted through a directory of its own: `commands.jsonl`,
+  which the fake applies before every call, and `records.jsonl`, which it
+  appends to. `akoed` decides where the directory lives. With the real clock
+  the fake reads its monotonic time from a function `akoed` supplies, so its
+  evidence shares the actor's clock.
+- The fake's own choices: a hang whose release is dropped answers `unknown`, as
+  an adapter's timeout would; silence answers `unknown` at once; and steps a
+  session left unplayed wait for the next session, until a new scene is
+  scripted.
+- A release goes to the calls its kind of hang holds in the order they come,
+  such as `release-headers` to the first held header read, and one scripted
+  before its call comes is kept for that call. A test that waits while the
+  fake holds a call releases every hold it scripted before it asserts,
+  waiting with a check that returns rather than panics: the clients it runs
+  have no timeout and a thread scope joins every thread before a panic leaves
+  it, so a failed wait would hang the test, not fail it.
+- An account runs on the fake only in an `akoed` built with the
+  `fake-network` feature, and only while its directory,
+  `$AKOE_HOME/fake/<account>/`, exists. No configuration key chooses the fake,
+  so a release build's configuration cannot name it.
+- The fake follows `commands.jsonl` from its first line each time the account
+  starts, at `akoed`'s start, a `reload` that restarts it, or a `restore`, so
+  every command a test appended applies again. A test that restarts `akoed`
+  and means the network to have moved on replaces the file with the new
+  scene, as `tests/e2e/kill.rs`'s `scene` does, or truncates it, as a queue the
+  network drained.
+- The fake mail account has no mail index, so its sender reads a reply's
+  headers, and a stale refusal's words, from its scripted mailbox.
+
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-overview.2](AR-overview.md#2-users-groups-and-sockets), [§FS-privacy.2.1](../functional-spec/FS-privacy.md#21-configuration-secrets-and-record), [§AR-crates.1.1](AR-crates.md#11-what-the-frame-placed-where-the-table-is-silent), [§AR-networks.4](AR-networks.md#4-mail).
 
 ## 5. Kill points
 
@@ -224,6 +319,27 @@ contain the feature.
 message and `akoed` dies before recording the outcome. After the restart,
 `akoe operation` shows the operation `unknown`, and a second identical request
 makes no submission.
+
+### 5.1 How the switch fires, the follow-up timer and the visit notes
+
+- The workspace forbids `unsafe`, so `akoed` cannot raise a signal itself: it
+  runs `kill -KILL <its own pid>`, and aborts where that cannot run. Either way
+  no destructor runs and nothing uncommitted is written.
+- An `AKOE_KILL_AT` that names no point is refused at start, exit 64, so a
+  test's typo never passes as a run with no kill.
+- The same build reads `AKOE_FOLLOW_UP_EVERY_MS`, the period of the follow-up
+  timer ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)) in milliseconds, so a test does not wait a minute for
+  a follow-up's next pass.
+- Run with `AKOE_NOTE_VISITS=1`, the same build logs `visit queued
+  account=<account> method=<method>` once a visit is in its account's inbox,
+  behind whatever the actor is running ([§AR-overview.3](AR-overview.md#3-account-actors)), naming the method of
+  the request it serves, and with no method for a visit no request makes, such
+  as the follow-up timer's (reading 2026-12-07). A test waits for that line
+  to know a request waits behind a visit it holds, such as a read the fake
+  holds, rather than sleep and hope. Without the variable no such line is
+  written.
+
+Source: reading 2026-12-06 and 2026-12-07; [§AR-testing.5](AR-testing.md#5-kill-points), [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-crates.3](AR-crates.md#3-the-toolchain).
 
 ## 6. The ephor contract
 
@@ -283,6 +399,28 @@ The loop test also plays:
   draft ([§FS-privacy.5.5](../functional-spec/FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)).
 - Settle ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)): `s` on a mail row writes ephor's done mark,
   and the row comes back with the next reply; `s` on a chat row is refused.
+- Placement of mail rows ([§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason), [§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)): a mail from a
+  correspondent no registry row claims lands under `me` by the fallback claim
+  on `mail-me`, and in ephor's unattributed bucket once that claim is taken
+  away. A claim on the label room `akoe config sources` printed in
+  `rooms_seen` puts the labelled thread under the claiming project, past the
+  supplier's address claim, and a later lead with the label too, while the
+  unlabelled threads, the claiming project's own unlabelled send among them,
+  stay where they were.
+- The loop on GreenMail, the network layer's mail server ([§AR-testing.3](AR-testing.md#3-adapter-conformance)):
+  every other loop test runs on the test kit's scripted servers, and
+  `tests/e2e/loop_greenmail.rs` pairs `mail-me` to the container instead. The
+  supplier's mail, delivered over SMTP, is read at the next refresh
+  ([§FS-loop.2](../functional-spec/FS-loop.md#2-a-conversation-reaches-the-feed)). A reply typed in `ephor reply` is accepted, reaches the
+  supplier's mailbox, is filed in Sent ([§FS-sending.11](../functional-spec/FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)) and is read back as
+  operation 1's ([§FS-loop.3.3](../functional-spec/FS-loop.md#33-the-answer-comes-back-as-the-owners)). A reply a second IMAP client of the owner's
+  `APPEND`s to Sent is the owner's and stops the row waiting, with no
+  operation and no mail to the supplier ([§FS-record.6.1](../functional-spec/FS-record.md#61-the-owners-own-messages-from-other-clients)). `s` moves the
+  supplier's messages to Archive and leaves Sent as it was, and the
+  supplier's next mail lands in INBOX and brings the row back
+  ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)). The test includes the network layer's harness,
+  `tests/network/greenmail.rs` and `tests/network/plain.rs`, rather than a
+  copy of it (reading 2026-12-07).
 
 **Example.** `p` on "See you Monday" times out after the final `.` at the fake
 SMTP peer, and operation 10 is `unknown`. The next refresh shows
@@ -297,16 +435,78 @@ it carries the forge change the new contract calls for: the move to 00f25c3b26
 carried the typed `refused`, and the move to 2a23f22a3a carries what the
 2026-12-05 verdict read there.
 
+### 6.1 What the ephor request builders send
+
+The builders send a block's `timeout_seconds` when it is positive, and
+otherwise 30, ephor's default `provider_timeout_seconds` at 2a23f22a3a; the
+capabilities probe sends 15. They always send `"tickets": []`, as ephor
+serializes it, and `user` only where a test asks for it.
+
+The loop runs where `AKOE_EPHOR_SRC` names a clone of ephor holding the pin;
+the pinned tree is built from it, never the `ephor` on `PATH`. Without one each
+loop test plays nothing and says so on stderr, beside its `ok`
+([§AR-testing.9.2.2](AR-testing.md#922-a-skipped-test-says-so-beside-its-ok)),
+so the ordinary `cargo test --workspace` passes without the loop.
+`AKOE_EPHOR_REQUIRED=1` makes a loop that cannot run fail, and a job that runs the loop
+([§AR-testing.9](AR-testing.md#9-continuous-integration)) sets both.
+
+The loop on GreenMail needs the network layer's switch too ([§AR-testing.9.2](AR-testing.md#92-the-nightly-run)).
+It asks for `AKOE_NETWORK_TESTS=1` first and, without it, says it skipped,
+naming that switch, before it looks for ephor, so `AKOE_EPHOR_REQUIRED=1`
+alone never fails it; with the switch and no ephor it skips, or fails, as
+every loop test does. GreenMail stamps each message's `INTERNALDATE` to the
+second, and a mail thread is ordered by it while Akoe's own mail goes by its
+`Date` ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent)), so the test waits for the wall clock's next second
+after each message reaches the server, and no order rests on how fast a step
+ran (reading 2026-12-07).
+
+The pinned tree is exported into a cache beside the tests' target directory,
+which in a plain checkout is inside Akoe's own workspace, and its manifest is
+made a workspace of its own, a `[workspace]` table with no members, which
+changes nothing a `--locked` build resolves. So the loop runs from a fresh
+clone with no `CARGO_TARGET_DIR` or `AKOE_EPHOR_CACHE` set (reading
+2026-12-06).
+
+How the loop plays what a fake cannot do as the example says:
+
+- The `unknown` after the final `.` is the SMTP peer dropping the connection
+  at the message step. A hang would wait out the mail adapter's 20 s step
+  timeout ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)), and the scripted SMTP peer cannot accept late.
+- The first turn of [§FS-loop.5](../functional-spec/FS-loop.md#5-other-turns-the-loop-can-take), ephor's timeout ending `akoe-forge` while Akoe
+  records the outcome later, is played on a chat account whose block sets
+  `timeout_seconds = 1`, with the fake's hang released as accepted afterwards;
+  the lease and restore turns use the same fake.
+- ephor probes the bound runner with `rhei run --help` and `rhei gate schema`,
+  so the check that the runner ran nothing for a plan neither gated nor
+  running leaves those probes out.
+
+Source: reading 2026-12-05 and 2026-12-06; [§AR-testing.6](AR-testing.md#6-the-ephor-contract), [§FS-loop.4](../functional-spec/FS-loop.md#4-when-a-send-is-unknown), [§FS-loop.5](../functional-spec/FS-loop.md#5-other-turns-the-loop-can-take); ephor's FS-001-forge-interface at 2a23f22a3a.
+
 ## 7. Measurements
 
-Some promises are numbers nobody has measured yet. Each is measured by the
-network layer or the keeper proof and written into the FS point that names it:
+Some promises are numbers nobody had measured. Each is measured and written
+into the FS point that names it, the mail refresh by the test below and the
+others by the network layer or the keeper proof:
 
 - the cost of a mail refresh against conversation count, which bounds the
-  timeout `akoe config sources` writes into each block ([§FS-record.1.1](../functional-spec/FS-record.md#11-no-listener-and-no-body-store));
+  timeout `akoe config sources` writes into each block ([§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs));
 - each keeper's offline window ([§FS-record.3.6](../functional-spec/FS-record.md#36-downtime));
 - ten sources refreshed by one ephor refresh ([§FS-interfaces.2.3](../functional-spec/FS-interfaces.md#23-a-budget-of-about-ten-sources)), on the
   generated ten-source fixture.
+
+`tests/e2e/mail/cost.rs` measures the mail refresh on the scripted IMAP server,
+in the test's own process, before any real account is read. Its seconds depend
+on the machine, so the test that times a read is ignored: a person runs it by
+hand, in a release build, with the command the file gives,
+`cargo test --workspace --release --locked -- --ignored --nocapture cost`,
+which builds the release `akoed`, `akoe` and `akoe-forge` beside the release
+test executable, where the harness finds them ([§AR-testing.9.6](AR-testing.md#96-every-test-command-the-repository-gives-is-a-workspace-run)), and writes
+the figures and the commit they were measured at into [§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs). How many IMAP commands a read issues does
+not depend on the machine, and a real server adds a round trip to each, so the
+same file checks on every push that a read issues at most one more command for
+every sixteen more messages, between mailboxes of one and two thousand.
+
+Source: reading 2026-12-07; [§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs), [§AR-testing.1](AR-testing.md#1-the-layers), [§AR-testing.9.6](AR-testing.md#96-every-test-command-the-repository-gives-is-a-workspace-run).
 
 ## 8. The keeper proof
 
@@ -329,6 +529,137 @@ integration and end-to-end tests, the ephor schema suite, `grund check` and
 `fissile check`, on Linux. The network layer and the ephor loop run nightly and
 before a release; the keeper proof and the addressed-room proof run by hand.
 Akoe runs on Linux only: it depends on Unix users, peer credentials and systemd.
+
+### 9.1 The gates are pinned
+
+CI installs pinned releases of `grund` and of `fissile`, `fissile` at 0.11.3
+with its built-in defaults, so a release of either never moves a gate under a
+pull request.
+
+A file `fissile` finds over a soft budget is split along a seam it already
+has. A split that has to wait, such as one that would move citable sections,
+is recorded instead in `fissile`'s default soft registry,
+`docs/file-size-agent-exceptions.toml`, as a `deferred` exception naming the
+split and what it waits for. That registry is one of the built-in defaults, so
+no configuration of `fissile`'s own is added (reading 2026-12-06).
+
+Source: reading 2026-12-05 and 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-crates.3](AR-crates.md#3-the-toolchain).
+
+### 9.2 The nightly run
+
+`.github/workflows/nightly.yml` runs the layers a pull request skips. It runs
+every night on main's head, by hand (`workflow_dispatch`) on the commit a
+release is cut from, and from a release workflow that calls it
+(`workflow_call`); never on a push or a pull request. Each of its jobs sets the
+switch that makes its layer run:
+
+- `loop` fetches ephor at the commit `tests/ephor.pin` names, read from the
+  file so that moving the pin moves the job, into the runner's temporary
+  directory rather than the checkout, so the repository scan
+  ([§FS-privacy.3](../functional-spec/FS-privacy.md#3-the-repository-holds-nothing-personal)) never reads ephor's files. It sets `AKOE_EPHOR_SRC` to
+  that clone and `AKOE_EPHOR_REQUIRED=1` ([§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send)), so a loop that
+  cannot run fails instead of passing as skipped. It also sets
+  `AKOE_NETWORK_TESTS=1`, on a runner with podman and openssl, for the loop
+  on GreenMail ([§AR-testing.6](AR-testing.md#6-the-ephor-contract)), which would otherwise skip in every job: the
+  `network` job has no ephor. Its filter, `loop_`, selects that test and no
+  test of the network layer's own (reading 2026-12-07).
+- `network` sets `AKOE_NETWORK_TESTS=1` on a runner with podman and openssl.
+- `install` runs the install test of [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec) with `AKOE_INSTALL_TESTS=1`,
+  on a runner whose C library is no newer than the image's, since the binaries
+  it installs are the runner's build.
+
+Every job runs `cargo test --workspace --locked`, narrowed by a test-name
+filter after `--` and never by `--test`: `--test` builds none of the binaries
+the harness starts, which belong to other crates of the workspace.
+
+Source: reading 2026-12-06 and 2026-12-07; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send).
+
+#### 9.2.1 A test server is ready when its users can log in
+
+The network layer uses a GreenMail container once each of the users it was
+started with has logged in on its plain IMAP port, never once the port only
+greets: GreenMail greets before it has created its users, and refuses a login
+in between with `NO`. A refused login is tried again every 250 ms for up to 60
+seconds from the start; past that, or on any other answer, the test fails,
+naming the user and the answer. A login after that wait must succeed, so a
+night's failure is the code under test's and not the container's start.
+
+Source: reading 2026-12-06; [§AR-testing.9.2](AR-testing.md#92-the-nightly-run), [§AR-testing.1](AR-testing.md#1-the-layers).
+
+#### 9.2.2 A skipped test says so beside its `ok`
+
+A test that returns without playing what it cites, because its layer's switch
+is unset (the loop, the network layer, the install test) or because the user
+running it is root, writes one line starting `skipped` that names what did not
+run and, for a layer, the switch that runs it. The line goes straight to the
+process's stderr through the test kit, never through `eprintln!`: the test
+harness captures what `eprintln!` writes and throws it away for a test that
+passes, so a plain `cargo test --workspace` would show only the `ok`. Written
+past the capture, the line shows beside the `ok` with or without
+`--nocapture`. A skip still passes; only `AKOE_EPHOR_REQUIRED=1` turns a loop
+that cannot run into a failure ([§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send)).
+
+Each layer holds its own skip to this: a test reruns one of the layer's tests
+alone, with the switch removed from its environment, and asserts that it
+passes and that its stderr carries the line.
+
+Source: reading 2026-12-07; [§AR-testing.9.2](AR-testing.md#92-the-nightly-run), [§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send).
+
+### 9.3 The docs name the gates CI runs
+
+`README.md` and `AGENTS.md` name each command `ci.yml` runs on a pull request,
+as the workflow writes it, and the grund and fissile versions it pins, and no
+other version of either. An integration test holds them to the workflow, so a
+gate or a pin that moves takes the docs with it, and a contributor who follows
+them runs what CI runs, with the grund that reads the managed block.
+
+Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-testing.9.1](AR-testing.md#91-the-gates-are-pinned).
+
+### 9.4 The README's Run block runs as written
+
+`README.md`'s Run block, which starts `akoed` in the background as the
+person's own user and asks it for `status`, is run by an integration test as
+the person pastes it, in a temporary directory in place of `/tmp/akoe` and
+with the built binaries in place of `target/debug/`, and `akoe status` must
+answer. `akoed &` returns before the sockets open, and they open last
+([§AR-overview.5](AR-overview.md#5-startup-and-recovery)), so the test holds `akoed` back a moment before it starts, as
+a daemon with stores to recover is held, and a block that asks before
+`akoed` answers fails every time rather than on a slow start
+([§AR-overview.2.1](AR-overview.md#21-how-the-sockets-and-the-service-are-installed)). The block runs twice: once in a fresh directory, and once
+after an `akoed` on the same home and socket directory was killed with
+`SIGKILL`, which leaves its three sockets with nothing answering on them, so a
+block that waits for `read.sock`'s path rather than for an answer fails every
+time too (reading 2026-12-07).
+
+Source: reading 2026-12-06 and 2026-12-07; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-overview.2.1](AR-overview.md#21-how-the-sockets-and-the-service-are-installed), [§AR-overview.5](AR-overview.md#5-startup-and-recovery).
+
+### 9.5 The docs name test files that exist
+
+Every test file `README.md`, `AGENTS.md` or a Markdown file under `docs/`
+names by its path, a `.rs` file under a `tests/` directory such as
+`tests/e2e/mail/settle.rs`, is a file of the repository. An integration test
+reads them all and fails naming each path that is not, so a test moved or
+renamed takes the docs with it, and a rule [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec) says a file holds is
+never sent to a file nobody wrote.
+
+Source: reading 2026-12-06; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-testing.9](AR-testing.md#9-continuous-integration).
+
+### 9.6 Every test command the repository gives is a workspace run
+
+Every test command `README.md`, `AGENTS.md`, a Markdown file under `docs/` or
+a workflow names, and every one a `.rs` file under `tests/` or `crates/` gives
+in a code span, is `cargo test --workspace`, narrowed by a test-name filter
+after `--` and never by `--test`. `--test` builds none of the binaries the
+tests start, which belong to other crates of the workspace, so a run with it
+fails on a fresh target and otherwise tests whatever binaries an earlier run
+left. A run in a release build adds `--release`, which builds the release
+binaries beside the release test executable, where the harness finds them
+([§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec)); `--test` with `--release` builds none. An integration test
+reads every such command and fails naming each that is not a workspace run,
+and holds the command `tests/e2e/mail/cost.rs` gives to the release run
+[§AR-testing.7](AR-testing.md#7-measurements) names.
+
+Source: reading 2026-12-07; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-testing.7](AR-testing.md#7-measurements), [§AR-testing.9.2](AR-testing.md#92-the-nightly-run).
 
 ## 10. The addressed-room proof
 

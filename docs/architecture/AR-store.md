@@ -67,9 +67,13 @@ thread with one descriptor and one generation ([§FS-names.1.4](../functional-sp
   canonical conversation's generation is the set's, and every fact on either
   conversation advances it.
 - Both rows' descriptors name the canonical key. The lookup matches an operation
-  recorded under either key, so a send saved through a row's earlier
-  descriptor is still found, and the Blocked, Stale and Used-generation steps
-  read every operation of the set ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)).
+  recorded under the descriptor's own key at any generation, so a send saved
+  through a row's earlier descriptor is still found, and one recorded under
+  the other key from the merge's generation on, where the two count as one
+  (reading 2026-12-06): before it each counted on its own, so the same
+  generation of the two rows was two destinations. The Blocked step reads
+  every operation of the set; the Stale and Used-generation steps read the
+  descriptor's counter as the lookup does ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor)).
 - A message observed after the merge joins the canonical conversation's unit,
   and each row's unit reports the members of both, so a new message appears in
   both rows, and an inbound one brings back either if a person had retired it
@@ -172,6 +176,80 @@ and its members are the ones it had. In a group read `addressed`, the football
 talk after the owner's answer to Bo is recorded with no unit, and each of its
 messages still advances the group's generation.
 
+#### 2.1.1 How a unit's dates and its return are read
+
+- A unit opened at the sent time of its opening message, where its span starts;
+  the opening message is the first the cutter gave it, and a chat unit's title
+  is taken from it.
+- A natural close is dated when the close rule first held, not when the actor
+  noticed it; a forced seal is dated when the actor applied the change
+  ([§FS-names.1.5.1](../functional-spec/FS-names.md#151-when-a-close-holds-and-what-it-reads)). When the scope and the mode both changed, or the stream
+  left every scope, the forced seal is recorded as `scope`; a change of the
+  mode alone is recorded as `mode` ([§FS-names.6.1](../functional-spec/FS-names.md#61-how-a-split-holds-a-conversation-once-and-a-stream-in-no-scope)).
+- Whether a retired unit comes back is judged by the account's observation
+  sequence ([§AR-store.2.2](AR-store.md#22-how-the-record-tables-are-read-where-the-table-is-silent)): the message, revision or tombstone must be recorded
+  after the retirement. That gives the generation's answer for a conversation
+  never merged, and stays right across a merge. A message recorded before the
+  retirement that joins the unit later, as an owner's answer brings it into an
+  exchange, does not bring the unit back.
+- The units reported are the ones not retired that hold at least one member.
+
+Source: reading 2026-12-05; [§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once), [§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act).
+
+### 2.2 How the record tables are read where the table is silent
+
+- **Identity reset.** Only an issued id, `k<key>` with its epoch's letters
+  ([§FS-names.4.3.1](../functional-spec/FS-names.md#431-how-an-issued-id-names-its-epoch)), moves with the epoch; it is worked out from the key and
+  the epoch at every answer and never stored. A network-native id, a native
+  thread's or a stream's, carries no epoch, and neither does a unit's id built
+  from it, so a reset reports them unchanged, the Open of [§FS-names.4.3.1](../functional-spec/FS-names.md#431-how-an-issued-id-names-its-epoch).
+- **Namespace.** Every new store takes a random account UUID. A verified
+  identity checked against the store is the first, the same, or a different
+  one; on a different one the store changes nothing, and `akoed` starts the new
+  namespace ([§FS-names.4.1](../functional-spec/FS-names.md#41-the-account-namespace)).
+- **Observation sequence.** One sequence per account, `account.seq`, stamps
+  every `observed`, `revision`, `tombstone`, `reaction`, `merge` and
+  `operation` fact. It is `wait`'s cursor: what moved after a number is the
+  units those facts touched, and whether an inbound message is among them
+  ([§AR-rpc.2](AR-rpc.md#2-methods)). A merge touches the thread units of both its
+  conversations, whose descriptors it changes; an operation, when it is
+  admitted, given its outcome or advances its conversation, touches the unit
+  its message joined, or else its thread's unit, so a mail reply accepted
+  before any read shows its Sent copy moves its thread (reading 2026-12-07).
+- **Revisions, reactions and tasks.** No network gives an edit an id of its
+  own, so a revision counts once per message and time. A reaction advances the
+  sequence, so `wait` sees it, and no generation; a change of a task's state
+  advances neither ([§AR-ledger.5](AR-ledger.md#5-the-generation)).
+- **Merges.** A message observed after a merge is recorded under the canonical
+  conversation and its thread unit, and every thread unit of the set reports
+  the members of all of them. The merge is named by the other conversation's
+  reported id. How the ledger's steps read a merge set is [§AR-ledger.2.1](AR-ledger.md#21-where-the-steps-the-list-leaves-out-run-and-how-a-merge-set-is-read).
+- **Label room.** A mail thread's room is written once, on its set's canonical
+  conversation, when the actor records the first operation with a label
+  `accepted` or found `sent` ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)).
+  Every row of the set reports that room. A merge keeps the canonical's room,
+  or carries the joining set's onto the canonical where it has none; where
+  both have one, the canonical's stays, since the store keeps no time a room
+  was set (reading 2026-12-06).
+- **Scope version.** The version a thread was selected under is a 32-bit FNV-1a
+  digest of the scope's choices, its start date and its network's choices, not
+  its name and not the owner's identities, encoded by hand so it stays the same
+  across releases, and never 0. Any change the person makes to the choices
+  judges selection again, with no counter to keep ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)).
+- **Trouble.** Its kinds are `session-lost`, `expiring`, `quota-warning` and
+  `quota-full`, and each is open at most once at a time ([§AR-rpc.2.4](AR-rpc.md#24-attention-lists-what-akoes-status-row-shows)).
+- **Mail aliases.** A mail thread is found by any of its ids: the aliases the
+  adapter names for it, and every `Message-ID` observed in it. Each is
+  recorded as an alias of the conversation, so a later message that names any
+  of them joins it, and two conversations found to hold the same id are
+  merged ([§FS-names.1.4](../functional-spec/FS-names.md#14-merged-threads-keep-both-ids), [§FS-names.2](../functional-spec/FS-names.md#2-threading-generic-mail)). The `Message-ID` of each mail operation
+  admitted into a conversation joins it at admission, before any read has
+  observed it ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor) step 8, reading 2026-12-07).
+- **A chat unit's link** is not stored: `url` is what the current read
+  supplies ([§FS-interfaces.3.4.1](../functional-spec/FS-interfaces.md#341-titles-links-and-words-where-the-list-is-silent)).
+
+Source: reading 2026-12-05 and 2026-12-06; [§AR-store.2](AR-store.md#2-the-record-tables), [§FS-names.4.1](../functional-spec/FS-names.md#41-the-account-namespace), [§FS-names.4.3](../functional-spec/FS-names.md#43-an-identity-reset), [§AR-rpc.2](AR-rpc.md#2-methods), [§AR-ledger.5](AR-ledger.md#5-the-generation).
+
 ## 3. The ledger tables
 
 `operation` holds one row per operation with the fields of [§AR-ledger.1](AR-ledger.md#1-an-operations-states):
@@ -212,10 +290,25 @@ The cache tables are `mail_index` (folder, UIDVALIDITY, UID, `Message-ID`,
 references, flags, the date, `INTERNALDATE` and size, the `Subject`, the From,
 Reply-To, To and Cc addresses in lower case, the Bcc addresses too for a message in Sent,
 whether it carries list or bulk headers such as `List-Id`, and its `List-Post`
-address where it has one), `chat_cache` (a
+address where it has one), `mail_gone` (the native ids of recorded mail
+messages known gone from every declared folder, which a reply never answers;
+once it is deleted, a read that finished listing every declared folder marks
+again each recorded message whose id no search finds, received and dated in
+the days its listing covers, that no row there locates,
+[§AR-networks.4](AR-networks.md#4-mail); decided 2026-12-06), `mail_dropped` (the native ids of mail
+messages whose index rows a read dropped, kept until a read that finished
+marks them gone or finds a row of them, which still marks what that sweep
+cannot judge, [§AR-networks.4](AR-networks.md#4-mail); decided 2026-12-06),
+`chat_cache` (a
 session network's messages), and on a reader `reaction`. Deleting every cache
-table changes no answer, only the cost of the next one; a test deletes them and
-compares ([§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec)). Units, memberships and stored titles are record on every
+table changes nothing but the cost of the next answer and what
+[§FS-record.2.2](../functional-spec/FS-record.md#22-record-and-cache) names: the store's size, which `status` reports and
+the quota measures, and with it whether the quota is full ([§AR-store.5.1](AR-store.md#51-how-the-quota-a-copys-date-and-purge-are-read)),
+what the read that rebuilds it sees past the network's edit window, and a mail
+reply whose newest message is a deleted mail no search finds, refused until a
+read has finished and, where that read cannot judge the mail, while it is the
+newest ([§AR-networks.4](AR-networks.md#4-mail), decided 2026-12-06); a test deletes them and compares
+([§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec)). Units, memberships and stored titles are record on every
 network ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)), so a rebuilt cache regroups and retitles nothing.
 
 `mail_index`'s addresses let a label room's `mentioned` ([§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason)) and the
@@ -234,10 +327,43 @@ record, so a Sent copy deleted later takes nothing out of the answer. Like every
 conversation, refills the cache, and answers the same rows with the same ids,
 because the ids, aliases, units, memberships and generations are in the record.
 
+### 4.1 How the mail index and the people written to are read
+
+- The ids a message names in `References` and `In-Reply-To` are indexed in a
+  side table, `mail_index_name`, whose rows go with their message's row, so a
+  selected thread is completed from the index ([§AR-networks.4](AR-networks.md#4-mail)) without reading
+  the references again.
+- The recipients of an operation recorded `accepted` are read from the `To`,
+  `Cc` and `Bcc` of its frozen bytes, in lower case, by a small header parser.
+  Which folder is Sent, whose index rows count, the caller names
+  ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)).
+- The native ids of Akoe's own messages no read has shown are those of the
+  operations recorded `accepted` that no `observed` row is correlated with,
+  across the account, the ones a mail answer shows from their frozen bytes
+  ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent), reading 2026-12-07).
+- The threads already selected that the reader is given list, for each, the
+  set's aliases and its observed native ids, so a Gmail thread id may stand
+  among them though it is no `Message-ID`.
+- The reader of a scope of an account split by label is also given every
+  thread in a label room, whichever scope selected it: the canonical
+  conversation of each set with a room, its label, and the set's ids, read as
+  above ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)) (reading 2026-12-06).
+- The recorded messages whose ids no server search finds, a digest or an id
+  holding a byte past 7-bit ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)), are indexed by a partial index
+  of `observed`, `observed_unsearchable`, on when the server received each,
+  when it was sent, and the id, added by schema version 4. A read's sweep for those no declared
+  folder holds ([§AR-networks.4](AR-networks.md#4-mail)) walks that index from the read's first day and
+  looks each id up in `mail_index` by `Message-ID` and in `mail_gone`, so it
+  is one query whose cost follows those ids alone, never the size of the
+  record or of the mailbox (decided 2026-12-06).
+
+Source: reading 2026-12-05 and 2026-12-06; decided 2026-12-06 (owner-delegated): the gone mark of an id no search finds is rebuilt by a read that finished listing every declared folder, through one indexed query, so deleting the cache leaves no reply refused for good where a read can prove the message gone; decided 2026-12-06 (owner-delegated): a read proves gone only mail sent and received in the days it lists, since only the `Date` bounds every copy, so deleting the cache leaves the rest refused while it is the newest, among the ways [§FS-record.2.2](../functional-spec/FS-record.md#22-record-and-cache) names; [§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none), [§AR-networks.4](AR-networks.md#4-mail), [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation).
+
 ## 5. Quota, backup and purge
 
-- **Quota.** Before each commit that grows the record, the actor compares the
-  file's size to the account's declared quota. A full quota fails the source
+- **Quota.** Before each commit that grows the record, a read's refill of the
+  mail index among them, the actor compares the record's size to the
+  account's declared quota. A full quota fails the source
   ([§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source)), the commit that would have passed it is not made, and a
   keeper's session stops as if Akoe were down: what the network queues
   meanwhile arrives once the quota is raised, and what it does not queue is a
@@ -277,3 +403,69 @@ message from +1 555 0142. The commit is not made, the WhatsApp session stops,
 and `wa-me` fails with its quota diagnosis. The owner raises the quota and
 reloads; the session reconnects and receives what WhatsApp queued for it,
 including that message.
+
+### 5.1 How the quota, a copy's date and purge are read
+
+- **Quota.** The record's size is the pages in use, the file's pages less
+  those on SQLite's freelist, times the page size, as the transaction would
+  leave it: the whole file's, every cache table's pages included, a mail
+  account's index among them, since the quota bounds the disk an account
+  takes ([§FS-record.4.3.1](../functional-spec/FS-record.md#431-how-a-quota-is-written-and-when-it-is-full)). A purge deletes bytes mostly from rows smaller than a page,
+  which leaves their pages in use and frees none, so once its transaction has
+  committed the purge compacts the file with `VACUUM`, on the actor, and then
+  truncates the log: the size falls by what it deleted, and a purge is one
+  remedy a full quota's item names ([§FS-interfaces.8.1](../functional-spec/FS-interfaces.md#81-the-titles-words-and-a-run-at-a-terminal)). It deletes no row of
+  `mail_index` or `mail_index_name`, so it does not shrink the index, and a
+  quota set near what the index alone takes is cleared by the other remedy
+  the item names, raising the quota, or its warning level, and running
+  `reload`. A compaction that
+  fails is answered as an error, the deletion kept, and a purge run again
+  compacts. Nothing else vacuums the file, which fills the pages on its
+  freelist before it grows (reading 2026-12-07).
+  The quota is full once that size reaches it. A
+  commit that would take the record past it is rolled back and names the quota;
+  one that leaves it at the quota exactly is made, and the quota is then full.
+  A read's refill of the mail index, each a commit of its own, is held to the
+  check as the read's record is: one it refuses fails the read naming the
+  quota, so the file stays within the quota from a mailbox's first read on,
+  rather than past it by all the index that read would have written
+  (decided 2026-12-06).
+  The Mark, the Record and follow-ups commit without the check. When the
+  warning level has been passed is the actor's to raise, as the trouble
+  `quota-warning`. On start and after each job it runs, such as a visit or a
+  purge, the actor raises
+  `quota-full` once the record has reached the quota, or else `quota-warning`
+  once it has passed the warning level, and clears the other, or both where
+  it stands below them or the account declares no quota. It writes only when
+  that moves, and without the check (reading 2026-12-06).
+- **A copy's date.** `backup` writes the time it copied into the copy, and
+  `restore` reads the copy's date from there, or from the file's modification
+  time where a copy carries none. What a restore does to the ids and numbers
+  issued after the copy stays the Open of [§FS-record.2.3](../functional-spec/FS-record.md#23-backup-is-a-persons-act).
+- **Purge** also clears an operation's payload and identity bytes, which hold
+  the words its frozen bytes hold, for each operation whose unit is the purged
+  unit or a thread unit merged with it, and keeps the identity's hash. A chat
+  send's unit is the unit its message joined ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)). It
+  also refuses, naming it, while an operation whose frozen bytes it would
+  delete is `admitted` or `attempting`: the attempt runs off the actor, so a
+  purge may land between its Mark and its Record, and once accepted the
+  operation owes the Sent filing those bytes are for ([§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol); reading
+  2026-12-06).
+- **A copy's place.** `backup` writes `<dir>/<account>/store.sqlite` for every
+  running account, each with `VACUUM INTO` on its actor, after checking that
+  none of them exists; `restore` reads the same paths, for each configured
+  account that has one. `akoed` takes only an absolute `<dir>`, and `akoe`
+  resolves a relative one against the directory it runs in ([§FS-interfaces.7.1](../functional-spec/FS-interfaces.md#71-what-a-persons-command-prints)).
+- **Restore** copies the copy beside the store, under the store's name with
+  `.restoring` added, and opens it there. A copy SQLite cannot read, one that
+  fails its check, one with no schema or no account, such as an empty file,
+  and one whose schema is newer than this Akoe are refused. The copy is
+  migrated, marked restored, and taken out of WAL mode so its one file is
+  whole; only then are the old store's `-wal` and `-shm` files deleted and the
+  copy renamed over the store, so the file that replaces the store is held
+  from the moment it is in place, even if `akoed` stops right after. A copy
+  that is refused, or cannot be read or written, stops before anything of the
+  old store is touched, and the account starts again on its old store
+  (reading 2026-12-06).
+
+Source: reading 2026-12-05 and 2026-12-06; decided 2026-12-06 (owner-delegated): the quota measures the whole file, the mail index included, because it bounds the disk an account takes and keeping the index out would split the file, so a purge, which leaves the index, is one remedy beside raising the quota; decided 2026-12-06 (owner-delegated): a read's refill of the index is held to the quota like the record's commit, because a quota that bounds the disk must bound what a read writes; [§AR-store.5](AR-store.md#5-quota-backup-and-purge), [§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source).

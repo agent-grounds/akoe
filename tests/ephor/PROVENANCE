@@ -1,0 +1,5 @@
+ephor-forge.schema.json and ephor-answer.schema.json are copied unchanged from
+agent-grounds/ephor at commit 2a23f22a3a601674185d58ca0be5344a7c00a5b1
+(2026-12-05), the commit tests/ephor.pin names: assets/ephor-forge.schema.json
+and assets/ephor-answer.schema.json. Moving the pin replaces both files from
+the new commit, in the same change.
