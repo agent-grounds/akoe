@@ -4,13 +4,14 @@
 //! The measurement is ignored by default, because its seconds depend on the
 //! machine: it builds mailboxes of ten thousand and a hundred thousand
 //! messages on the scripted IMAP server and times `akoe-forge messages`
-//! through the built `akoed`, as ephor runs it. Run it with
-//! `cargo test --test e2e -- --ignored --nocapture cost`; `AKOE_COST_SIZES`
-//! names other sizes, such as `1000,10000`. For each size it prints the
-//! messages and threads, then for the cold read (an empty mail index), the
-//! warm read (nothing new) and a read after one new message: the seconds,
-//! the IMAP commands, the conversations answered and the bytes printed; and
-//! the record's size on disk. The scripted server runs in the test's own
+//! through the built `akoed`, as ephor runs it. Run it in a release build,
+//! which builds the release `akoed` beside the test, with
+//! `cargo test --workspace --release --locked -- --ignored --nocapture cost`;
+//! `AKOE_COST_SIZES` names other sizes, such as `1000,10000`. For each size it
+//! prints the messages and threads, then for the cold read (an empty mail
+//! index), the warm read (nothing new) and a read after one new message: the
+//! seconds, the IMAP commands, the conversations answered and the bytes
+//! printed; and the record's size on disk. The scripted server runs in the test's own
 //! process, so the times bound Akoe's side and a real server adds its own.
 //!
 //! What a real server adds is a round trip for each IMAP command, and how
