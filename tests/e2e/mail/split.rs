@@ -1,0 +1,85 @@
+//! A mail account split by label room holds each thread once: a thread in no
+//! label room is answered by the source reading `labels = "none"` alone, one
+//! labelled from its first message by its label's source alone, and a direct
+//! thread's first label moves it to the label's source under the same id
+//! (§FS-names.6, §FS-names.6.1, §FS-names.3.3).
+
+use akoe_testkit::ImapConfig;
+use akoe_testkit::ephor::source_block;
+
+use super::settle::SPLIT;
+use super::world::{SUPPLIER, World, descriptor, find, from_now, ids, to_owner, words};
+
+const SUPPLIERS: &str = "mail:owner@example.org/label/suppliers";
+
+#[test]
+fn a_split_account_holds_each_thread_once_and_a_first_label_moves_it() {
+    // §FS-names.6.1: "a split account holds each conversation once"; §FS-names.6: the
+    // owner labels a direct thread `suppliers`, and its row moves to the label's source.
+    let mut w = World::with(ImapConfig::default(), SPLIT);
+    w.peers.imap.create("Archive/Sourcing", 10);
+    w.d.start().unwrap();
+    let sourcing = source_block("mail-me-sourcing", "akoe-forge", "mail-me", "sourcing", 60);
+    let question = to_owner("<a1@supplier.example.org>", SUPPLIER, "Crates", "How many?");
+    w.deliver("INBOX", &question, "2026-12-01T09:00:00Z");
+    assert_eq!(ids(&w.refresh()), ["k1"]);
+    // Lead 12, labelled `suppliers` from its first message, and the supplier's quote.
+    let lead = [
+        "--to",
+        SUPPLIER,
+        "--subject",
+        "Lead 12",
+        "--label",
+        "suppliers",
+    ];
+    let (code, sent) = w.send("lead-12", "Can you quote 40 crates?", &lead);
+    assert_eq!(code, 0, "{sent}");
+    let data = String::from_utf8_lossy(&w.peers.smtp.submissions()[0].data).into_owned();
+    let id = data
+        .lines()
+        .find_map(|l| l.strip_prefix("Message-ID: "))
+        .expect("the mail carries its Message-ID")
+        .trim()
+        .to_owned();
+    let quote = to_owner(
+        "<q1@supplier.example.org>",
+        SUPPLIER,
+        "Re: Lead 12",
+        "Four euros a crate.",
+    )
+    .in_reply_to(&id)
+    .references(&id);
+    w.deliver("INBOX", &quote, &from_now(60));
+    // Each thread is answered by one source only.
+    let direct = w.refresh();
+    assert_eq!(
+        ids(&direct),
+        ["k1"],
+        "the labelled lead is not the direct source's"
+    );
+    assert!(find(&direct, "k1").get("room").is_none());
+    let rooms = w.messages_of(&sourcing).unwrap();
+    assert_eq!(
+        ids(&rooms),
+        ["k2"],
+        "the direct thread is not the label's source's"
+    );
+    assert_eq!(find(&rooms, "k2")["room"], SUPPLIERS);
+    // The owner's labelled reply on k1 moves it to the label's source, under the same id.
+    let target = descriptor(find(&direct, "k1")).to_string();
+    let labelled = ["--reply-to", &target, "--label", "suppliers"];
+    let (code, sent) = w.send("k1-label", "Ten.", &labelled);
+    assert_eq!(code, 0, "{sent}");
+    assert_eq!(
+        ids(&w.refresh()),
+        Vec::<String>::new(),
+        "k1 left the direct source"
+    );
+    let rooms = w.messages_of(&sourcing).unwrap();
+    let mut held = ids(&rooms);
+    held.sort();
+    assert_eq!(held, ["k1", "k2"]);
+    let k1 = find(&rooms, "k1");
+    assert_eq!(k1["room"], SUPPLIERS);
+    assert_eq!(words(k1), ["How many?", "Ten."]);
+}
