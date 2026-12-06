@@ -156,6 +156,20 @@ pub(super) fn to_ledger(
     })
 }
 
+/// A thread's one unit, which the ledger names no key for but the
+/// operation's row records, so a purge of the thread finds its operations
+/// (§AR-store.3, §AR-store.5.1); none on a stream, whose unit the ledger names.
+fn thread_unit(
+    tx: &Tx<'_>,
+    key: ConversationKey,
+) -> Result<Option<akoe_store::UnitId>, StoreError> {
+    let venue = tx.conversation_known(key).map_err(fail)?.venue;
+    if matches!(venue, ConversationVenue::Stream(_)) {
+        return Ok(None);
+    }
+    tx.newest_unit(key).map_err(fail)
+}
+
 /// A ledger operation as the store writes it; a purge's mark is the store's
 /// own and is never written from here.
 pub(super) fn to_store(
@@ -168,7 +182,7 @@ pub(super) fn to_store(
                 .map_err(fail)?
                 .ok_or_else(|| StoreError(format!("operation {} names no unit", op.number)))?,
         ),
-        None => None,
+        None => thread_unit(tx, op.conversation)?,
     };
     let finding = match &op.resolution {
         Some(r) => Some(FindingRecord {

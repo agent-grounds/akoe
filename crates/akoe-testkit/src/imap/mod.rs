@@ -10,6 +10,8 @@
 //! settle send: `CAPABILITY`, `STARTTLS`, `LOGIN`, `AUTHENTICATE PLAIN` and
 //! `XOAUTH2`, `LIST`, `SELECT`, `EXAMINE`, `SEARCH`, `FETCH`, `STORE`, `COPY`,
 //! `MOVE` (unless scripted off), `EXPUNGE`, `APPEND`, `CLOSE`, `LOGOUT`.
+//! [`ImapThread`] serves one from a thread of its own, for a test with no
+//! runtime that drives the built `akoed`.
 
 mod commands;
 mod fetch;
@@ -17,9 +19,11 @@ mod search;
 mod selected;
 mod session;
 mod store;
+mod thread;
 
 pub use fetch::fetch_marks_seen;
 pub use store::{Folder, StoredMessage};
+pub use thread::ImapThread;
 
 use std::collections::BTreeSet;
 use std::net::SocketAddr;

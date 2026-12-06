@@ -56,10 +56,10 @@ impl TestCa {
         self.root.as_ref().to_vec()
     }
 
-    /// The CA's certificate in PEM, as an `akoed` account's `ca_file` holds
-    /// it, for a test that runs the built daemon against the peers.
-    pub fn root_pem(&self) -> String {
-        self.root_pem.clone()
+    /// The CA's certificate in PEM, as a mail account's `ca_file` holds it
+    /// for a test server whose certificate is still verified (§FS-privacy.1).
+    pub fn root_pem(&self) -> &str {
+        &self.root_pem
     }
 
     /// A server configuration with a leaf certificate for [`PEER_NAMES`],

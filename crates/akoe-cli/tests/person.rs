@@ -89,7 +89,8 @@ fn every_other_command_sends_what_akoed_reads() {
         &["release-restore", "mail-me"],
         &["reload"],
     ] {
-        let run = akoe(args, stub.path());
+        // reset-identity asks for the account's name again (§FS-names.4.3).
+        let run = akoe_with(args, stub.path(), "wa-me\n", &[]);
         assert_eq!(run.code, 0, "{args:?}: {run:?}");
         run.json();
     }
@@ -117,6 +118,21 @@ fn every_other_command_sends_what_akoed_reads() {
         })
     );
     assert!(stub.received().iter().all(|r| r.socket == Socket::Admin));
+}
+
+#[test]
+fn reset_identity_asks_for_the_account_name_again() {
+    // §FS-names.4.3: the name is typed again before anything is sent.
+    let stub = StubDaemon::start().unwrap();
+    for typed in ["wa-mee\n", ""] {
+        let run = akoe_with(&["reset-identity", "wa-me"], stub.path(), typed, &[]);
+        assert_eq!(run.code, 2, "{run:?}");
+        assert!(
+            run.stderr.contains("not confirmed; nothing changed"),
+            "{run:?}"
+        );
+    }
+    assert!(stub.requests().is_empty(), "nothing reached akoed");
 }
 
 #[test]
