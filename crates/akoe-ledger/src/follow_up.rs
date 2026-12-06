@@ -33,7 +33,9 @@ pub struct Pass {
     pub pending: usize,
 }
 
-/// Every pending follow-up, oldest first.
+/// Every pending follow-up that can be done, oldest first. One whose
+/// operation has no frozen bytes left cannot be, and is passed over with a
+/// line naming it, so it holds up no other operation's follow-up.
 pub fn pending<S: LedgerStore>(store: &mut S) -> Result<Vec<Pending>, LedgerError> {
     let mut tx = store.begin()?;
     let mut out = Vec::new();
@@ -41,9 +43,10 @@ pub fn pending<S: LedgerStore>(store: &mut S) -> Result<Vec<Pending>, LedgerErro
         let op = tx
             .operation(row.operation)?
             .ok_or(LedgerError::NoOperation(row.operation))?;
-        let frozen = op.frozen().ok_or_else(|| {
-            LedgerError::Inconsistent(format!("operation {} owes a follow-up unfrozen", op.number))
-        })?;
+        let Some(frozen) = op.frozen() else {
+            tracing::warn!("op={} owes a follow-up unfrozen; passed over", op.number);
+            continue;
+        };
         out.push(Pending {
             id: row.id,
             follow_up: FollowUp {

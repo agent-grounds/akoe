@@ -7,7 +7,9 @@ use akoe_model::unit::{Seal, SealReason};
 use akoe_model::{Finding, Generation, Outcome, UnitKind};
 use sha2::{Digest, Sha256};
 
-use super::common::{advance, at, inbound, msg, observe, reply, reply_hash, store, stream};
+use super::common::{
+    advance, at, inbound, mail_thread, msg, observe, reply, reply_hash, store, stream,
+};
 use crate::{FollowUpKind, NewUnit, PurgeRefusal, StoreError};
 
 #[test]
@@ -137,4 +139,38 @@ fn a_purge_refuses_then_deletes_words_and_keeps_every_hash() {
         op,
         "an identical request is still found"
     );
+}
+
+#[test]
+fn a_purge_waits_for_an_operation_still_being_sent() {
+    // §AR-store.5: an admitted or attempting operation owes its Sent filing as soon as it is
+    // accepted, so a purge waits for its outcome rather than delete the bytes it submits.
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let (key, unit) = mail_thread(&tx, "2026-11-01T08:00:00Z");
+    let m = msg("a1@example.com", "bo@example.com", "2026-11-01T08:00:00Z");
+    observe(&tx, key, Some(unit), &inbound(&m)).unwrap();
+    let mut sent = reply(key, 1, "Ten crates", "2026-11-01T09:00:00Z");
+    sent.unit = Some(unit);
+    let op = tx.admit(&sent).unwrap();
+    tx.freeze(op, b"Ten crates", None).unwrap();
+    tx.retire_unit(unit, 1000, at("2026-11-01T09:00:00Z"))
+        .unwrap();
+    let when = at("2026-11-01T09:00:05Z");
+    let refused = |e: StoreError| match e {
+        StoreError::PurgeRefused(r) => r,
+        other => panic!("not a refusal: {other}"),
+    };
+    let e = tx.purge_unit(unit, when).err().unwrap();
+    assert_eq!(refused(e), PurgeRefusal::InFlight(op), "admitted");
+    tx.mark_attempting(op, at("2026-11-01T09:00:01Z")).unwrap();
+    let e = tx.purge_unit(unit, when).err().unwrap();
+    assert_eq!(
+        refused(e).to_string(),
+        format!("operation {} is being sent; wait for its outcome", op.0)
+    );
+    assert!(tx.operation_known(op).unwrap().frozen.is_some());
+    tx.record_outcome(op, Outcome::Accepted, None, None, when, advance(&tx, key))
+        .unwrap();
+    assert_eq!(tx.purge_unit(unit, when).unwrap().operations, vec![op]);
 }

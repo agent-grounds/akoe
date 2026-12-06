@@ -5,10 +5,11 @@
 use std::ops::ControlFlow;
 
 use akoe_ledger::{
-    Admission, Answer, Joiners, KillPoint, KillSwitch, LedgerError, attempt, mark, record, recover,
+    Admission, Answer, Joiners, KillPoint, KillSwitch, LedgerError, attempt, follow_up, mark,
+    record, recover,
 };
 use akoe_model::operation::{STOPPED_BEFORE_ATTEMPT, STOPPED_DURING_ATTEMPT};
-use akoe_model::{ConversationId, Generation, OperationState, Outcome};
+use akoe_model::{ConversationId, Generation, OperationNumber, OperationState, Outcome};
 use akoe_net::send::{Attempt, FollowUpKind};
 
 use crate::fixtures::{Harness, answered, assert_accepted, refused, reply, send};
@@ -139,6 +140,28 @@ async fn a_new_mail_is_admitted_into_a_conversation_and_accepted() {
     // A pending follow-up stays pending through recovery (§AR-ledger.4).
     recover(&mut h.store, t("2026-10-13T15:00:00Z")).unwrap();
     assert!(!h.store.state.follow_ups[0].1);
+}
+
+/// §AR-ledger.3: a follow-up whose operation has lost its frozen bytes cannot
+/// be done, and is passed over, so every other operation's filing still runs.
+#[tokio::test]
+async fn a_follow_up_with_no_frozen_bytes_is_passed_over() {
+    let mut h = Harness::mail(41);
+    assert_accepted(
+        h.press(&send("lead-12-outreach-1", "40 sacks")).await,
+        41,
+        true,
+    );
+    assert_accepted(
+        h.press(&send("lead-13-outreach-1", "12 sacks")).await,
+        42,
+        true,
+    );
+    let first = h.store.state.operations.get_mut(&OperationNumber(41));
+    first.unwrap().frozen = None;
+    let pending = follow_up::pending(&mut h.store).unwrap();
+    let owed: Vec<_> = pending.iter().map(|p| p.follow_up.operation).collect();
+    assert_eq!(owed, [OperationNumber(42)]);
 }
 
 /// §FS-sending.7: a definite failure tried again under its key is a new

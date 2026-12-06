@@ -111,7 +111,9 @@ fn find(tx: &Tx<'_>, unit: &UnitRef) -> Result<UnitRecord, RpcError> {
 fn purge_refused(why: PurgeRefusal) -> RpcError {
     let operation = match why {
         PurgeRefusal::NotRetired => None,
-        PurgeRefusal::Unknown(n) | PurgeRefusal::FollowUpPending(n) => Some(n),
+        PurgeRefusal::Unknown(n) | PurgeRefusal::InFlight(n) | PurgeRefusal::FollowUpPending(n) => {
+            Some(n)
+        }
     };
     refused(format!("purge: {why}; nothing deleted")).with_operation(operation)
 }

@@ -104,6 +104,9 @@ pub enum PurgeRefusal {
     NotRetired,
     /// Its conversation has an `unknown` operation with no finding.
     Unknown(OperationNumber),
+    /// An operation whose frozen bytes the purge would delete is admitted or
+    /// attempting: once accepted it owes the Sent filing, which submits them.
+    InFlight(OperationNumber),
     /// An operation whose frozen bytes the purge would delete still owes a
     /// follow-up, which submits those bytes.
     FollowUpPending(OperationNumber),
@@ -115,6 +118,9 @@ impl fmt::Display for PurgeRefusal {
             PurgeRefusal::NotRetired => f.write_str("the unit is not retired"),
             PurgeRefusal::Unknown(op) => {
                 write!(f, "operation {op} may have been accepted; resolve it first")
+            }
+            PurgeRefusal::InFlight(op) => {
+                write!(f, "operation {op} is being sent; wait for its outcome")
             }
             PurgeRefusal::FollowUpPending(op) => {
                 write!(f, "operation {op} still owes a follow-up")

@@ -465,14 +465,15 @@ that has an `unknown` operation no person has resolved; for an episode or an
 exchange, that is any such operation on its stream, where operations belong
 ([§FS-sending.3](FS-sending.md#3-unknown-blocks-the-thread)). It also refuses, naming the operation, while an accepted
 operation whose words it would delete still owes a follow-up, such as the Sent
-filing, which needs the message's words ([§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)). It deletes the messages
+filing, which needs the message's words ([§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)), and while an operation whose words
+it would delete is still being sent, since once accepted it owes that filing. It deletes the messages
 Akoe holds for it, and keeps the conversation's ids, its aliases and its operations; each operation keeps a hash
 of its payload in place of the words, so an identical request is still
 recognised ([§FS-sending.5.1](FS-sending.md#51-an-identical-request-returns-the-recorded-outcome)). A purged conversation that a new inbound message, or
 an edit or deletion of one of its inbound messages ([§FS-record.4.1](FS-record.md#41-retirement-is-a-persons-act)), reactivates
 starts from that change.
 
-Source: V-A07, V-C11, matters V-A01, matters V-A02, matters V-A07, matters V-A09, matters V-A10, matters V-A17, matters V-C02; settled 2026-10-13, amended 2026-12-05 because the reported unit is now a thread, an issued episode or an exchange, each whole over its members; reading where matters is silent: purge waits for an operation's owed follow-up.
+Source: V-A07, V-C11, matters V-A01, matters V-A02, matters V-A07, matters V-A09, matters V-A10, matters V-A17, matters V-C02; settled 2026-10-13, amended 2026-12-05 because the reported unit is now a thread, an issued episode or an exchange, each whole over its members; reading where matters is silent: purge waits for an operation's owed follow-up; reading 2026-12-06: and for an operation still being sent.
 
 ### 4.3 A full quota fails the source
 

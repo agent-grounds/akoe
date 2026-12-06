@@ -374,7 +374,12 @@ including that message.
 - **Purge** also clears an operation's payload and identity bytes, which hold
   the words its frozen bytes hold, for each operation whose unit is the purged
   unit or a thread unit merged with it, and keeps the identity's hash. A chat
-  send's unit is the unit its message joined ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)).
+  send's unit is the unit its message joined ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)). It
+  also refuses, naming it, while an operation whose frozen bytes it would
+  delete is `admitted` or `attempting`: the attempt runs off the actor, so a
+  purge may land between its Mark and its Record, and once accepted the
+  operation owes the Sent filing those bytes are for ([§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol); reading
+  2026-12-06).
 - **A copy's place.** `backup` writes `<dir>/<account>/store.sqlite` for every
   running account, each with `VACUUM INTO` on its actor, after checking that
   none of them exists; `restore` reads the same paths, for each configured
