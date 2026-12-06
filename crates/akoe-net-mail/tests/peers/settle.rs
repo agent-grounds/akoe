@@ -190,7 +190,9 @@ async fn no_archive_folder_and_gmail_are_refused_without_a_connection() {
 }
 
 /// A search that does not finish is `Failed`, never `Settled`; a move the
-/// server refuses is `Refused` with its reason.
+/// server refuses is `Refused` with the server's own reason, its response
+/// code included, and never a library's rendering of it
+/// (§FS-interfaces.3.3.1).
 #[tokio::test]
 async fn an_unfinished_search_fails_and_a_refused_move_is_refused() {
     let w = World::new().await;
@@ -200,13 +202,25 @@ async fn an_unfinished_search_fails_and_a_refused_move_is_refused() {
         settle(&w, &thread(vec![])).await,
         Settle::Failed(_)
     ));
-    w.imap
-        .fault(Fault::new("UID MOVE", Action::No("over quota".into())));
-    let s = settle(&w, &thread(vec![])).await;
-    assert!(
-        matches!(s, Settle::Refused(SettleRefusal::ServerRefused(_))),
-        "{s:?}"
-    );
+    for (refusal, why) in [
+        (
+            Action::No("[OVERQUOTA] Archive is over quota".into()),
+            "[OVERQUOTA] Archive is over quota",
+        ),
+        (
+            Action::No("[TRYCREATE] Mailbox doesn't exist".into()),
+            "[TRYCREATE] Mailbox doesn't exist",
+        ),
+        (Action::Bad("Command Error. 12".into()), "Command Error. 12"),
+    ] {
+        w.imap.fault(Fault::new("UID MOVE", refusal));
+        let refused = SettleRefusal::ServerRefused(why.into());
+        assert_eq!(
+            refused.to_string(),
+            format!("the server refused the move: {why}")
+        );
+        assert_eq!(settle(&w, &thread(vec![])).await, Settle::Refused(refused));
+    }
     assert_eq!(w.imap.folder("INBOX").unwrap().messages.len(), 2);
 }
 

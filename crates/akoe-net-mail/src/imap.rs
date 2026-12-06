@@ -327,11 +327,16 @@ impl Imap {
         Ok(merge(out))
     }
 
-    /// `UID MOVE <uids> <dest>` from the open folder.
+    /// `UID MOVE <uids> <dest>` from the open folder; a refusal carries the
+    /// server's reason (§FS-interfaces.3.3.1).
     pub(crate) async fn uid_move(&mut self, uids: &[u32], dest: &str) -> Result<(), ImapError> {
-        let set = uid_set(uids);
-        let s = &mut self.session;
-        timed(self.timeout, async { Ok(s.uid_mv(&set, dest).await?) }).await
+        let Some(dest) = quote(dest) else {
+            return Err(ImapError::Unfinished(
+                "the folder name holds a control character".into(),
+            ));
+        };
+        self.run(&format!("UID MOVE {} {dest}", uid_set(uids)), |_| {})
+            .await
     }
 
     /// `UID STORE <uids> <query>` in the open folder: a Gmail label only.
