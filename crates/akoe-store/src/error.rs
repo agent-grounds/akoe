@@ -29,6 +29,10 @@ pub enum StoreError {
         /// The newest version this Akoe migrates to.
         supported: u32,
     },
+    /// A restore's copy is not a store: SQLite cannot read it, it fails its
+    /// check, or it holds no schema or no account (§AR-store.5.1).
+    #[error("the copy is not a store akoe wrote")]
+    NotAStore,
     /// The commit would have taken the record past the account's quota, so it
     /// was not made (§AR-store.5, §FS-record.4.3).
     #[error("record quota {bytes} bytes reached")]
@@ -104,6 +108,9 @@ pub enum PurgeRefusal {
     NotRetired,
     /// Its conversation has an `unknown` operation with no finding.
     Unknown(OperationNumber),
+    /// An operation whose frozen bytes the purge would delete is admitted or
+    /// attempting: once accepted it owes the Sent filing, which submits them.
+    InFlight(OperationNumber),
     /// An operation whose frozen bytes the purge would delete still owes a
     /// follow-up, which submits those bytes.
     FollowUpPending(OperationNumber),
@@ -115,6 +122,9 @@ impl fmt::Display for PurgeRefusal {
             PurgeRefusal::NotRetired => f.write_str("the unit is not retired"),
             PurgeRefusal::Unknown(op) => {
                 write!(f, "operation {op} may have been accepted; resolve it first")
+            }
+            PurgeRefusal::InFlight(op) => {
+                write!(f, "operation {op} is being sent; wait for its outcome")
             }
             PurgeRefusal::FollowUpPending(op) => {
                 write!(f, "operation {op} still owes a follow-up")

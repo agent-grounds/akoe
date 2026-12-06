@@ -1,11 +1,11 @@
 //! What the person's commands rely on in the ledger's rows on the real store:
 //! a thread operation's row records the thread's unit, so a purge finds it
-//! and waits for its follow-up (§AR-store.3, §AR-store.5.1); and a restored
+//! and waits for its attempt and its follow-up (§AR-store.3, §AR-store.5.1); and a restored
 //! store holds every new send until a person releases it, while a replay of
 //! what the copy holds is still answered (§AR-store.5, §AR-ledger.2).
 
 use akoe_daemon::ledger_store::LedgerDb;
-use akoe_ledger::{Clock, follow_up};
+use akoe_ledger::{Admission, Clock, admit, follow_up, mark, record};
 use akoe_model::{OperationNumber, Outcome};
 use akoe_store::{PurgeRefusal, Store, StoreError};
 
@@ -41,6 +41,41 @@ async fn a_thread_operation_keeps_its_unit_so_a_purge_finds_it() {
     assert_eq!(tx.purge_unit(unit, now).unwrap().operations, vec![n]);
     let op = tx.operation(n).unwrap().unwrap();
     assert!(op.payload.is_none() && op.frozen.is_none());
+}
+
+/// The attempt runs off the actor, so a person's retire and purge can land
+/// between its Mark and its Record: the purge waits for the outcome, and the
+/// Sent filing the acceptance owes still has the bytes it submits.
+#[tokio::test]
+async fn a_purge_between_the_mark_and_the_record_waits_for_the_attempt() {
+    let mut h = Harness::mail();
+    let account = h.account.clone();
+    let now = h.clock.now();
+    let request = send("order-12", "Ten crates, please.");
+    let mut db = LedgerDb::new(&mut h.store, &h.clock, h.side.clone());
+    let sender = h.set.sender.as_deref_mut().unwrap();
+    let Admission::Admitted { number, .. } =
+        admit(&mut db, &account, Some(&*sender), &request, now).unwrap()
+    else {
+        panic!("not admitted");
+    };
+    let frozen = mark(&mut db, number, now).unwrap();
+    drop(db);
+    let tx = h.store.begin().unwrap();
+    let unit = tx.operation(number).unwrap().unwrap().unit.unwrap();
+    tx.retire_unit(unit, 1000, now).unwrap();
+    match tx.purge_unit(unit, now) {
+        Err(StoreError::PurgeRefused(PurgeRefusal::InFlight(m))) => assert_eq!(m, number),
+        other => panic!("purged while the attempt was in flight: {other:?}"),
+    }
+    tx.commit().unwrap();
+    let attempt = sender.attempt(&frozen).await;
+    let mut db = LedgerDb::new(&mut h.store, &h.clock, h.side.clone());
+    let answer = record(&mut db, &account, number, &attempt, now).unwrap();
+    assert_eq!(answer.outcome, Outcome::Accepted);
+    let pending = follow_up::pending(&mut db).unwrap();
+    assert_eq!(pending.len(), 1, "the Sent filing has its bytes");
+    assert_eq!(pending[0].follow_up.frozen, frozen);
 }
 
 /// A copy taken after one mail and restored: a new mail is held `unknown`

@@ -125,7 +125,8 @@ impl Tx<'_> {
     }
 
     /// Records a person's acknowledgement of a gap, and the period its
-    /// receipt is listed for, if they chose one (§FS-record.3.4).
+    /// receipt is listed for, if they chose one; a period that would end past
+    /// any time is refused, and nothing is recorded (§FS-record.3.4).
     pub fn ack_gap(
         &self,
         id: GapId,
@@ -133,7 +134,13 @@ impl Tx<'_> {
         at: Timestamp,
         receipt_days: Option<u32>,
     ) -> Result<()> {
-        let until = receipt_days.map(|d| at.plus(Duration::from_secs(u64::from(d) * 86_400)));
+        let until = match receipt_days {
+            None => None,
+            Some(d) => Some(
+                at.checked_plus(Duration::from_secs(u64::from(d) * 86_400))
+                    .ok_or(StoreError::Conflict("the receipt would end past any time"))?,
+            ),
+        };
         let n = self.conn().execute(
             "UPDATE gap SET acked_by = ?1, acked_at = ?2, receipt_until = ?3
              WHERE id = ?4 AND acked_at IS NULL",

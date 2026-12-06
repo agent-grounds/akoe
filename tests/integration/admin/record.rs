@@ -94,6 +94,33 @@ fn ack_gap_records_the_interval_for_good_with_its_receipt() {
 }
 
 #[test]
+fn ack_gap_refuses_a_receipt_longer_than_ten_years_and_acknowledges_nothing() {
+    // §AR-rpc.2.5: a receipt's period is at most 3650 days; a longer one is refused.
+    let mut d = daemon();
+    let gap = seed_gap(&d);
+    d.start().unwrap();
+    let id = gap.0.to_string();
+    for days in ["3651", "3000000"] {
+        let (code, _, err) = ran(&d
+            .akoe(&["ack-gap", "mail-me", &id, "--receipt", days], None)
+            .unwrap());
+        assert_eq!(code, 2, "{days}: {err}");
+        assert_eq!(
+            err.trim_end(),
+            "mail-me: refused: a receipt is listed for at most 3650 days; nothing acknowledged"
+        );
+        let status = d.client().call(StatusRequest {}).unwrap();
+        assert!(!status.accounts[0].gaps[0].acknowledged, "{days}");
+    }
+    let out = d
+        .akoe(&["ack-gap", "mail-me", &id, "--receipt", "3650"], None)
+        .unwrap();
+    assert_eq!(ran(&out).0, 0, "{out:?}");
+    let status = d.client().call(StatusRequest {}).unwrap();
+    assert!(status.accounts[0].gaps[0].acknowledged);
+}
+
+#[test]
 fn reset_identity_moves_every_issued_id_and_keeps_the_ledger() {
     // §AR-store.2: a reported issued id is its key and the epoch.
     let mut d = daemon();

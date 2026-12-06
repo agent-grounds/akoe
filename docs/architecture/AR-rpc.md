@@ -230,6 +230,9 @@ item. Once operation 10 has a finding the list is empty, and the row goes.
 - **`retire` and `purge`** take `{"account": …, "unit": …}` or `{"row": …}`,
   the row key as ephor shows it ([§AR-rpc.2.2](AR-rpc.md#22-a-row-key-is-resolved-in-akoed)).
 - **`ack-gap`** takes the receipt's period as a whole number of days, or none.
+  A period longer than 3650 days, ten years, is refused before anything is
+  recorded, so its end is always a time the record can hold (reading
+  2026-12-06).
 - **`config-sources`** carries `sources`, `fallback_sources` and `providers` in
   ephor's own shapes, as JSON rather than as Akoe's types, because [§AR-forge.5](AR-forge.md#5-source-blocks)
   gives them by example.

@@ -874,7 +874,9 @@ Source: V-A07, V-A16, V-A21, matters V-A03, matters V-A05, matters V-A14, matter
   nothing more; on an account never restored it is refused.
 - `akoe ack-gap` on a gap the account does not have is refused,
   `no gap <n> on this account; nothing acknowledged`, since exit 5 names no
-  gap, and on a gap already acknowledged is refused, naming when it was.
+  gap, and on a gap already acknowledged is refused, naming when it was. A
+  `--receipt` longer than 3650 days is refused, `a receipt is listed for at
+  most 3650 days; nothing acknowledged` (reading 2026-12-06).
 - `akoe retire` and `akoe purge` name a unit: a stream's own id is refused, and
   the person is asked to name one of its units, such as `<id>~1`. A row key
   whose source does not hold the unit is not found. Retiring a retired unit is
@@ -1019,7 +1021,8 @@ Source: matters V-C05, matters V-C10, matters V-C11, matters V-C13, matters V-A1
 - Pairing trouble reads `pairing: the session or grant is lost` or
   `pairing: the session or grant expires soon`.
 - A quota item names the account's quota, `bytes`, whether the record has
-  passed the warning level or reached the quota, and reads
+  passed the warning level or reached the quota, as `full`, false for the
+  first and true for the second (reading 2026-12-06), and reads
   `record quota <bytes> bytes reached` either way.
 - With no `$EPHOR_ANSWER`, as when a person runs it at a terminal,
   `akoe attention` prints the envelope on stdout. A file it cannot write exits

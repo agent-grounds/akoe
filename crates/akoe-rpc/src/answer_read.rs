@@ -265,10 +265,13 @@ pub enum AttentionWhat {
         /// What is wrong, without content.
         trouble: String,
     },
-    /// A full record quota.
+    /// A record quota full, or past its warning level.
     Quota {
         /// The quota, in bytes.
         bytes: u64,
+        /// Whether the record has reached the quota; false while it has only
+        /// passed the warning level (§FS-interfaces.8.1).
+        full: bool,
     },
     /// A restored account not yet released.
     Restored {

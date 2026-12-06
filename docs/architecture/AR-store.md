@@ -219,6 +219,10 @@ Source: reading 2026-12-05; [§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-sou
 - **Label room.** A mail thread's room is written once, on its set's canonical
   conversation, when the actor records the first operation with a label
   `accepted` or found `sent` ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)).
+  Every row of the set reports that room. A merge keeps the canonical's room,
+  or carries the joining set's onto the canonical where it has none; where
+  both have one, the canonical's stays, since the store keeps no time a room
+  was set (reading 2026-12-06).
 - **Scope version.** The version a thread was selected under is a 32-bit FNV-1a
   digest of the scope's choices, its start date and its network's choices, not
   its name and not the owner's identities, encoded by hand so it stays the same
@@ -366,7 +370,11 @@ including that message.
   one that leaves it at the quota exactly is made, and the quota is then full.
   The Mark, the Record and follow-ups commit without the check. When the
   warning level has been passed is the actor's to raise, as the trouble
-  `quota-warning`.
+  `quota-warning`. On start and after each visit the actor raises
+  `quota-full` once the record has reached the quota, or else `quota-warning`
+  once it has passed the warning level, and clears the other, or both where
+  it stands below them or the account declares no quota. It writes only when
+  that moves, and without the check (reading 2026-12-06).
 - **A copy's date.** `backup` writes the time it copied into the copy, and
   `restore` reads the copy's date from there, or from the file's modification
   time where a copy carries none. What a restore does to the ids and numbers
@@ -374,16 +382,27 @@ including that message.
 - **Purge** also clears an operation's payload and identity bytes, which hold
   the words its frozen bytes hold, for each operation whose unit is the purged
   unit or a thread unit merged with it, and keeps the identity's hash. A chat
-  send's unit is the unit its message joined ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)).
+  send's unit is the unit its message joined ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)). It
+  also refuses, naming it, while an operation whose frozen bytes it would
+  delete is `admitted` or `attempting`: the attempt runs off the actor, so a
+  purge may land between its Mark and its Record, and once accepted the
+  operation owes the Sent filing those bytes are for ([§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol); reading
+  2026-12-06).
 - **A copy's place.** `backup` writes `<dir>/<account>/store.sqlite` for every
   running account, each with `VACUUM INTO` on its actor, after checking that
   none of them exists; `restore` reads the same paths, for each configured
   account that has one. `akoed` takes only an absolute `<dir>`, and `akoe`
   resolves a relative one against the directory it runs in ([§FS-interfaces.7.1](../functional-spec/FS-interfaces.md#71-what-a-persons-command-prints)).
 - **Restore** copies the copy beside the store, under the store's name with
-  `.restoring` added, deletes the old store's `-wal` and `-shm` files, and
-  renames the copy over the store. A copy that cannot be read or written stops
-  before anything of the old store is touched, and the account starts again
-  on its old store.
+  `.restoring` added, and opens it there. A copy SQLite cannot read, one that
+  fails its check, one with no schema or no account, such as an empty file,
+  and one whose schema is newer than this Akoe are refused. The copy is
+  migrated, marked restored, and taken out of WAL mode so its one file is
+  whole; only then are the old store's `-wal` and `-shm` files deleted and the
+  copy renamed over the store, so the file that replaces the store is held
+  from the moment it is in place, even if `akoed` stops right after. A copy
+  that is refused, or cannot be read or written, stops before anything of the
+  old store is touched, and the account starts again on its old store
+  (reading 2026-12-06).
 
 Source: reading 2026-12-05 and 2026-12-06; [§AR-store.5](AR-store.md#5-quota-backup-and-purge), [§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically), [§FS-record.4.3](../functional-spec/FS-record.md#43-a-full-quota-fails-the-source).

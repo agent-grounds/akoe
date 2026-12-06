@@ -172,6 +172,40 @@ fn a_directory_with_no_copy_restores_nothing_and_an_account_never_restored_is_no
     );
 }
 
+#[test]
+fn a_copy_that_is_no_store_leaves_the_account_s_store_as_it_was() {
+    // §FS-interfaces.7.1: a copy that cannot be put in place leaves that account's store as it was.
+    let s = Session::new().started();
+    assert_eq!(s.send_lead("lead-1", "One sack of Agria.").code, 0);
+    let copies = tempfile::tempdir().unwrap();
+    let dir = copies.path().to_str().unwrap();
+    let copy = copies.path().join(ACCOUNT).join("store.sqlite");
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    let garbage = [0x42_u8; 8192];
+    for bad in [&garbage[..], b""] {
+        std::fs::write(&copy, bad).unwrap();
+        let ran = s.akoe(&["restore", dir]);
+        assert_ne!(ran.code, 0, "{ran:?}");
+        assert!(
+            ran.line()
+                .starts_with("akoe: mail-sourcing: the copy was not restored: "),
+            "{ran:?}"
+        );
+        let status = s.akoe(&["status"]).json();
+        assert!(status["accounts"][0]["restored_from"].is_null(), "{status}");
+        // The record is the old one: the lead it accepted is still answered from it.
+        let replay = s.send_lead("lead-1", "One sack of Agria.");
+        assert_eq!(
+            (replay.code, &replay.json()["operation"]),
+            (0, &json!(1)),
+            "{replay:?}"
+        );
+    }
+    let new = s.send_lead("lead-2", "Two sacks of Agria.");
+    assert_eq!(new.code, 0, "nothing new is held: {new:?}");
+    assert_eq!(s.submissions(), 2);
+}
+
 /// Every file under `dir`.
 fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();

@@ -212,6 +212,7 @@ pub fn open_account(
         #[cfg(feature = "fake-network")]
         fake: built.fake,
         send: Default::default(),
+        quota_noted: None,
         inbox: None,
     };
     let recovered =

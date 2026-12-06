@@ -129,6 +129,59 @@ fn resolve_records_one_finding_on_an_unknown_and_refuses_any_other() {
 }
 
 #[test]
+fn attention_lists_a_quota_past_its_warning_level_and_a_full_one() {
+    // §FS-record.4.3: while the quota is full, or past the warning level declared beside it,
+    // akoe:attention lists it and asks for the person.
+    let declared = |lines: &str| {
+        let senders = "senders = [\"crop-warden\"]\n";
+        MAIL_SOURCING.replace(senders, &format!("{senders}{lines}"))
+    };
+    for (lines, bytes, full) in [
+        (
+            "quota = \"1 TiB\"\nquota_warning = \"1 KiB\"\n",
+            1_u64 << 40,
+            false,
+        ),
+        ("quota = \"1 KiB\"\n", 1024, true),
+    ] {
+        let account = declared(lines);
+        let s = Session::with(MAIN, &[(ACCOUNT, &account)]).started();
+        let listed = s.akoe(&["attention"]);
+        assert_eq!(listed.code, 0, "{listed:?}");
+        let envelope = listed.json();
+        assert_eq!(
+            envelope["needs_response"],
+            json!(true),
+            "{lines}: {envelope}"
+        );
+        let items = envelope["matters"][0]["data"]["items"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(items.len(), 1, "{lines}: {envelope}");
+        assert_eq!(items[0]["item"], json!("quota"), "{envelope}");
+        assert_eq!(items[0]["bytes"], json!(bytes), "{envelope}");
+        assert_eq!(items[0]["full"], json!(full), "{envelope}");
+        assert_eq!(
+            items[0]["resolve"],
+            json!("sudo -u akoe akoe purge mail-sourcing <conversation>")
+        );
+    }
+    // The quota taken away: the trouble clears and nothing is listed.
+    let s = Session::with(MAIN, &[(ACCOUNT, &declared("quota = \"1 KiB\"\n"))]).started();
+    assert_eq!(
+        s.akoe(&["attention"]).json()["matters"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    s.d.write_config(MAIN, &[(ACCOUNT, MAIL_SOURCING)]).unwrap();
+    assert_eq!(s.akoe(&["reload"]).code, 0);
+    let quiet = s.akoe(&["attention"]).json();
+    assert_eq!(quiet, json!({"v": 1, "matters": []}), "no quota declared");
+}
+
+#[test]
 fn ack_gap_refuses_a_gap_the_account_does_not_have() {
     // §FS-interfaces.7: ack-gap records a gap's interval; a mail account has none to record.
     let s = Session::new().started();

@@ -185,8 +185,11 @@ pub fn spawn(mut ctx: AccountCtx) -> Running {
         tx,
     };
     let task = tokio::spawn(async move {
+        // The quota troubles follow the record's size (§AR-store.5.1).
+        ctx.note_quota();
         while let Some(job) = rx.recv().await {
             job(&mut ctx).await;
+            ctx.note_quota();
         }
     });
     if keeps {

@@ -122,8 +122,22 @@ pub(crate) fn reported_id(
     })
 }
 
-const COLUMNS: &str = "c.key, c.canonical, c.shape, c.native, c.room, c.parent_unknown,
-    c.first_seen, s.generation, c.selected_at, c.selected_version";
+/// A row's room, read with its set's canonical row as `s`: a mail thread's is
+/// its set's, on the canonical row; any other row's is its own
+/// (§AR-store.2.2).
+macro_rules! room {
+    () => {
+        "CASE WHEN c.native IS NULL THEN s.room ELSE c.room END"
+    };
+}
+
+const ROOM: &str = room!();
+
+const COLUMNS: &str = concat!(
+    "c.key, c.canonical, c.shape, c.native, ",
+    room!(),
+    ", c.parent_unknown, c.first_seen, s.generation, c.selected_at, c.selected_version"
+);
 
 fn record(r: &Row<'_>, epoch: IdentityEpoch) -> Result<ConversationRecord> {
     let key = ConversationKey(u(r.get(0)?));
@@ -275,9 +289,10 @@ impl Tx<'_> {
         Ok(Generation(u(g)))
     }
 
-    /// Sets a mail thread's room from its first operation with a label that
-    /// was recorded `accepted` or found `sent`; a later one, or a room already
-    /// set, changes nothing (§FS-names.3.3). True when it set the room.
+    /// Sets a mail thread's room, on its set's canonical row, from its first
+    /// operation with a label that was recorded `accepted` or found `sent`; a
+    /// later one, or a room already set, changes nothing (§FS-names.3.3,
+    /// §AR-store.2.2). True when it set the room.
     pub fn set_label_room(&self, key: ConversationKey, room: &Room) -> Result<bool> {
         let canonical = self.canonical(key)?;
         let n = self.conn().execute(
@@ -305,12 +320,16 @@ impl Tx<'_> {
     }
 
     /// Each room seen, from `conversation.room`, with the earliest time Akoe
-    /// first saw one of its conversations (§AR-store.2.1).
+    /// first saw one of its conversations (§AR-store.2.1); a mail thread's
+    /// room is its set's (§AR-store.2.2).
     pub fn rooms_seen(&self) -> Result<Vec<(Room, Timestamp)>> {
-        let mut st = self.conn().prepare_cached(
-            "SELECT room, MIN(first_seen) FROM conversation WHERE room IS NOT NULL
-             GROUP BY room ORDER BY room",
-        )?;
+        let sql = format!(
+            "SELECT room, MIN(first_seen) FROM (
+                 SELECT {ROOM} AS room, c.first_seen
+                 FROM conversation c JOIN conversation s ON s.key = c.canonical)
+             WHERE room IS NOT NULL GROUP BY room ORDER BY room"
+        );
+        let mut st = self.conn().prepare_cached(&sql)?;
         let rows = st
             .query_map([], |r| Ok((r.get::<_, S<Room>>(0)?.0, r.get::<_, T>(1)?.0)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;

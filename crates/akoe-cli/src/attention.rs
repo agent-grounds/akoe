@@ -114,7 +114,9 @@ pub fn diagnosis(item: &AttentionItem) -> String {
             format!("{account} messages {interval} cannot be recovered")
         }
         AttentionWhat::Pairing { trouble } => format!("{account} pairing: {trouble}"),
-        AttentionWhat::Quota { bytes } => format!("{account} record quota {bytes} bytes reached"),
+        AttentionWhat::Quota { bytes, .. } => {
+            format!("{account} record quota {bytes} bytes reached")
+        }
         AttentionWhat::Restored { copy } => format!("{account} restored from a copy of {copy}"),
         AttentionWhat::Receipt { interval, .. } => {
             format!("{account} messages {interval} acknowledged as lost")

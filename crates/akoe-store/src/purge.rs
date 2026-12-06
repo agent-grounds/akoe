@@ -3,14 +3,14 @@
 //!
 //! It refuses unless the unit is retired, its conversation has no `unknown`
 //! operation without a finding, and no operation whose frozen bytes it would
-//! delete still owes a follow-up. It deletes the words of the unit's messages,
+//! delete is still being sent or still owes a follow-up. It deletes the words of the unit's messages,
 //! leaving a hash of each message's newest words in its cache row, the unit's
 //! title, and the payload and frozen bytes of each operation the unit's row
 //! records. It keeps the rows, the ids, the memberships and every identity
 //! hash, so an identical request is still found.
 
 use akoe_model::message::Attachments;
-use akoe_model::{OperationNumber, Timestamp};
+use akoe_model::{OperationNumber, OperationState, Timestamp};
 use rusqlite::params;
 use sha2::{Digest, Sha256};
 
@@ -45,6 +45,14 @@ impl Tx<'_> {
         let list = in_list(&group);
         let ops = self.operations_where(&format!("unit IN {list}"), [])?;
         for op in &ops {
+            // An attempt runs off the actor; once accepted, it owes the Sent
+            // filing these bytes are for (§AR-store.5.1).
+            if matches!(
+                op.state,
+                OperationState::Admitted | OperationState::Attempting
+            ) {
+                return Err(StoreError::PurgeRefused(PurgeRefusal::InFlight(op.number)));
+            }
             if op.frozen.is_some()
                 && self
                     .follow_ups_of(op.number)?

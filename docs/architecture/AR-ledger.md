@@ -266,6 +266,10 @@ again on its next pass. No second SMTP session opens.
   recorded" and `attempting` becoming `unknown` with "its outcome was not
   recorded", and admission runs again: an identical request joins only an
   attempt that runs, and never blocks on one that does not.
+- A pending follow-up whose operation has no frozen bytes left cannot be done.
+  A pass passes it over with a line naming the operation, and goes on with
+  every other, so one such row holds up no other operation's follow-up
+  (reading 2026-12-06).
 
 Source: reading 2026-12-05 and 2026-12-06; [§AR-ledger.3](AR-ledger.md#3-the-attempt-protocol), [§AR-store.3](AR-store.md#3-the-ledger-tables), [§AR-networks.2](AR-networks.md#2-the-adapter-traits), [§FS-sending.7](../functional-spec/FS-sending.md#7-new-outbound-mail-takes-a-caller-key), whose "next pass" names no period.
 
