@@ -11,7 +11,8 @@
 //! workspace of its own, so a cache inside Akoe's tree, as `target/` is by
 //! default, is never taken for a member of Akoe's workspace. With no clone
 //! named, or a build that
-//! fails, each loop test returns having played nothing and says so on stderr;
+//! fails, each loop test returns having played nothing and says so on stderr,
+//! past the harness's capture so that a plain run shows it;
 //! `AKOE_EPHOR_REQUIRED=1`, which the job that runs the loop sets, makes that
 //! a failure instead, so a skipped loop is never read as a passed one.
 
@@ -44,7 +45,9 @@ pub fn ephor(test: &str) -> Option<PathBuf> {
         Ok(path) => Some(path.clone()),
         Err(why) if required() => panic!("{REQUIRED_ENV} is set and the loop cannot run: {why}"),
         Err(why) => {
-            eprintln!("skipped {test}: the ephor loop did not run: {why}");
+            akoe_testkit::skip::say(format_args!(
+                "skipped {test}: the ephor loop did not run: {why}"
+            ));
             None
         }
     }
@@ -248,4 +251,15 @@ fn an_export_inside_another_workspace_builds_as_a_workspace_of_its_own() {
     make_own_workspace(&tree).unwrap();
     let manifest = std::fs::read_to_string(tree.join("Cargo.toml")).unwrap();
     assert_eq!(manifest.matches("[workspace]").count(), 1, "{manifest}");
+}
+
+#[test]
+fn a_loop_with_no_clone_named_says_it_skipped_beside_its_ok() {
+    // §FS-loop: a loop that played nothing is never read as played, even in a plain run.
+    let test = "loop_conversation::a_mail_goes_round_the_loop_and_stays_until_a_person_retires_it";
+    let shown = akoe_testkit::skip::rerun(test, &[SRC_ENV, REQUIRED_ENV]);
+    assert!(
+        shown.contains("skipped loop_conversation: the ephor loop did not run: AKOE_EPHOR_SRC"),
+        "{shown}"
+    );
 }

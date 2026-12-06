@@ -17,6 +17,9 @@
 //! stub `akoed` on temporary sockets, [`ephor`] builds the requests ephor
 //! writes to `akoe-forge`, and [`ephor_schema`] holds every answer to ephor's
 //! vendored schemas (§AR-testing.6).
+//!
+//! [`skip`] says that a test skipped where a plain `cargo test` shows it, past
+//! the harness's capture (§AR-testing.9.2.2).
 
 pub mod akoed;
 mod conn;
@@ -28,6 +31,7 @@ mod log;
 mod proto;
 mod sasl;
 pub mod served;
+pub mod skip;
 pub mod smtp;
 pub mod stub;
 pub mod tls;

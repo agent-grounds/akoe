@@ -407,9 +407,10 @@ serializes it, and `user` only where a test asks for it.
 
 The loop runs where `AKOE_EPHOR_SRC` names a clone of ephor holding the pin;
 the pinned tree is built from it, never the `ephor` on `PATH`. Without one each
-loop test says so on stderr and plays nothing, so the ordinary
-`cargo test --workspace` passes without the loop. `AKOE_EPHOR_REQUIRED=1`
-makes a loop that cannot run fail, and a job that runs the loop
+loop test plays nothing and says so on stderr, beside its `ok`
+([§AR-testing.9.2.2](AR-testing.md#922-a-skipped-test-says-so-beside-its-ok)),
+so the ordinary `cargo test --workspace` passes without the loop.
+`AKOE_EPHOR_REQUIRED=1` makes a loop that cannot run fail, and a job that runs the loop
 ([§AR-testing.9](AR-testing.md#9-continuous-integration)) sets both.
 
 The pinned tree is exported into a cache beside the tests' target directory,
@@ -533,6 +534,25 @@ naming the user and the answer. A login after that wait must succeed, so a
 night's failure is the code under test's and not the container's start.
 
 Source: reading 2026-12-06; [§AR-testing.9.2](AR-testing.md#92-the-nightly-run), [§AR-testing.1](AR-testing.md#1-the-layers).
+
+#### 9.2.2 A skipped test says so beside its `ok`
+
+A test that returns without playing what it cites, because its layer's switch
+is unset (the loop, the network layer, the install test) or because the user
+running it is root, writes one line starting `skipped` that names what did not
+run and, for a layer, the switch that runs it. The line goes straight to the
+process's stderr through the test kit, never through `eprintln!`: the test
+harness captures what `eprintln!` writes and throws it away for a test that
+passes, so a plain `cargo test` would show only the `ok`. Written past the
+capture, the line shows beside the `ok` with or without `--nocapture`. A skip
+still passes; only `AKOE_EPHOR_REQUIRED=1` turns a loop that cannot run into a
+failure ([§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send)).
+
+Each layer holds its own skip to this: a test reruns one of the layer's tests
+alone, with the switch removed from its environment, and asserts that it
+passes and that its stderr carries the line.
+
+Source: reading 2026-12-07; [§AR-testing.9.2](AR-testing.md#92-the-nightly-run), [§AR-testing.6.1](AR-testing.md#61-what-the-ephor-request-builders-send).
 
 ### 9.3 The docs name the gates CI runs
 

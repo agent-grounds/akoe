@@ -38,7 +38,7 @@ fn a_refused_admin_socket_says_to_run_it_as_akoe() {
     stub.deny(Socket::Admin).unwrap();
     let admin = stub.socket_dir().path(Socket::Admin);
     if UnixStream::connect(&admin).is_ok() {
-        eprintln!("skipped: this user connects whatever the socket's mode (root)");
+        akoe_testkit::skip::say("skipped: this user connects whatever the socket's mode (root)");
         return;
     }
     let run = akoe(&["retire", "mail-me:k1"], stub.path());
