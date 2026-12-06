@@ -2,6 +2,7 @@
 //! who owns every socket: what each does, prints and exits
 //! (§FS-interfaces.7, §FS-interfaces.7.1).
 
+use akoe_testkit::Akoed;
 use serde_json::{Value, json};
 
 use super::{ACCOUNT, MAIL_SOURCING, MAIN, OWNER, Ran, SUPPLIER, Session, mail, mailbox};
@@ -278,4 +279,14 @@ fn config_show_and_status_report_the_scope_read_and_whether_it_vouches() {
     let account = &indented(&status)["accounts"][0];
     assert_eq!(account["vouches"], json!(true));
     assert_eq!(account["unknown_operations"], json!([]));
+}
+
+#[test]
+fn status_before_anything_is_paired_prints_an_empty_account_list() {
+    // §FS-loop.1.1's example: after the install nothing is paired, as indented JSON.
+    let mut d = Akoed::new().expect("the test binaries are built");
+    d.start().unwrap();
+    let status = Ran::of(d.akoe(&["status"], None).unwrap());
+    assert_eq!(status.code, 0, "{status:?}");
+    assert_eq!(status.out, "{\n  \"accounts\": []\n}\n", "{status:?}");
 }

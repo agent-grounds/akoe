@@ -4,16 +4,20 @@
 //!
 //! The block runs in a temporary directory in place of `/tmp/akoe`, with the
 //! built binaries in place of `target/debug/`, and `akoed` held back a moment
-//! before it starts, as a daemon with stores to recover is held.
+//! before it starts, as a daemon with stores to recover is held. It runs once
+//! in a fresh directory and once where an `akoed` killed with `SIGKILL` left
+//! its sockets behind.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use akoe_testkit::akoed::Binaries;
+use akoe_rpc::{AKOE_SOCKET_DIR, Socket, SocketDir};
+use akoe_testkit::akoed::{Binaries, HOME_ENV};
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
@@ -42,6 +46,20 @@ fn run_block(readme: &str) -> String {
 #[test]
 fn the_readme_run_block_answers_status_however_long_akoed_takes_to_start() {
     // §AR-testing.9.4: `akoed &` returns before the sockets open, and they open last.
+    run_the_block(false);
+}
+
+#[test]
+fn the_readme_run_block_answers_status_where_a_killed_akoed_left_its_sockets() {
+    // §AR-testing.9.4: a killed akoed's sockets stay until the next one binds, last.
+    run_the_block(true);
+}
+
+/// Runs the Run block and checks that `akoe status` answered. With `stale`,
+/// an `akoed` first runs on the block's home and socket directory and is
+/// killed, as a crash ends it, leaving its three sockets with nothing
+/// answering on them.
+fn run_the_block(stale: bool) {
     let readme = fs::read_to_string(Path::new(ROOT).join("README.md")).unwrap();
     let block = run_block(&readme);
     for part in [
@@ -70,6 +88,11 @@ fn the_readme_run_block_answers_status_however_long_akoed_takes_to_start() {
     );
     fs::write(&akoed, held).unwrap();
     fs::set_permissions(&akoed, fs::Permissions::from_mode(0o755)).unwrap();
+
+    if stale {
+        let akoe = dir.path().join("akoe");
+        kill_an_akoed(&bin.akoed, &akoe.join("home"), &akoe.join("run"));
+    }
 
     let script = block
         .replace("/tmp/akoe", &dir.path().join("akoe").display().to_string())
@@ -114,4 +137,35 @@ fn the_readme_run_block_answers_status_however_long_akoed_takes_to_start() {
     let answer: serde_json::Value =
         serde_json::from_str(&out).unwrap_or_else(|e| panic!("akoe status printed {out:?}: {e}"));
     assert_eq!(answer["accounts"], serde_json::json!([]), "{out}");
+}
+
+/// Starts `akoed` on `home` and `run`, waits for its three sockets, and kills
+/// it with `SIGKILL`: only a graceful stop removes the sockets, so they stay,
+/// and nothing answers on them (§AR-overview.2.1).
+fn kill_an_akoed(akoed: &Path, home: &Path, run: &Path) {
+    let sockets = SocketDir::new(run);
+    let mut child = Command::new(akoed)
+        .env(HOME_ENV, home)
+        .env(AKOE_SOCKET_DIR, run)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while !Socket::ALL.iter().all(|s| sockets.path(*s).exists()) {
+        let exited = child.try_wait().unwrap();
+        if exited.is_some() || started.elapsed() > TIMEOUT {
+            let _ = child.kill();
+            panic!("akoed opened no sockets in {run:?}: {exited:?}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    for socket in Socket::ALL {
+        let path = sockets.path(socket);
+        assert!(path.exists(), "a killed akoed left no {path:?}");
+        assert!(UnixStream::connect(&path).is_err(), "{path:?} answers");
+    }
 }

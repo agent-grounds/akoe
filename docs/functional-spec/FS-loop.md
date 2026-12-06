@@ -12,14 +12,24 @@ three changes [§FS-loop.7](FS-loop.md#7-what-akoe-may-ask-of-ephor-later) names
 ### 1.1 Installing Akoe
 
 Installing Akoe creates its user `akoe`, the groups `akoe-read` and
-`akoe-send`, and the service that holds every account, and puts the owner in
-both groups ([§FS-privacy.2.2](FS-privacy.md#22-akoes-own-unix-user)). Nothing is paired yet, and no real account is
-paired before agents are confined ([§FS-privacy.4.3](FS-privacy.md#43-no-real-account-before-confinement)).
+`akoe-send`, and the service that holds every account ([§FS-privacy.2.2](FS-privacy.md#22-akoes-own-unix-user)). The
+package cannot know who the owner is, so the install's last step puts the
+owner in both groups by hand, and the owner has them from their next login
+(reading 2026-12-07). Nothing is paired yet, and no real account is paired
+before agents are confined ([§FS-privacy.4.3](FS-privacy.md#43-no-real-account-before-confinement)).
 
-**Example.** After the install, `akoe status` run as the owner prints `no
-accounts`, and `id` lists `akoe-read` and `akoe-send` among the owner's groups.
+**Example.** After the install and `usermod -aG akoe-read,akoe-send owner`,
+`id` in the owner's next login lists `akoe-read` and `akoe-send`, and
+`akoe status` run there prints an empty account list, as indented JSON
+([§FS-interfaces.7.1](FS-interfaces.md#71-what-a-persons-command-prints)):
 
-Source: V-A21, V-A22; settled 2026-10-13.
+```json
+{
+  "accounts": []
+}
+```
+
+Source: V-A21, V-A22; settled 2026-10-13; reading 2026-12-07.
 
 ### 1.2 Pairing an account and choosing its scope
 
