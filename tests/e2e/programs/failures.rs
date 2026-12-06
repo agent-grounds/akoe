@@ -85,7 +85,7 @@ fn akoed_not_running_exits_69_naming_the_socket_and_the_system_s_reason() {
 fn a_socket_whose_permissions_refuse_the_caller_says_to_run_it_as_akoe() {
     // §FS-interfaces.4.5, §FS-interfaces.1.1.1: permission denied, never connection refused.
     if root() {
-        eprintln!("skipped: no socket's permissions refuse root");
+        akoe_testkit::skip::say("skipped: no socket's permissions refuse root");
         return;
     }
     let s = Session::new().started();

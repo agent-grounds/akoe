@@ -70,9 +70,11 @@ and integration tests start the built `akoed`, `akoe` and `akoe-forge`, which
 belong to other crates; only a workspace run builds them, with the features the
 tests need, and a `--test` run tests whatever binaries an earlier run left.
 
-Three layers need more than the fakes, and each skips, saying so on stderr,
-unless its switch is set. `.github/workflows/nightly.yml` sets them every night
-and before a release ([§AR-testing.9.2](docs/architecture/AR-testing.md#92-the-nightly-run)):
+Three layers need more than the fakes, and each skips unless its switch is set.
+A skipped test still passes, with a line starting `skipped` on stderr beside its
+`ok`, `--nocapture` or not ([§AR-testing.9.2.2](docs/architecture/AR-testing.md#922-a-skipped-test-says-so-beside-its-ok)).
+`.github/workflows/nightly.yml` sets the three switches every night and before a
+release ([§AR-testing.9.2](docs/architecture/AR-testing.md#92-the-nightly-run)):
 
 | Layer | Switch | Needs |
 |---|---|---|

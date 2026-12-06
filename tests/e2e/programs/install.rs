@@ -111,7 +111,9 @@ fn podman(args: &[&str]) -> Output {
 fn the_packaging_creates_akoe_s_user_its_groups_and_sockets_with_their_modes() {
     // §FS-privacy.2.2: read for akoe-read, send for akoe-send, admin for Akoe's user alone.
     if std::env::var(ENABLE).as_deref() != Ok("1") {
-        eprintln!("skipped: set {ENABLE}=1 to install into a container");
+        akoe_testkit::skip::say(format_args!(
+            "skipped: set {ENABLE}=1 to install into a container"
+        ));
         return;
     }
     let image = std::env::var(IMAGE_ENV).unwrap_or_else(|_| IMAGE.to_owned());
@@ -200,4 +202,15 @@ fn the_packaging_creates_akoe_s_user_its_groups_and_sockets_with_their_modes() {
     // Stopped by its unit, akoed takes its sockets away.
     c.ok("systemctl stop akoed");
     assert_ne!(c.sh("test -e /run/akoe/read.sock").0, 0);
+}
+
+#[test]
+fn an_install_with_its_switch_unset_says_it_skipped_beside_its_ok() {
+    // §FS-privacy.2.2: a split never installed is never read as proven, even in a plain run.
+    let test = "programs::install::the_packaging_creates_akoe_s_user_its_groups_and_sockets_with_their_modes";
+    let shown = akoe_testkit::skip::rerun(test, &[ENABLE]);
+    assert!(
+        shown.contains("skipped: set AKOE_INSTALL_TESTS=1 to install into a container"),
+        "{shown}"
+    );
 }
