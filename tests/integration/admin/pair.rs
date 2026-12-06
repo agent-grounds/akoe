@@ -167,6 +167,120 @@ fn a_refused_login_or_a_no_writes_nothing() {
 }
 
 #[test]
+fn a_store_holding_another_identity_is_refused_before_anything_is_written() {
+    // §AR-store.2.2: a different identity changes nothing in the store, and this build
+    // starts no new namespace; §FS-privacy.1.2: refused before anything is written.
+    let peers = server();
+    let mut d = declared(&peers, &peers.ca);
+    d.start().unwrap();
+    let (code, _, err) = pair(&d, "mail-small\napp-password\n\n\n\n2\ny\n");
+    assert_eq!(code, 0, "{err}");
+    let paired = account_file(&d);
+    // The owner points the account at another mailbox, which logs in as before.
+    let other = paired.replace(
+        "address = \"owner@example.org\"",
+        "address = \"other@example.org\"\nlogin = \"owner@example.org\"",
+    );
+    assert_ne!(other, paired);
+    fs::write(d.config_dir().join("mail-small.toml"), &other).unwrap();
+    // A marker, so a secret written again would show.
+    fs::write(secret(&d), "the first secret\n").unwrap();
+    let (code, _, err) = pair(&d, "app-password\n\n\n\n\ny\n");
+    assert_eq!(code, 2, "{err}");
+    assert!(
+        err.contains(
+            "this account's record belongs to another identity, and a new namespace for this \
+             one is not in this build; nothing written"
+        ),
+        "{err}"
+    );
+    assert!(
+        !err.contains("Choose the folders"),
+        "refused before the choices: {err}"
+    );
+    assert_eq!(account_file(&d), other);
+    assert_eq!(
+        fs::read_to_string(secret(&d)).unwrap(),
+        "the first secret\n"
+    );
+    // The store still holds the first identity: pairing it again is the same one.
+    fs::write(d.config_dir().join("mail-small.toml"), &paired).unwrap();
+    let (code, _, err) = pair(&d, "app-password\n\n\n\n\ny\n");
+    assert_eq!(code, 0, "{err}");
+}
+
+#[test]
+fn a_mail_account_split_into_scopes_is_refused_before_anything_is_written() {
+    // §AR-rpc.1.1: nothing is written; §FS-privacy.1.2: a split account is not in this build.
+    let peers = server();
+    let mut d = declared(&peers, &peers.ca);
+    let split = account_file(&d).replace(
+        "network = \"mail\"\n",
+        "network = \"mail\"\nidentity = \"owner@example.org\"\n",
+    ) + "\n[[scope]]\nprovider = \"mail-small\"\nname = \"all\"\nfolders = [\"INBOX\"]\n\
+           sent = \"Sent\"\nselection = \"all-delivered\"\nlabels = \"none\"\n\n\
+           [[scope]]\nprovider = \"mail-small-rooms\"\nname = \"rooms\"\n\
+           folders = [\"INBOX\"]\nsent = \"Sent\"\nselection = \"all-delivered\"\n\
+           labels = [\"suppliers\"]\n";
+    d.write_config(MAIN, &[("mail-small", &split)]).unwrap();
+    d.start().unwrap();
+    let (code, _, err) = pair(&d, "app-password\n\n\n\n\ny\n");
+    assert_eq!(code, 2, "{err}");
+    assert!(
+        err.contains(
+            "pairing a mail account split into scopes is not in this build; nothing written"
+        ),
+        "{err}"
+    );
+    assert!(
+        !err.contains("App password"),
+        "refused before the password: {err}"
+    );
+    assert_eq!(account_file(&d), split);
+    assert!(!secret(&d).exists());
+    assert!(peers.imap.log().lines().is_empty(), "no login was tried");
+}
+
+#[test]
+fn a_first_provider_name_must_be_valid_and_no_other_sources() {
+    // §AR-rpc.1.1: a refusal on the way writes nothing; §FS-privacy.1.2: the name
+    // typed must be a valid one, and one no other source uses.
+    let peers = server();
+    let mut d = declared(&peers, &peers.ca);
+    let small = account_file(&d);
+    let big = "network = \"mail\"\nidentity = \"sourcing@example.com\"\n\n[mail]\n\
+               address = \"sourcing@example.com\"\nimap = { host = \"imap.example.com\" }\n\n\
+               [[scope]]\nprovider = \"mail-big\"\nfolders = [\"INBOX\"]\nsent = \"Sent\"\n\
+               selection = \"all-delivered\"\n";
+    let main = "accounts = [\"mail-small\", \"mail-big\"]\n\n[identities]\n\
+                mail = [\"owner@example.org\"]\n";
+    d.write_config(main, &[("mail-small", &small), ("mail-big", big)])
+        .unwrap();
+    d.start().unwrap();
+    for (typed, why) in [
+        (
+            "Mail Small!",
+            "\"Mail Small!\" is not a provider name; nothing written",
+        ),
+        (
+            "mail-big",
+            "mail-big is already another source's provider; nothing written",
+        ),
+    ] {
+        let (code, _, err) = pair(&d, &format!("{typed}\napp-password\n\n\n\n\ny\n"));
+        assert_eq!(code, 2, "{typed}: {err}");
+        assert!(err.contains(why), "{typed}: {err}");
+        assert!(
+            !err.contains("App password"),
+            "refused before the password: {err}"
+        );
+    }
+    assert_eq!(account_file(&d), small);
+    assert!(!secret(&d).exists());
+    assert!(peers.imap.log().lines().is_empty(), "no login was tried");
+}
+
+#[test]
 fn oauth_and_chat_pairing_are_not_in_this_build() {
     let mut d = Akoed::new().expect("the test binaries are built");
     let oauth = "network = \"mail\"\n\n[mail]\naddress = \"owner@example.org\"\n\
