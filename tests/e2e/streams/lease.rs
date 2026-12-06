@@ -3,12 +3,14 @@
 //! lost past the account's maximum age, when the session ends, and across a
 //! restart; without it `akoe-forge` fails as unable to vouch, which ephor
 //! shows as stale rows (§FS-record.3.2, §FS-record.3.3, §FS-record.3.7).
+//! `akoe thread` is not held to the lease: it answers from the record
+//! (§FS-interfaces.4.2.1).
 
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::fixture::{ANA, ana_chat, chat};
+use super::fixture::{ANA, ANA_CHAT, ana_chat, chat};
 use super::keeper::{Failed, Keeper, account};
 
 /// The failure of a source that cannot vouch: exit 1, one line naming the
@@ -95,4 +97,34 @@ fn a_cut_connection_fails_the_source_until_a_new_session_catches_up() {
     k.lease();
     k.sync();
     k.until(|a| a.is_empty());
+}
+
+#[test]
+fn thread_answers_a_keeper_s_record_once_the_lease_is_lost() {
+    // §FS-interfaces.4.2.1: from the record, lease or no lease; 5 before the first observation.
+    let k = Keeper::start(&account("all", ""));
+    let (code, out, err) = k.akoe(&["thread", "--account", "wa-me", ANA_CHAT]);
+    assert_eq!((code, out.as_str()), (5, ""), "not observed yet: {err}");
+    k.lease();
+    let at = "2026-12-01T08:00:00Z";
+    k.deliver(
+        &ana_chat(),
+        chat("a1", ANA, "Ana", at, "Are you free Sunday?"),
+    );
+    k.sync();
+    k.until(|a| a.len() == 1);
+    k.step(json!({"kind": "disconnect", "why": "the network cut it"}));
+    let f = k.until_fails(|_| true);
+    assert!(f.line.starts_with("wa-me: cannot vouch: "), "{f:?}");
+    for id in [format!("{ANA_CHAT}~1"), ANA_CHAT.to_owned()] {
+        let t = k.thread(&id);
+        let messages = t["units"][0]["messages"].as_array().unwrap();
+        let texts: Vec<&str> = messages
+            .iter()
+            .map(|m| m["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(texts, ["Are you free Sunday?"], "{id}: {t}");
+    }
+    let f = k.messages().unwrap_err();
+    assert!(f.line.starts_with("wa-me: cannot vouch: "), "still: {f:?}");
 }

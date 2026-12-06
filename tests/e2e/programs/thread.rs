@@ -1,5 +1,6 @@
 //! `akoe thread` against the built `akoed`: the example of §FS-interfaces.4.2,
-//! a reply through the descriptor it prints, and its exits.
+//! a reply through the descriptor it prints, and its exits, before the first
+//! observation included (§FS-interfaces.4.2.1).
 
 use serde_json::{Value, json};
 
@@ -82,6 +83,7 @@ fn thread_shows_the_reply_threaded_with_the_send_and_the_descriptor_to_answer_it
 #[test]
 fn thread_exits_5_for_a_conversation_akoe_never_issued_and_4_when_the_read_fails() {
     // §FS-interfaces.4: 5 no such conversation; §FS-interfaces.4.2: 4 when the read cannot finish.
+    // §FS-interfaces.4.2.1: before the first observation even k1, on the server, is unknown.
     let s = Session::new();
     s.command(mailbox(
         &["<o1@supplier.example.org>"],
@@ -94,6 +96,9 @@ fn thread_exits_5_for_a_conversation_akoe_never_issued_and_4_when_the_read_fails
         )],
     ));
     let s = s.started();
+    let unobserved = s.akoe(&["thread", "--account", ACCOUNT, "k1"]);
+    assert_eq!(unobserved.code, 5, "{unobserved:?}");
+    assert!(unobserved.out.is_empty(), "{unobserved:?}");
     assert_eq!(
         s.akoe(&["wait", "--account", ACCOUNT, "--after", ""]).code,
         0
