@@ -257,7 +257,13 @@ impl Tx<'_> {
         Ok(members)
     }
 
-    /// What moved after the observation sequence `after` (§AR-rpc.2).
+    /// What moved after the observation sequence `after` (§AR-rpc.2): the
+    /// units the facts stamped after it touched (§AR-store.2.2). A message,
+    /// revision, tombstone or reaction touches its message's unit; a merge the
+    /// thread units of both its conversations; an operation, admitted, given
+    /// an outcome or advancing its conversation, the unit its message joined,
+    /// or else its thread's unit, so an accepted mail no read has shown yet
+    /// moves its thread. Each unit brings the units its row reports with it.
     pub fn moved_since(&self, after: u64) -> Result<Moved> {
         let mut st = self.conn().prepare_cached(
             "SELECT unit FROM observed WHERE seq > ?1 AND unit IS NOT NULL
@@ -266,7 +272,14 @@ impl Tx<'_> {
              UNION SELECT o.unit FROM tombstone t JOIN observed o ON o.id = t.observed
                    WHERE t.seq > ?1 AND o.unit IS NOT NULL
              UNION SELECT o.unit FROM reaction x JOIN observed o ON o.id = x.observed
-                   WHERE x.seq > ?1 AND o.unit IS NOT NULL",
+                   WHERE x.seq > ?1 AND o.unit IS NOT NULL
+             UNION SELECT g.id FROM merge m
+                   JOIN unit g ON g.conversation IN (m.a, m.b) AND g.kind = 'thread'
+                   WHERE m.seq > ?1
+             UNION SELECT COALESCE(op.unit, g.id) FROM operation op
+                   LEFT JOIN unit g ON g.conversation = op.conversation AND g.kind = 'thread'
+                   WHERE (op.seq > ?1 OR op.outcome_seq > ?1 OR op.advanced_seq > ?1)
+                     AND COALESCE(op.unit, g.id) IS NOT NULL",
         )?;
         let changed = st
             .query_map([i(after)], |r| r.get::<_, i64>(0))?

@@ -22,4 +22,5 @@ mod titles;
 mod unobserved;
 mod unpaired;
 mod unreported;
+mod wait;
 mod world;

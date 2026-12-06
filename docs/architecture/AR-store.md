@@ -211,7 +211,11 @@ Source: reading 2026-12-05; [§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-sou
   every `observed`, `revision`, `tombstone`, `reaction`, `merge` and
   `operation` fact. It is `wait`'s cursor: what moved after a number is the
   units those facts touched, and whether an inbound message is among them
-  ([§AR-rpc.2](AR-rpc.md#2-methods)).
+  ([§AR-rpc.2](AR-rpc.md#2-methods)). A merge touches the thread units of both its
+  conversations, whose descriptors it changes; an operation, when it is
+  admitted, given its outcome or advances its conversation, touches the unit
+  its message joined, or else its thread's unit, so a mail reply accepted
+  before any read shows its Sent copy moves its thread (reading 2026-12-07).
 - **Revisions, reactions and tasks.** No network gives an edit an id of its
   own, so a revision counts once per message and time. A reaction advances the
   sequence, so `wait` sees it, and no generation; a change of a task's state
