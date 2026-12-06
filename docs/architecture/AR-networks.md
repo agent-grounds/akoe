@@ -343,7 +343,8 @@ all four messages.
 - **Rooms.** The reader reports every mail thread as direct. Whether a thread
   is in a label room is the actor's, from the record ([§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)), since a
   plain IMAP server has no labels. A thread's venue name is its first message's
-  `Subject`.
+  `Subject` by `INTERNALDATE`; the title the actor gives the thread follows
+  each member's place instead ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07).
 - **Digest.** A message with no `Message-ID` is known as `akoe-digest:` and 32
   hex digits, the first 128 bits of SHA-256 over the length-prefixed fields,
   its addresses in lower case. A digest is never searched for on the server,

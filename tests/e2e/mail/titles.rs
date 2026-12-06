@@ -1,5 +1,6 @@
 //! The rest of a mail thread's shape says what the mail says, and invents
-//! nothing: its title is its current first message's subject; it has no
+//! nothing: its title is its current first message's subject, Akoe's own first
+//! by its `Date` however late its Sent copy is filed; it has no
 //! link; a message's `when` is its `Date`, or its server's receipt where that
 //! is missing or unreadable; members are ordered, and the row moved, by the
 //! server's receipt; the words are the first plain part or else the HTML as
@@ -7,10 +8,17 @@
 //! (§FS-interfaces.3.4); a thread with no subject says so, and a message's
 //! words are whole, line ends included (§FS-interfaces.3.4.1).
 
-use akoe_testkit::Mail;
+use std::time::Duration;
+
+use akoe_testkit::imap::{Action, Fault};
+use akoe_testkit::{ImapConfig, Mail};
 use serde_json::{Value, json};
 
-use super::world::{OWNER, SUPPLIER, World, descriptor, find, ids, messages_of, words};
+use super::world::{
+    ALL_DELIVERED, OWNER, SUPPLIER, World, descriptor, find, from_now, ids, messages_of, to_owner,
+    words,
+};
+use crate::sending::eventually;
 
 fn mail(id: &str, subject: &str, text: &str) -> Mail {
     Mail::new()
@@ -55,6 +63,57 @@ fn the_title_is_the_subject_of_the_current_first_message() {
     assert_eq!(ids(&answer), ["k1"]);
     assert_eq!(find(&answer, "k1")["title"], "Re: Crates");
     assert_eq!(words(find(&answer, "k1")), ["Twelve."]);
+}
+
+#[test]
+fn akoes_first_mail_titles_its_thread_however_late_its_sent_copy_is_filed() {
+    // §FS-interfaces.3.4.1: the first message by its place titles the thread, Akoe's own by
+    // its Date, so an auto-reply received before the late filing never takes the title.
+    let mut w = World::with(ImapConfig::default(), ALL_DELIVERED);
+    let refused = Action::No("[OVERQUOTA] try later".into());
+    w.peers.imap.fault(Fault::new("APPEND", refused));
+    w.d.start().unwrap();
+    let crates = ["--to", SUPPLIER, "--subject", "Crates"];
+    let (code, sent) = w.send("crates-1", "How many crates can you sell?", &crates);
+    assert_eq!(code, 0, "{sent}");
+    eventually("the failed filing", || {
+        w.peers.imap.log().count("APPEND") == 1
+    });
+    let data = String::from_utf8_lossy(&w.peers.smtp.submissions()[0].data).into_owned();
+    let id = data
+        .lines()
+        .find_map(|l| l.strip_prefix("Message-ID: "))
+        .expect("the mail carries its Message-ID")
+        .trim()
+        .to_owned();
+    let auto = to_owner(
+        "<auto1@supplier.example.org>",
+        SUPPLIER,
+        "Automatic reply: Crates",
+        "Away.",
+    )
+    .in_reply_to(&id)
+    .references(&id);
+    w.deliver("INBOX", &auto, &from_now(1));
+    let before = w.refresh();
+    assert_eq!(
+        words(find(&before, "k1")),
+        ["How many crates can you sell?", "Away."]
+    );
+    assert_eq!(find(&before, "k1")["title"], "Crates");
+    // The pass after a restart files the copy two seconds after the auto-reply arrived.
+    std::thread::sleep(Duration::from_millis(2100));
+    w.d.restart().unwrap();
+    eventually("the Sent copy", || {
+        let sent = w.peers.imap.folder("Sent");
+        sent.is_some_and(|f| !f.messages.is_empty())
+    });
+    let after = w.refresh();
+    assert_eq!(
+        words(find(&after, "k1")),
+        ["How many crates can you sell?", "Away."]
+    );
+    assert_eq!(find(&after, "k1")["title"], "Crates");
 }
 
 #[test]

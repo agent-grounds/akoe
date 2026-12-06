@@ -526,7 +526,10 @@ Source: matters V-A08, matters V-A09, matters V-A11 (claude-r1-21: a title chang
 
 - A mail thread's title is its first message's subject with the space around
   it trimmed, and `(no subject)` where that message has none, or one of only
-  space.
+  space. The first message is the first by its place in the thread, so Akoe's
+  own mail, placed by its `Date`, titles the thread it opens whether or not its
+  copy in Sent has been filed, and a reply its server received before that
+  filing does not take the title (reading 2026-12-07).
 - An episode's or exchange's counterpart is the venue's name where the network
   gives one; otherwise the first author who is not the owner, by display name
   where the network gives one and by address or id otherwise, looked for first

@@ -120,8 +120,14 @@ messages and the descriptor.
   first filing failed. So filing the copy moves neither the row nor a message,
   and ephor neither marks a draft stale nor shows the row unread for it. Where
   the frozen bytes carry no readable `Date`, its acceptance time stands in.
+- A mail thread's title is taken by the actor, from the first member by that
+  place: the subject the mail index holds for a message the read found, and
+  for Akoe's own mail no read has shown, the `Subject` of its frozen bytes, or
+  where they cannot be read the request's (reading 2026-12-07). The reader's
+  venue name, the subject of its first message by `INTERNALDATE`, stands in
+  only where the index holds no row of that member.
 
-Source: reading 2026-12-05; [§AR-forge.2](AR-forge.md#2-messages), [§FS-interfaces.3.1](../functional-spec/FS-interfaces.md#31-messages), [§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments).
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; [§AR-forge.2](AR-forge.md#2-messages), [§FS-interfaces.3.1](../functional-spec/FS-interfaces.md#31-messages), [§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments), [§FS-interfaces.3.4.1](../functional-spec/FS-interfaces.md#341-titles-links-and-words-where-the-list-is-silent).
 
 ## 3. `reply`
 
