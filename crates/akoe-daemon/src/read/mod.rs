@@ -12,9 +12,10 @@
 //! reader's read and its one transaction ([`observe`], over [`cache`]), what an
 //! observation writes ([`record`], cutting streams with [`stream`] and titling
 //! units with [`title`]), which source holds a unit ([`holding`]), a unit's view
-//! ([`answer`]), `thread` and `wait` ([`thread`]), a keeper's session
-//! ([`keeper`]), the status row ([`attention`]) and the configuration views
-//! ([`config`]). [`observe::observe_now`] is also how `thread` reads the
+//! ([`answer`]) and each stored message's in it ([`view`]), `thread` and `wait`
+//! ([`thread`]), a keeper's session ([`keeper`]), the status row
+//! ([`attention`]) and the configuration views ([`config`]).
+//! [`observe::observe_now`] is also how `thread` reads the
 //! server's present state; the send path reads a reply's headers and a stale
 //! refusal's words through its sender instead, on a connection of its own and
 //! outside any transaction (§AR-networks.4). [`cutting`] is how the
@@ -33,6 +34,7 @@ mod status;
 mod stream;
 mod thread;
 mod title;
+mod view;
 
 pub use attention::attention;
 pub use config::{config_show, config_sources};

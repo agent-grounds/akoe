@@ -19,11 +19,11 @@ use akoe_model::{
 };
 use akoe_net::NetworkFacts;
 use akoe_rpc::RpcError;
-use akoe_rpc::views::{MessageView, ReactionView, ThreadUnit, UnitView};
-use akoe_store::{ConversationRecord, ConversationVenue, MemberRecord, Tx, UnitRecord};
+use akoe_rpc::views::{MessageView, ThreadUnit, UnitView};
+use akoe_store::{ConversationRecord, ConversationVenue, Tx, UnitRecord};
 
 use super::record::Found;
-use super::{failed, title};
+use super::{failed, title, view};
 
 /// How a method answers a unit.
 pub struct Answering<'a> {
@@ -105,7 +105,7 @@ fn shown(
             _ => m.received_at,
         };
         members.push(Member {
-            view: view(a, &m, body),
+            view: view::message(a, &m, body),
             addresses_owner: addresses,
             order,
             native: m.native_id.as_str().to_owned(),
@@ -215,56 +215,6 @@ fn own_unshown(
         );
     }
     Ok(())
-}
-
-/// One message's view: the newest words, a deletion's text in place of them,
-/// files and reactions only where the network observes them (§AR-forge.2).
-fn view(a: &Answering<'_>, m: &MemberRecord, body: Option<&ObservedMessage>) -> MessageView {
-    let deleted = m.tombstone.is_some();
-    let text = match (&m.tombstone, body) {
-        (Some(t), _) => title::deleted(t.deletion_text.as_deref()),
-        (None, Some(b)) => b.words.clone().unwrap_or_default(),
-        (None, None) => m.words.clone().unwrap_or_default(),
-    };
-    let files = body.map_or(&m.attachments, |b| &b.attachments);
-    let attachments = match (a.facts.observes_attachments, deleted, files) {
-        (false, _, _) => None,
-        (true, true, _) => Some(Vec::new()),
-        (true, false, Attachments::Known(v)) => Some(v.clone()),
-        (true, false, Attachments::Unknown) => None,
-    };
-    let reactions = a.facts.reports_reactions.then(|| {
-        let mut by: BTreeMap<&str, ReactionView> = BTreeMap::new();
-        for r in &m.reactions {
-            let e = by.entry(&r.emoji).or_insert_with(|| ReactionView {
-                emoji: r.emoji.clone(),
-                users: Vec::new(),
-                mine: false,
-            });
-            e.users.push(r.person.clone());
-            e.mine |= r.mine;
-        }
-        by.into_values().collect()
-    });
-    MessageView {
-        author: m.author.clone(),
-        author_name: m.author_name.clone(),
-        mine: m.mine,
-        when: m.sent_at,
-        text,
-        attachments,
-        reactions,
-        task: m.task,
-        revision: m.revision,
-        edited: m.revision >= 2,
-        deleted,
-        operation: a.provenance.then_some(m.operation).flatten(),
-        as_project: if a.provenance {
-            m.project.clone()
-        } else {
-            None
-        },
-    }
 }
 
 /// §FS-names.3.2's reasons: none without a room.
