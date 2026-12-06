@@ -4,9 +4,24 @@
 //! on a synthetic IMAP account. The `sending` files play the send path:
 //! [`sending`] is their world, a synthetic IMAP account on the fake network.
 //! [`streams`] plays a keeper's streams on a fake WhatsApp account. [`kill`]
-//! kills `akoed` at every kill point.
+//! kills `akoed` at every kill point. The `loop_` files play the ephor loop
+//! against the pinned ephor; [`loop_world`] is their world.
 
 mod kill;
+mod loop_attention;
+mod loop_contract;
+mod loop_conversation;
+mod loop_ephor;
+mod loop_keys;
+mod loop_lease;
+mod loop_pin;
+mod loop_script;
+mod loop_settle;
+mod loop_site;
+mod loop_turns;
+mod loop_unknown;
+mod loop_vouch;
+mod loop_world;
 mod mail;
 mod sending;
 mod sending_five_cases;
