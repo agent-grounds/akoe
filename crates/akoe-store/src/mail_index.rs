@@ -139,11 +139,21 @@ impl Tx<'_> {
         self.delete_mail_row(at)
     }
 
-    /// Marks `id` gone from every declared folder, where a read that finished
-    /// dropped its last row, or a reply's header search that finished found
-    /// it in no folder. Only a recorded message with no row is marked, so the
-    /// table holds only what a reply could answer (§AR-networks.4).
-    pub fn mark_mail_gone(&self, id: &NativeId) -> Result<()> {
+    /// Marks `id` gone from every declared folder, `declared`, the folders the
+    /// account's reads list, where a read that finished dropped its last row
+    /// in them, or a reply's header search that finished found it in none.
+    /// Its rows in any other folder are dropped first: no read lists that
+    /// folder or drops them, and no copy there speaks (§AR-networks.4.1), so
+    /// they neither keep it from being gone nor outlive the mark, and a read
+    /// of the folder declared again fetches the message afresh and unmarks it.
+    /// Only a recorded message with no row left is marked, so the table holds
+    /// only what a reply could answer (§AR-networks.4).
+    pub fn mark_mail_gone(&self, id: &NativeId, declared: &[&str]) -> Result<()> {
+        for row in self.mail_rows_of(id)? {
+            if !declared.contains(&row.location.folder.as_str()) {
+                self.delete_mail_row(&row.location)?;
+            }
+        }
         self.conn().execute(
             "INSERT OR IGNORE INTO mail_gone (native_id)
              SELECT ?1 WHERE EXISTS (SELECT 1 FROM observed WHERE native_id = ?1)

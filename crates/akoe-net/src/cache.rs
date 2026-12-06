@@ -75,11 +75,16 @@ pub trait ReadCache: Send {
     fn drop_mail_row(&mut self, at: &MailLocation) -> Result<(), CacheError>;
 
     /// Marks each of `ids`, messages whose rows a read that finished dropped,
-    /// known gone from every declared folder where none of its rows is left;
-    /// a store marks only a message it records. A read that does not finish
-    /// marks nothing, as it may not have listed the folder a message moved
-    /// to (§AR-networks.4).
-    fn mark_mail_gone(&mut self, ids: &BTreeSet<NativeId>) -> Result<(), CacheError>;
+    /// known gone from every declared folder, `declared`, where none of its
+    /// rows in them is left; its rows in any other folder, which no read
+    /// lists, are dropped with the mark, and a store marks only a message it
+    /// records. A read that does not finish marks nothing, as it may not have
+    /// listed the folder a message moved to (§AR-networks.4).
+    fn mark_mail_gone(
+        &mut self,
+        ids: &BTreeSet<NativeId>,
+        declared: &[&str],
+    ) -> Result<(), CacheError>;
 
     /// Drops every row of `folder` held under another UIDVALIDITY.
     fn drop_stale_mail_rows(&mut self, folder: &str, uidvalidity: u32) -> Result<(), CacheError>;

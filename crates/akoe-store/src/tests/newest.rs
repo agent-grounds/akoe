@@ -12,10 +12,10 @@ use super::common::{advance, at, inbound, mail_thread, msg, observe, own, p, rep
 use crate::{NewestMail, Tx};
 
 /// The supplier.
-const SUPPLIER: &str = "orders@supplier.example.org";
+pub(super) const SUPPLIER: &str = "orders@supplier.example.org";
 
 /// The index row of the supplier's answer `<a2>` to `<a1>`, Cc Cy.
-fn a2_row() -> MailIndexRow {
+pub(super) fn a2_row() -> MailIndexRow {
     MailIndexRow {
         location: MailLocation {
             folder: "INBOX".into(),
@@ -62,7 +62,7 @@ fn accepted_reply(
 
 /// A message from `author`, sent at `sent`, that its server received at
 /// `received`.
-fn received(native: &str, author: &str, sent: &str, received: &str) -> ObservedMessage {
+pub(super) fn received(native: &str, author: &str, sent: &str, received: &str) -> ObservedMessage {
     ObservedMessage {
         received_at: Some(at(received)),
         ..msg(native, author, sent)
@@ -71,12 +71,12 @@ fn received(native: &str, author: &str, sent: &str, received: &str) -> ObservedM
 
 /// The copy that speaks for a message: the first of its rows, as the mail
 /// index lists them.
-fn first(rows: &[MailIndexRow]) -> Option<&MailIndexRow> {
+pub(super) fn first(rows: &[MailIndexRow]) -> Option<&MailIndexRow> {
     rows.first()
 }
 
 /// The `Date` the test's frozen bytes carry, as the mail adapter would read it.
-fn date_of(frozen: &[u8]) -> Option<Timestamp> {
+pub(super) fn date_of(frozen: &[u8]) -> Option<Timestamp> {
     String::from_utf8_lossy(frozen)
         .contains("Date: Tue, 01 Dec 2026 10:00:00 +0000")
         .then(|| at("2026-12-01T10:00:00Z"))
@@ -184,7 +184,7 @@ fn an_unshown_reply_is_placed_by_its_date_and_else_by_its_acceptance() {
 }
 
 /// `a2_row` at `folder` under `uidvalidity`, UID 2.
-fn a2_in(folder: &str, uidvalidity: u32) -> MailIndexRow {
+pub(super) fn a2_in(folder: &str, uidvalidity: u32) -> MailIndexRow {
     let mut row = a2_row();
     row.location = MailLocation {
         folder: folder.into(),
@@ -192,89 +192,6 @@ fn a2_in(folder: &str, uidvalidity: u32) -> MailIndexRow {
         uid: 2,
     };
     row
-}
-
-#[test]
-fn a_message_gone_from_every_folder_is_never_the_newest() {
-    // §AR-networks.4: a message gone from the server leaves the answer, so a reply answers
-    // the newest still there; a dropped row marks nothing until a read that finished marks
-    // what has no row left; a row dropped for a new UIDVALIDITY, or a deleted cache,
-    // proves nothing gone, and a header search that finds no copy does.
-    let (_dir, mut s) = store();
-    let tx = s.begin().unwrap();
-    let (key, unit) = mail_thread(&tx, "2026-12-01T09:00:00Z");
-    let a1 = received(
-        "a1@supplier.example.org",
-        SUPPLIER,
-        "2026-12-01T09:00:00Z",
-        "2026-12-01T09:00:00Z",
-    );
-    observe(&tx, key, Some(unit), &inbound(&a1)).unwrap();
-    let a2 = received(
-        "a2@supplier.example.org",
-        SUPPLIER,
-        "2026-12-01T10:01:00Z",
-        "2026-12-01T10:01:00Z",
-    );
-    observe(&tx, key, Some(unit), &inbound(&a2)).unwrap();
-    let mut a1_row = a2_row();
-    a1_row.location.uid = 1;
-    a1_row.headers.message_id = Some(a1.native_id.clone());
-    a1_row.headers.subject = Some("Crates".into());
-    let newest = |tx: &Tx<'_>| tx.newest_mail(key, &date_of, &first).unwrap();
-    let a1_newest = Some(NewestMail::Headers(a1_row.headers.clone()));
-    let a2_newest = Some(NewestMail::Headers(a2_row().headers));
-    tx.put_mail_row(&a1_row).unwrap();
-    tx.put_mail_row(&a2_row()).unwrap();
-    assert_eq!(newest(&tx), a2_newest);
-    // Archived on the phone: a read drops the INBOX row before it lists Archive, so a
-    // read cut there has a2 in no row, and still not gone.
-    tx.drop_mail_row(&a2_row().location).unwrap();
-    assert!(!tx.mail_gone(&a2.native_id).unwrap());
-    assert_eq!(
-        newest(&tx),
-        Some(NewestMail::Unindexed(a2.native_id.clone()))
-    );
-    tx.put_mail_row(&a2_in("Archive", 8)).unwrap();
-    assert_eq!(newest(&tx), a2_newest);
-    // A read that finished drops its last row, then marks it.
-    tx.drop_mail_row(&a2_in("Archive", 8).location).unwrap();
-    tx.mark_mail_gone(&a2.native_id).unwrap();
-    assert!(tx.mail_gone(&a2.native_id).unwrap());
-    assert_eq!(newest(&tx), a1_newest, "gone from every folder");
-    // It comes back: a row is put for it again.
-    tx.put_mail_row(&a2_row()).unwrap();
-    assert!(!tx.mail_gone(&a2.native_id).unwrap());
-    assert_eq!(newest(&tx), a2_newest);
-    // INBOX's UIDVALIDITY moved: its rows go, and nothing is known gone.
-    tx.drop_stale_mail_rows("INBOX", 9).unwrap();
-    assert_eq!(
-        newest(&tx),
-        Some(NewestMail::Unindexed(a2.native_id.clone()))
-    );
-    tx.put_mail_row(&a2_in("INBOX", 9)).unwrap();
-    tx.drop_mail_row(&a2_in("INBOX", 9).location).unwrap();
-    tx.mark_mail_gone(&a2.native_id).unwrap();
-    assert!(tx.mail_gone(&a2.native_id).unwrap());
-    // The cache deleted, nothing is known gone until a header search finds no copy.
-    tx.clear_cache(akoe_model::Network::Mail).unwrap();
-    assert_eq!(
-        newest(&tx),
-        Some(NewestMail::Unindexed(a2.native_id.clone()))
-    );
-    tx.mark_mail_gone(&a2.native_id).unwrap();
-    assert_eq!(
-        newest(&tx),
-        Some(NewestMail::Unindexed(a1.native_id.clone()))
-    );
-    // A message never recorded, or one with a row, is never marked.
-    let stranger = p("x9@example.com");
-    tx.mark_mail_gone(&stranger).unwrap();
-    assert!(!tx.mail_gone(&stranger).unwrap());
-    tx.put_mail_row(&a1_row).unwrap();
-    tx.mark_mail_gone(&a1.native_id).unwrap();
-    assert!(!tx.mail_gone(&a1.native_id).unwrap());
-    assert_eq!(newest(&tx), a1_newest);
 }
 
 #[test]

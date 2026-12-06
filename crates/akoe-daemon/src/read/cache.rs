@@ -86,11 +86,18 @@ impl ReadCache for StoreCache<'_> {
         self.write(|tx| tx.drop_stale_mail_rows(folder, uidvalidity))
     }
 
-    fn mark_mail_gone(&mut self, ids: &BTreeSet<NativeId>) -> Result<(), CacheError> {
+    fn mark_mail_gone(
+        &mut self,
+        ids: &BTreeSet<NativeId>,
+        declared: &[&str],
+    ) -> Result<(), CacheError> {
         if ids.is_empty() {
             return Ok(());
         }
-        self.write(|tx| ids.iter().try_for_each(|id| tx.mark_mail_gone(id)))
+        self.write(|tx| {
+            ids.iter()
+                .try_for_each(|id| tx.mark_mail_gone(id, declared))
+        })
     }
 
     fn conversation_of(&mut self, id: &NativeId) -> Result<Option<ConversationKey>, CacheError> {

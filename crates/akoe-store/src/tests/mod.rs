@@ -4,6 +4,7 @@
 mod attention;
 mod common;
 mod files;
+mod gone;
 mod ledger;
 mod merges;
 mod newest;
