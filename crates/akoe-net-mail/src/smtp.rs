@@ -12,8 +12,9 @@
 //! ([`crate::address::addr_specs`]), and a recipient the headers name that
 //! cannot be an envelope recipient rejects the attempt before `MAIL FROM`
 //! rather than leave that person out unseen. A domain past ASCII is written
-//! in IDNA's form, so only a local part past ASCII needs `SMTPUTF8`
-//! (§AR-networks.4.1).
+//! in IDNA's form, so only a local part past ASCII needs `SMTPUTF8`, and a
+//! message id past it in `In-Reply-To` or `References`, which has no ASCII
+//! form either (§AR-networks.4.1).
 
 use std::future::Future;
 use std::time::Duration;
@@ -39,6 +40,17 @@ fn rejected(why: &str) -> Attempt {
 }
 
 const NO_ENVELOPE: &str = "the frozen message names no sender or recipient";
+
+/// Whether the frozen headers name a message id past ASCII, as a reply to
+/// a mail whose `Message-ID` is 8-bit does (§AR-networks.4.1).
+fn ids_past_ascii(bytes: &[u8]) -> bool {
+    let Some(m) = MessageParser::default().parse_headers(bytes) else {
+        return false;
+    };
+    ["In-Reply-To", "References"]
+        .iter()
+        .any(|f| m.header_raw(*f).is_some_and(|v| !v.is_ascii()))
+}
 
 /// An addr-spec as the envelope writes it: its domain in ASCII, a domain
 /// past it in IDNA's form (§AR-networks.4.1).
@@ -128,16 +140,19 @@ async fn submit(s: &MailSettings, frozen: &Frozen) -> Result<(), Attempt> {
         return Err(rejected("the SMTP connection is not encrypted"));
     }
     // Only a local part past ASCII is left once each domain is in IDNA's form (RFC 6531).
-    let utf8 = std::iter::once(&from)
+    let address = std::iter::once(&from)
         .chain(&rcpt)
         .any(|a| !a.user().is_ascii());
-    if utf8 && !conn.server_info().supports_feature(Extension::SmtpUtfEight) {
+    let id = ids_past_ascii(&frozen.bytes);
+    if (address || id) && !conn.server_info().supports_feature(Extension::SmtpUtfEight) {
         abort(t, &mut conn).await;
-        return Err(rejected(
-            "the SMTP server offers no SMTPUTF8 for an address past ASCII",
-        ));
+        return Err(rejected(if address {
+            "the SMTP server offers no SMTPUTF8 for an address past ASCII"
+        } else {
+            "the SMTP server offers no SMTPUTF8 for a message id past ASCII"
+        }));
     }
-    let parameters = if utf8 {
+    let parameters = if address || id {
         vec![MailParameter::SmtpUtfEight]
     } else {
         vec![]

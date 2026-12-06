@@ -548,15 +548,20 @@ Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply
   the owner's, and a reply to it is refused the same way, never sent to its
   other recipients alone (reading 2026-12-07).
 - A newest message whose `Message-ID` holds a byte past 7-bit, as a sender
-  on an internationalized domain may write it, is not named in the reply's
-  `In-Reply-To` or `References`, where a 7-bit header could carry it only
-  mangled: the reply names the conversation's other ids, and where it has
-  none, names no earlier message, so the recipient's client may show it as a
-  new thread. In Akoe's record the reply stays in the conversation, and so
-  does an answer to it: Ana writes from `ana@münchen.example.org` under an
-  8-bit `Message-ID`, the owner's reply goes out with neither header, and
-  `k1` shows the reply read back from Sent, then her answer to it, which names
-  only the reply's id (reading 2026-12-07).
+  on an internationalized domain may write it, is named in the reply's
+  `In-Reply-To` and `References` as it was written, in UTF-8, as a message
+  sent under `SMTPUTF8` may carry it (RFC 6532), so the reply is threaded at
+  the recipient as [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would) asks. Such a reply needs `SMTPUTF8`: where
+  the owner's submission server does not offer it, the reply is rejected
+  before any of it is sent,
+  `the SMTP server offers no SMTPUTF8 for a message id past ASCII`, nothing
+  sent. An id whose bytes were not UTF-8, which Akoe reads with U+FFFD in
+  their place, is not the id its sender wrote, and the reply does not name
+  it. Ana writes from `ana@münchen.example.org` under
+  `<1@münchen.example.org>`; the owner's reply goes out with
+  `In-Reply-To: <1@münchen.example.org>`, and `k1` shows the reply read back
+  from Sent, then her answer to it, which names only the reply's id
+  (reading 2026-12-07).
 - The newest message is the newest one the answer shows. A mail deleted from
   the server is no longer read ([§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated)) and is never the one a reply
   answers, so a reply in a thread whose newest message was deleted answers the

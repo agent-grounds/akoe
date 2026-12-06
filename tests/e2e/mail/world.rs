@@ -99,7 +99,11 @@ impl World {
     }
 
     fn peers(imap: ImapConfig) -> Self {
-        let peers = Served::start(imap, SmtpConfig::default());
+        Self::peers_with(imap, SmtpConfig::default())
+    }
+
+    fn peers_with(imap: ImapConfig, smtp: SmtpConfig) -> Self {
+        let peers = Served::start(imap, smtp);
         for (folder, validity) in [("INBOX", 7), ("Archive", 8), ("Sent", 9)] {
             peers.imap.create(folder, validity);
         }
@@ -116,6 +120,16 @@ impl World {
     /// `mail-me` reading all delivered mail plus Sent, started.
     pub fn started() -> Self {
         let mut w = Self::with(ImapConfig::default(), ALL_DELIVERED);
+        w.d.start().unwrap();
+        w
+    }
+
+    /// `mail-me` reading all delivered mail plus Sent, its SMTP server set
+    /// up by `smtp`, paired and started.
+    pub fn started_with(smtp: SmtpConfig) -> Self {
+        let mut w = Self::peers_with(ImapConfig::default(), smtp);
+        w.configure(ALL_DELIVERED);
+        w.pair("mail-me");
         w.d.start().unwrap();
         w
     }

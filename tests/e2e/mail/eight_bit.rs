@@ -1,16 +1,28 @@
 //! Mail from a sender on an internationalized domain, who may write a
-//! `Message-ID` past 7-bit: a reply through Akoe cannot name that id, and
-//! still stays in its conversation, read back from Sent and answered
-//! (§FS-sending.11.1).
+//! `Message-ID` past 7-bit: a reply through Akoe names that id as it was
+//! written, so it is threaded at the recipient and stays in its conversation,
+//! read back from Sent and answered; a submission server that offers no
+//! `SMTPUTF8` rejects it, nothing sent (§FS-sending.11, §FS-sending.11.1).
 
-use akoe_testkit::Mail;
-use serde_json::Value;
+use akoe_testkit::{Mail, SmtpConfig};
+use serde_json::{Value, json};
 
 use super::own::eventually;
 use super::world::{OWNER, World, descriptor, find, from_now, ids, words};
 
 /// Ana, on an internationalized domain.
 const ANA: &str = "ana@m\u{fc}nchen.example.org";
+
+/// Ana's question, whose only id is past 7-bit.
+fn question() -> Mail {
+    Mail::new()
+        .id("<1@m\u{fc}nchen.example.org>")
+        .from(ANA)
+        .to(OWNER)
+        .subject("Crates")
+        .date("Tue, 01 Dec 2026 09:00:00 +0000")
+        .text("How many crates?")
+}
 
 /// The `Message-ID` a submitted message carries.
 fn message_id(data: &str) -> String {
@@ -19,18 +31,11 @@ fn message_id(data: &str) -> String {
 }
 
 #[test]
-fn a_reply_to_a_thread_whose_only_id_is_eight_bit_stays_in_its_conversation() {
-    // §FS-sending.11.1: an 8-bit `Message-ID` "is not named in the reply's `In-Reply-To` or
-    // `References`"; the reply, and Ana's answer to it, stay in the conversation.
+fn a_reply_to_a_thread_whose_only_id_is_eight_bit_names_it_and_stays_in_its_conversation() {
+    // §FS-sending.11: the reply carries `In-Reply-To` and `References` that put it in the
+    // same conversation; §FS-sending.11.1: an 8-bit id is named as it was written.
     let w = World::started();
-    let question = Mail::new()
-        .id("<1@m\u{fc}nchen.example.org>")
-        .from(ANA)
-        .to(OWNER)
-        .subject("Crates")
-        .date("Tue, 01 Dec 2026 09:00:00 +0000")
-        .text("How many crates?");
-    w.deliver("INBOX", &question, "2026-12-01T09:00:00Z");
+    w.deliver("INBOX", &question(), "2026-12-01T09:00:00Z");
     let target = descriptor(find(&w.refresh(), "k1"));
     let (code, answer) = w.reply(&target, "Ten crates.");
     assert_eq!(
@@ -38,11 +43,14 @@ fn a_reply_to_a_thread_whose_only_id_is_eight_bit_stays_in_its_conversation() {
         (0, &Value::from("accepted")),
         "{answer}"
     );
-    let sent = String::from_utf8_lossy(&w.peers.smtp.submissions()[0].data).into_owned();
-    assert!(
-        !sent.contains("In-Reply-To:") && !sent.contains("References:"),
-        "no 7-bit id is left to name: {sent}"
-    );
+    let submitted = &w.peers.smtp.submissions()[0];
+    let sent = String::from_utf8(submitted.data.clone()).expect("UTF-8, never an encoded word");
+    for header in ["In-Reply-To", "References"] {
+        let named = format!("\r\n{header}: <1@m\u{fc}nchen.example.org>\r\n");
+        assert!(sent.contains(&named), "{header} names Ana's id: {sent}");
+    }
+    let mail_from = w.peers.smtp.log().starting("MAIL FROM");
+    assert!(mail_from[0].ends_with(" SMTPUTF8"), "{mail_from:?}");
     eventually("the Sent copy", || {
         w.peers
             .imap
@@ -72,4 +80,24 @@ fn a_reply_to_a_thread_whose_only_id_is_eight_bit_stays_in_its_conversation() {
         words(find(&last, "k1")),
         ["How many crates?", "Ten crates.", "Fine."]
     );
+}
+
+#[test]
+fn a_reply_naming_an_eight_bit_id_is_rejected_by_a_server_without_smtputf8() {
+    // §FS-sending.11.1: such a reply needs `SMTPUTF8`; where the owner's submission server
+    // offers none, it is rejected before any of it is sent.
+    let w = World::started_with(SmtpConfig {
+        smtputf8: false,
+        ..SmtpConfig::default()
+    });
+    w.deliver("INBOX", &question(), "2026-12-01T09:00:00Z");
+    let target = descriptor(find(&w.refresh(), "k1"));
+    let note = "mail-me: operation 1 was rejected by the network: the SMTP server offers no \
+                SMTPUTF8 for a message id past ASCII; nothing sent";
+    assert_eq!(
+        w.reply(&target, "Ten crates."),
+        (0, json!({"status": "refused", "note": note}))
+    );
+    assert_eq!(w.peers.smtp.log().count("MAIL"), 0);
+    assert!(w.peers.smtp.submissions().is_empty());
 }
