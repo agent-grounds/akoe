@@ -15,8 +15,19 @@ use akoe_model::{ConversationKey, NativeId, Timestamp};
 
 /// A store error a read cannot go past; the read fails with it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("the store could not be read: {0}")]
-pub struct CacheError(pub String);
+pub enum CacheError {
+    /// The store could not be read or written.
+    #[error("the store could not be read: {0}")]
+    Store(String),
+    /// A refill would have taken the account's store past its quota, which
+    /// measures the whole file, the cache included, so it was not made, and
+    /// the read fails naming the quota (§AR-store.5.1, §FS-record.4.3.1).
+    #[error("record quota {bytes} bytes reached")]
+    QuotaFull {
+        /// The declared quota.
+        bytes: u64,
+    },
+}
 
 /// A thread the record marks selected, with the native ids it holds for it,
 /// from which a read completes it when its listing found none of its messages
@@ -80,13 +91,14 @@ pub trait ReadCache: Send {
     fn mail_dropped(&mut self) -> Result<BTreeSet<NativeId>, CacheError>;
 
     /// The messages the record holds whose ids no server search can name, a
-    /// digest or an id past 7-bit, that the server received at or after
-    /// `since`, or at any time where it is `None`, and that no row in the
-    /// folders `declared` locates and no mark says gone. A read that finished
-    /// listing every declared folder since `since` marks them gone: that
-    /// listing holds a row of every message there, so one with none left the
-    /// server, also where the cache was deleted and forgot its drop
-    /// (§AR-networks.4).
+    /// digest or an id past 7-bit, that the server received, and whose `Date`
+    /// says were sent, at or after `since`, a mail with no `Date` never, or
+    /// any where `since` is `None`, and that no row in the folders `declared`
+    /// locates and no mark says gone. A read that finished listing every
+    /// declared folder since `since` marks them gone: that listing holds a row
+    /// of every copy there, each received after its sender dated it, so one
+    /// with none left the server, also where the cache was deleted and forgot
+    /// its drop (§AR-networks.4).
     fn mail_unlocated(
         &mut self,
         declared: &[&str],

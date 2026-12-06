@@ -12,17 +12,17 @@ use super::split::split_sent;
 use super::world::{ALL_DELIVERED, OWNER, SUPPLIER, World, descriptor, find, to_owner, words};
 
 /// The filtered scope the activation of 2026-12-05 offers.
-const FILTERED: &str = r#"start_date = 2026-11-05
+pub(super) const FILTERED: &str = r#"start_date = 2026-11-05
 folders = ["INBOX"]
 sent = "Sent"
 archive = "Archive"
 selection = "filtered"
 "#;
 
-const ANA: &str = "ana@example.com";
+pub(super) const ANA: &str = "ana@example.com";
 
 /// `mail-me` reading `scope`, started.
-fn started(scope: &str) -> World {
+pub(super) fn started(scope: &str) -> World {
     let mut w = World::with(ImapConfig::default(), scope);
     w.d.start().unwrap();
     w
@@ -51,7 +51,7 @@ fn ana_writes_twice(w: &World) -> u32 {
 
 /// `akoe-forge reply` of `text` on `conversation`'s descriptor, which must be
 /// accepted; the mail submitted.
-fn accepted_reply(w: &World, conversation: &Value, text: &str) -> String {
+pub(super) fn accepted_reply(w: &World, conversation: &Value, text: &str) -> String {
     let (code, answer) = w.reply(&descriptor(conversation), text);
     assert_eq!(
         (code, &answer["status"]),
@@ -71,7 +71,7 @@ fn header_searches(w: &World, id: &str) -> usize {
         .count(&format!("UID SEARCH HEADER Message-ID \"{id}\""))
 }
 
-fn has_lines(data: &str, lines: &[&str]) {
+pub(super) fn has_lines(data: &str, lines: &[&str]) {
     for line in lines {
         assert!(data.contains(line), "no {line:?} in {data}");
     }
@@ -309,58 +309,4 @@ fn a_reply_after_a_read_that_could_not_list_every_folder_answers_the_one_before_
         &data,
         &["In-Reply-To: <t1@example.com>", "To: ana@example.com"],
     );
-}
-
-#[test]
-fn a_reply_after_the_cache_is_deleted_answers_the_one_before_a_deleted_mail_no_search_finds() {
-    // §FS-sending.11.1: "So too after the cache is deleted ...: such a reply is refused,
-    // nothing sent, until a refresh has finished, and from then on answers the message
-    // before", for a "Still on?" whose `Message-ID` is 8-bit or missing.
-    let october = Mail::new()
-        .id("<t1@example.com>")
-        .from(ANA)
-        .to(OWNER)
-        .subject("Plans")
-        .text("October plans?");
-    let still = Mail::new()
-        .from(ANA)
-        .to(OWNER)
-        .subject("Re: Plans")
-        .in_reply_to("<t1@example.com>")
-        .references("<t1@example.com>")
-        .text("Still on?");
-    for newest in [still.clone().id("<2@m\u{fc}nchen.example.org>"), still] {
-        let mut w = started(FILTERED);
-        w.deliver("INBOX", &october, "2026-10-20T09:00:00Z");
-        let late = w.deliver("INBOX", &newest, "2026-11-10T09:00:00Z");
-        let shown = ["October plans?", "Still on?"];
-        assert_eq!(words(find(&w.refresh(), "k1")), shown);
-        w.peers.imap.expunge("INBOX", late);
-        let answer = w.refresh();
-        let k1 = descriptor(find(&answer, "k1"));
-        assert_eq!(words(find(&answer, "k1")), ["October plans?"]);
-        w.d.stop().unwrap();
-        {
-            let mut store = akoe_store::Store::open(&w.d.store_path("mail-me")).unwrap();
-            let tx = store.begin().unwrap();
-            tx.clear_cache(akoe_model::Network::Mail).unwrap();
-            tx.commit().unwrap();
-        }
-        w.d.start().unwrap();
-        // Nothing says the mail left: no read has listed the folders since.
-        let unread = "mail-me: cannot read the newest message's headers; nothing sent";
-        assert_eq!(
-            w.reply(&k1, "Yes, Saturday."),
-            (0, json!({"status": "refused", "note": unread}))
-        );
-        assert!(w.peers.smtp.submissions().is_empty());
-        let answer = w.refresh();
-        let k1 = find(&answer, "k1");
-        assert_eq!(words(k1), ["October plans?"]);
-        let data = accepted_reply(&w, k1, "Yes, Saturday.");
-        has_lines(
-            &data,
-            &["In-Reply-To: <t1@example.com>", "To: ana@example.com"],
-        );
-    }
 }

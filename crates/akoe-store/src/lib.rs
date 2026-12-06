@@ -6,7 +6,8 @@
 //! a [`Tx`], one transaction each. The record cannot be rebuilt from the
 //! network and is backed up (§AR-store.2, §AR-store.3); the cache can, and
 //! deleting it changes no answer but the store's size, which the quota
-//! counts (§AR-store.4, §AR-store.5.1). Words are stored only where
+//! counts, and the few others §FS-record.2.2 names (§AR-store.4,
+//! §AR-store.5.1). Words are stored only where
 //! the network keeps none, so a mail store holds none.
 //!
 //! It depends on the model alone, so the types it shares with the adapters

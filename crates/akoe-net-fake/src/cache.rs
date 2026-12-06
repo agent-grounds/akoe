@@ -28,9 +28,10 @@ pub struct MemoryCache {
     pub gone: BTreeSet<NativeId>,
     /// The messages whose rows a read dropped, not yet settled by a mark.
     pub dropped: BTreeSet<NativeId>,
-    /// The messages the record holds, each with when the server received
-    /// it, where the record says.
-    pub recorded: BTreeMap<NativeId, Option<Timestamp>>,
+    /// The messages the record holds, each with when it was sent, as the
+    /// record holds it, its `Date` or, with none, when the server received
+    /// it, and when the server received it, where the record says.
+    pub recorded: BTreeMap<NativeId, (Timestamp, Option<Timestamp>)>,
     /// The native ids of Akoe's own accepted messages no read has shown.
     pub own_unshown: BTreeSet<NativeId>,
 }
@@ -102,9 +103,11 @@ impl ReadCache for MemoryCache {
         Ok(self
             .recorded
             .iter()
-            .filter(|(id, at)| {
+            .filter(|(id, (sent, received))| {
+                // A mail with no `Date` is recorded as sent when it was received.
+                let dated = |s| received.is_some_and(|r| r >= s && *sent >= s && *sent != r);
                 !searchable(id)
-                    && since.is_none_or(|s| at.is_some_and(|at| at >= s))
+                    && since.is_none_or(dated)
                     && !self.gone.contains(*id)
                     && !located(id)
             })

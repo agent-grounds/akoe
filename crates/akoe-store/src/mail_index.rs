@@ -9,8 +9,9 @@
 //! `observed_unsearchable` (§AR-store.4.1).
 //!
 //! Deleting it changes no answer but the store's size, which the quota
-//! counts (§AR-store.5.1), and otherwise only the cost of the next read; no
-//! purge deletes it. The ids a
+//! counts (§AR-store.5.1), and a reply refused while its newest message is a
+//! deleted mail no read can judge (§AR-networks.4), and otherwise only the
+//! cost of the next read; no purge deletes it. The ids a
 //! row's `References` and `In-Reply-To` name are indexed beside it, so a read
 //! finds the rows that name a message. The people the owner has written to
 //! are derived, never stored: the To, Cc and Bcc of every message in Sent, and
@@ -42,13 +43,19 @@ pub(crate) const UNSEARCHABLE: &str = "(native_id GLOB 'akoe-digest:*' \
 /// The sweep's query over `folders` declared folders, bound as `?1`…, and,
 /// where `since`, the first time it judges, bound after them: the recorded ids
 /// no search can name that no row in a declared folder locates and no mark
-/// says gone. It walks `observed_unsearchable` and looks each id up by key in
-/// `mail_gone` and by `mail_index_message_id` in the index (§AR-store.4.1).
+/// says gone. Where `since`, a message is judged only where its copy the
+/// record read was received and its `Date` written at or after it, and a mail
+/// with no `Date`, whose `sent_at` the record took from that copy's
+/// `received_at`, is never judged: a copy elsewhere may have reached the
+/// server before the days the listing covers (§AR-networks.4). It walks
+/// `observed_unsearchable` and looks each id up by key in `mail_gone` and by
+/// `mail_index_message_id` in the index (§AR-store.4.1).
 pub(crate) fn unlocated_sql(folders: usize, since: bool) -> String {
     let declared: Vec<String> = (1..=folders).map(|i| format!("?{i}")).collect();
     let declared = declared.join(", ");
     let from = if since {
-        format!(" AND received_at >= ?{}", folders + 1)
+        let at = folders + 1;
+        format!(" AND received_at >= ?{at} AND sent_at >= ?{at} AND sent_at <> received_at")
     } else {
         String::new()
     };
@@ -197,8 +204,9 @@ impl Tx<'_> {
         Ok(ids)
     }
 
-    /// The recorded messages whose ids no server search can name, received at
-    /// or after `since`, or at any time where it is `None`, that no row in a
+    /// The recorded messages whose ids no server search can name, received
+    /// and dated by their `Date` at or after `since`, a mail with no `Date`
+    /// never, or any where it is `None`, that no row in a
     /// folder of `declared` locates and no mark says gone: those a read that
     /// finished listing every declared folder marks gone, also after the
     /// cache was deleted and forgot their drops (§AR-networks.4). One query,

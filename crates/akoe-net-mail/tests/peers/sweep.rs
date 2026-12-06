@@ -1,9 +1,10 @@
 //! The gone mark of a message no search finds is a property of a read that
 //! finished listing every declared folder: such a read marks gone every
-//! recorded message whose id is a digest or 8-bit, received in the days its
-//! listing covers, that it holds no row of in any declared folder, so a
-//! deleted cache, which forgets every drop, leaves no reply refused for good
-//! (§AR-networks.4, §AR-networks.4.1).
+//! recorded message whose id is a digest or 8-bit, received and dated in the
+//! days its listing covers, that it holds no row of in any declared folder,
+//! so a deleted cache, which forgets every drop, leaves no reply refused for
+//! good where a read can prove the message gone (§AR-networks.4,
+//! §AR-networks.4.1).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,18 +20,21 @@ use crate::common::{OWNER, World, observe, scope};
 use crate::gone::{three_sent, unsearchable};
 use crate::reader::ana_october;
 
-/// What the record holds after `o`: each message, with when the server
-/// received it.
-fn record_of(o: &Observation) -> BTreeMap<NativeId, Option<Timestamp>> {
+/// When the record says a message was sent, and when the server received it.
+type Dated = (Timestamp, Option<Timestamp>);
+
+/// What the record holds after `o`: each message, with when it was sent and
+/// when the server received it.
+fn record_of(o: &Observation) -> BTreeMap<NativeId, Dated> {
     o.conversations
         .iter()
         .flat_map(|c| &c.messages)
-        .map(|m| (m.native_id.clone(), m.received_at))
+        .map(|m| (m.native_id.clone(), (m.sent_at, m.received_at)))
         .collect()
 }
 
 /// A cache deleted with the record kept: no row, no mark and no drop.
-fn deleted(recorded: BTreeMap<NativeId, Option<Timestamp>>) -> MemoryCache {
+fn deleted(recorded: BTreeMap<NativeId, Dated>) -> MemoryCache {
     MemoryCache {
         recorded,
         ..MemoryCache::default()
@@ -80,10 +84,12 @@ async fn a_read_that_finished_marks_the_messages_a_deleted_cache_forgot() {
 /// Under a scope that starts on 2026-11-05, a listing holds no row of a
 /// message the server received before then, and may hold none of one it
 /// received that day, as a server in another time zone dates it the day
-/// before. So a read judges only what the server received from 2026-11-06:
-/// after the cache was deleted, it marks the recorded 8-bit mail of
-/// 2026-11-10 that left, and neither Ana's of 2026-11-04, still in INBOX with
-/// no row, nor a digest received on 2026-11-05 (§AR-networks.4).
+/// before. So a read judges only what the server received, and its sender
+/// dated, from 2026-11-06: after the cache was deleted, it marks the recorded
+/// 8-bit mail of 2026-11-10 that left, and neither Ana's of 2026-11-04, still
+/// in INBOX with no row, nor a digest received on 2026-11-05, nor a mail of
+/// 2026-11-10 dated 2026-11-04, nor one with no `Date`, which the record
+/// dates by the copy it read (§AR-networks.4).
 #[tokio::test]
 async fn a_read_judges_only_the_days_its_listing_covers() {
     let w = World::new().await;
@@ -95,13 +101,22 @@ async fn a_read_judges_only_the_days_its_listing_covers() {
         .unwrap();
     let mut recorded = record_of(&o);
     assert_eq!(recorded.len(), 1);
-    let at = |t: &str| Some(t.parse::<Timestamp>().unwrap());
+    let at = |t: &str| t.parse::<Timestamp>().unwrap();
+    let dated = |sent: &str, received: &str| (at(sent), Some(at(received)));
     let that_day: NativeId = "akoe-digest:00112233445566778899aabbccddeeff"
         .parse()
         .unwrap();
-    recorded.insert(that_day, at("2026-11-05T12:00:00Z"));
-    let left: NativeId = "<c3@m\u{fc}nchen.example.org>".parse().unwrap();
-    recorded.insert(left.clone(), at("2026-11-10T09:00:00Z"));
+    let id = |n: u32| format!("<c{n}@m\u{fc}nchen.example.org>").parse::<NativeId>();
+    let (left, early, undated) = (id(3).unwrap(), id(4).unwrap(), id(5).unwrap());
+    let received = "2026-11-10T09:00:00Z";
+    for (id, sent, received) in [
+        (&that_day, "2026-11-05T11:59:00Z", "2026-11-05T12:00:00Z"),
+        (&left, "2026-11-10T08:59:00Z", received),
+        (&early, "2026-11-04T08:59:00Z", received),
+        (&undated, received, received),
+    ] {
+        recorded.insert(id.clone(), dated(sent, received));
+    }
     let since = scope(Some("2026-11-05"), MailSelection::AllDelivered);
     let mut cache = deleted(recorded);
     observe(&w, &since, &mut cache).await.unwrap();
@@ -149,4 +164,70 @@ async fn a_read_lists_the_other_scopes_folders_before_it_sweeps_and_only_then() 
         before + 1,
         "nothing to sweep, nothing more listed"
     );
+}
+
+/// On an account whose sources read INBOX from 2026-11-05 and a list's
+/// folder, `Lists`, from its first UID, Ana's reply under an 8-bit id reached
+/// INBOX on 2026-11-03 and, held by the list's moderator, `Lists` on
+/// 2026-11-10, the copy the record read. Once the list's copy and then the
+/// cache are deleted, the read of INBOX holds no row of the reply, whose copy
+/// there came before its start date, and marks it nothing: she dated it
+/// 2026-11-03, so a copy of it may sit before the days the listing covers
+/// (§AR-networks.4).
+#[tokio::test]
+async fn a_read_judges_no_message_dated_before_the_days_its_listing_covers() {
+    let w = World::new().await;
+    w.imap.create("Lists", 14);
+    let mut settings = w.settings();
+    settings.folders.incoming.push("Lists".to_owned());
+    let mut adapter = akoe_net_mail::MailAdapter::new(settings);
+    let post = Mail::new()
+        .id("<r1@example.org>")
+        .from("Bo <bo@example.org>")
+        .to("growers@lists.example.org")
+        .subject("Seed potatoes")
+        .date("Mon, 02 Nov 2026 09:00:00 +0000")
+        .text("Who has seed potatoes?")
+        .build();
+    let reply = Mail::new()
+        .id("<m2@m\u{fc}nchen.example.org>")
+        .from("Ana <ana@m\u{fc}nchen.example.org>")
+        .to("growers@lists.example.org")
+        .cc(OWNER)
+        .subject("Re: Seed potatoes")
+        .date("Tue, 03 Nov 2026 09:00:00 +0000")
+        .in_reply_to("<r1@example.org>")
+        .references("<r1@example.org>")
+        .text("I have 10 kg.");
+    let listed = reply
+        .clone()
+        .header("List-Id", "<growers.lists.example.org>");
+    w.imap.deliver("Lists", post, "2026-11-02T09:00:05Z");
+    w.imap
+        .deliver("INBOX", reply.build(), "2026-11-03T09:00:05Z");
+    let late = w
+        .imap
+        .deliver("Lists", listed.build(), "2026-11-10T09:00:05Z");
+    let mut lists = scope(None, MailSelection::AllDelivered);
+    if let NetworkScope::Mail(m) = &mut lists.network {
+        m.folders = vec!["Lists".to_owned()];
+    }
+    let o = adapter
+        .reader
+        .observe(&lists, &mut MemoryCache::default())
+        .await
+        .unwrap();
+    let recorded = record_of(&o);
+    let id: NativeId = "<m2@m\u{fc}nchen.example.org>".parse().unwrap();
+    let late_at = "2026-11-10T09:00:05Z".parse::<Timestamp>().ok();
+    assert_eq!(
+        recorded.get(&id).map(|d| d.1),
+        Some(late_at),
+        "the list's copy: {o:?}"
+    );
+    w.imap.expunge("Lists", late);
+    let mut cache = deleted(recorded);
+    let inbox = scope(Some("2026-11-05"), MailSelection::AllDelivered);
+    adapter.reader.observe(&inbox, &mut cache).await.unwrap();
+    assert!(cache.gone.is_empty(), "still in INBOX: {:?}", cache.gone);
 }

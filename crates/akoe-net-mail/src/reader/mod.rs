@@ -28,6 +28,7 @@ pub(crate) use report::author;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use akoe_model::diagnosis::CannotVouch;
 use akoe_model::mail::{MailIndexRow, MailLocation};
 use akoe_model::scope::{MailScope, NetworkScope, Scope};
 use akoe_model::{NativeId, Timestamp};
@@ -87,9 +88,16 @@ pub(crate) fn unfinished(folder: &str) -> ReadFailure {
     ReadFailure::incomplete(format!("read of {folder}"))
 }
 
-/// A store the read could not go past.
-pub(crate) fn store_failed(_: CacheError) -> ReadFailure {
-    ReadFailure::incomplete("read of the mail index")
+/// A store the read could not go past: a refill the quota refused fails it
+/// naming the quota, as the record's commit would (§FS-record.4.3.1), and
+/// any other error as a read of the index that did not finish.
+pub(crate) fn store_failed(e: CacheError) -> ReadFailure {
+    match e {
+        CacheError::QuotaFull { bytes } => ReadFailure {
+            diagnosis: CannotVouch::QuotaFull { bytes },
+        },
+        CacheError::Store(_) => ReadFailure::incomplete("read of the mail index"),
+    }
 }
 
 fn connect_failed(e: &ImapError) -> ReadFailure {
@@ -147,9 +155,10 @@ impl Read<'_> {
     /// left in a declared folder, as a read of every folder of the account's
     /// mail scopes would (§AR-networks.4). It sweeps too: every recorded
     /// message whose id no search finds, a digest or 8-bit, that the server
-    /// received in the days the listing covers and that no row in a declared
-    /// folder locates is marked, so a deleted cache, which forgot its drop,
-    /// leaves no reply refused for good (decided 2026-12-06). Where one has
+    /// received and its sender dated in the days the listing covers and that
+    /// no row in a declared folder locates is marked, so a deleted cache,
+    /// which forgot its drop, leaves no reply refused for good where a read
+    /// can prove the message gone (decided 2026-12-06). Where one has
     /// none left and the scope does not read every such folder, another
     /// scope's own `sent` or incoming folder, the read first lists the others
     /// as it lists its own: a message moved into one gets its row there and
@@ -188,11 +197,14 @@ impl Read<'_> {
             .map_err(store_failed)
     }
 
-    /// The first time the server may have received a message that the
-    /// listing, made since the scope's start date, holds a row of wherever it
-    /// is: a day past that date, since `UID SEARCH SINCE` reads the day of
-    /// `INTERNALDATE` in the server's own time zone; none where the scope has
-    /// no start date and every UID is listed (§AR-networks.4).
+    /// The first time a message must have been received and dated by its
+    /// sender for the listing, made since the scope's start date, to hold a
+    /// row of every copy of it wherever it is: a day past that date, since
+    /// `UID SEARCH SINCE` reads the day of `INTERNALDATE` in the server's own
+    /// time zone, and every copy of a message, the one the record read or
+    /// another delivered days apart, reaches the server after the `Date` its
+    /// sender wrote, give or take half a day; none where the scope has no
+    /// start date and every UID is listed (§AR-networks.4).
     fn judged_since(&self) -> Option<Timestamp> {
         let start = self.scope.start_date?.0;
         let day = start.next_day().unwrap_or(start);
