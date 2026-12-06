@@ -6,12 +6,13 @@
 //! [`script`]; [`send`] drives its send path, on the fake network and the
 //! test mail servers; [`admin`] runs the person's commands on the admin
 //! socket; [`ci`] holds the workflows to what they must run; [`readme`] runs
-//! README's Run block as a person pastes it; the rest lands with the parts
-//! they join.
+//! README's Run block as a person pastes it; [`docs`] holds the docs to the
+//! test files they name; the rest lands with the parts they join.
 
 mod admin;
 mod ci;
 mod daemon;
+mod docs;
 mod ephor_schema;
 mod read_keeper;
 mod read_mail;

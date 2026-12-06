@@ -539,6 +539,17 @@ a daemon with stores to recover is held, and a block that asks before
 
 Source: reading 2026-12-06; [§AR-testing.9](AR-testing.md#9-continuous-integration), [§AR-overview.2.1](AR-overview.md#21-how-the-sockets-and-the-service-are-installed), [§AR-overview.5](AR-overview.md#5-startup-and-recovery).
 
+### 9.5 The docs name test files that exist
+
+Every test file `README.md`, `AGENTS.md` or a Markdown file under `docs/`
+names by its path, a `.rs` file under a `tests/` directory such as
+`tests/e2e/mail/settle.rs`, is a file of the repository. An integration test
+reads them all and fails naming each path that is not, so a test moved or
+renamed takes the docs with it, and a rule [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec) says a file holds is
+never sent to a file nobody wrote.
+
+Source: reading 2026-12-06; [§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec), [§AR-testing.9](AR-testing.md#9-continuous-integration).
+
 ## 10. The addressed-room proof
 
 A WhatsApp room read with `addressed` ([§FS-names.1.6](../functional-spec/FS-names.md#16-in-a-room-read-with-addressed-the-unit-is-the-exchange)) is proved live in a
