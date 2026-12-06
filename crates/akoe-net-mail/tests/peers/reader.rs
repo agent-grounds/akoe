@@ -165,6 +165,42 @@ async fn another_sessions_flag_change_during_a_fetch_is_no_failed_read() {
     }
 }
 
+/// A message with two listed copies whose chosen copy is expunged before its
+/// body is fetched is read from the other copy: the empty `BODY.PEEK` says
+/// that copy is gone from its folder, not the message from the account, and
+/// the thread is still reported whole (§AR-networks.4, §FS-record.1.2).
+#[tokio::test]
+async fn a_message_whose_chosen_copy_vanishes_is_read_from_another_copy() {
+    // Bo's reply twice in INBOX, or once in INBOX and once in Archive.
+    for twin in ["INBOX", "Archive"] {
+        let w = World::new().await;
+        w.imap
+            .deliver("INBOX", ana_october(), "2026-10-02T09:00:05Z");
+        let first = w.imap.deliver("INBOX", bo_reply(), "2026-11-10T09:14:03Z");
+        w.imap.deliver(twin, bo_reply(), "2026-11-10T09:14:04Z");
+        let gone = Action::Expunge {
+            folder: "INBOX".into(),
+            uid: first,
+        };
+        w.imap
+            .fault(Fault::new("UID FETCH 1:2 (UID BODY.PEEK[])", gone));
+        let o = observe_fresh(&w, &scope(Some("2026-11-05"), MailSelection::Filtered))
+            .await
+            .unwrap_or_else(|e| panic!("{twin}: {e}"));
+        assert_eq!(o.conversations.len(), 1, "{twin}");
+        let ids: Vec<&str> = o.conversations[0]
+            .messages
+            .iter()
+            .map(|m| m.native_id.as_str())
+            .collect();
+        assert_eq!(ids, ["<a1@example.org>", "<b1@example.org>"], "{twin}");
+        let bodies = w.log().starting("UID FETCH");
+        let retried = bodies.iter().filter(|l| l.contains("BODY.PEEK[])")).count();
+        assert_eq!(retried, 2, "{twin}: {bodies:?}");
+        assert!(changes(&w.log()).is_empty(), "{twin}");
+    }
+}
+
 /// A server that stops answering fails the read within the timeout.
 #[tokio::test]
 async fn a_hung_search_fails_the_read_within_its_timeout() {

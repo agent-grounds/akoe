@@ -10,7 +10,7 @@
 //! members are ordered by `INTERNALDATE`, ties by native id
 //! (§FS-interfaces.3.4).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use time::OffsetDateTime;
 
@@ -42,21 +42,24 @@ impl Read<'_> {
         ids.iter().filter_map(|id| self.threads.root(id)).collect()
     }
 
-    /// One present copy of each message of the live threads, preferring the
-    /// folders in reading order: incoming, the archive, then Sent.
-    fn chosen(&mut self, live: &BTreeSet<usize>) -> BTreeMap<NativeId, MailLocation> {
+    /// Every present copy of each message of the live threads, in the
+    /// folders' reading order: incoming, the archive, then Sent.
+    fn copies(&mut self, live: &BTreeSet<usize>) -> BTreeMap<NativeId, VecDeque<MailLocation>> {
         let order: Vec<String> = self.folders.iter().map(|f| f.name.clone()).collect();
         let rows: Vec<MailIndexRow> = self.present.values().cloned().collect();
-        let mut chosen: BTreeMap<NativeId, MailLocation> = BTreeMap::new();
+        let mut copies: BTreeMap<NativeId, VecDeque<MailLocation>> = BTreeMap::new();
         for name in &order {
             for row in rows.iter().filter(|r| &r.location.folder == name) {
                 let id = native_id(row);
                 if self.threads.root(&id).is_some_and(|r| live.contains(&r)) {
-                    chosen.entry(id).or_insert_with(|| row.location.clone());
+                    copies
+                        .entry(id)
+                        .or_default()
+                        .push_back(row.location.clone());
                 }
             }
         }
-        chosen
+        copies
     }
 
     /// Fetches the live threads' bodies (§AR-networks.4 step 6).
@@ -65,37 +68,49 @@ impl Read<'_> {
         plan: &Plan,
     ) -> Result<BTreeMap<NativeId, Body>, ReadFailure> {
         let live = self.roots(&plan.live);
-        let chosen = self.chosen(&live);
-        let mut by_folder: BTreeMap<String, Vec<(u32, NativeId)>> = BTreeMap::new();
-        for (id, loc) in &chosen {
-            by_folder
-                .entry(loc.folder.clone())
-                .or_default()
-                .push((loc.uid, id.clone()));
-        }
+        let mut copies = self.copies(&live);
         let mut out = BTreeMap::new();
-        for (name, members) in by_folder {
-            self.open(&name).await?;
-            for chunk in members.chunks(BODY_CHUNK) {
-                let uids: Vec<u32> = chunk.iter().map(|(u, _)| *u).collect();
-                let fetched = self
-                    .imap
-                    .fetch(&uids, "(UID BODY.PEEK[])")
-                    .await
-                    .map_err(|_| unfinished(&name))?;
-                for (uid, id) in chunk {
-                    match fetched
-                        .iter()
-                        .find(|x| x.uid == *uid)
-                        .and_then(|x| x.body.as_ref())
-                    {
-                        Some(bytes) => {
-                            out.insert(id.clone(), body::parse(bytes));
-                        }
-                        None => {
-                            let loc = chosen[id].clone();
-                            self.present.remove(&loc);
-                            self.cache.drop_mail_row(&loc).map_err(store_failed)?;
+        // Each round asks for the first copy left of every message still
+        // without a body. A copy that returns nothing is gone from its folder,
+        // not the message from the account, so the next copy is tried.
+        loop {
+            let mut by_folder: BTreeMap<String, Vec<(u32, NativeId)>> = BTreeMap::new();
+            for (id, locs) in &copies {
+                if let Some(loc) = locs.front().filter(|_| !out.contains_key(id)) {
+                    by_folder
+                        .entry(loc.folder.clone())
+                        .or_default()
+                        .push((loc.uid, id.clone()));
+                }
+            }
+            if by_folder.is_empty() {
+                break;
+            }
+            for (name, members) in by_folder {
+                self.open(&name).await?;
+                for chunk in members.chunks(BODY_CHUNK) {
+                    let uids: Vec<u32> = chunk.iter().map(|(u, _)| *u).collect();
+                    let fetched = self
+                        .imap
+                        .fetch(&uids, "(UID BODY.PEEK[])")
+                        .await
+                        .map_err(|_| unfinished(&name))?;
+                    for (uid, id) in chunk {
+                        match fetched
+                            .iter()
+                            .find(|x| x.uid == *uid)
+                            .and_then(|x| x.body.as_ref())
+                        {
+                            Some(bytes) => {
+                                out.insert(id.clone(), body::parse(bytes));
+                            }
+                            None => {
+                                let gone = copies.get_mut(id).and_then(VecDeque::pop_front);
+                                if let Some(loc) = gone {
+                                    self.present.remove(&loc);
+                                    self.cache.drop_mail_row(&loc).map_err(store_failed)?;
+                                }
+                            }
                         }
                     }
                 }
@@ -170,7 +185,10 @@ impl Read<'_> {
             for (id, rows) in &copies {
                 let body = bodies.get(id);
                 if matches!(kind, Kind::Live) && body.is_none() {
-                    continue;
+                    // Present yet unread: a partial thread is never answered
+                    // as complete (§FS-record.1.2).
+                    let folder = rows.first().map_or("", |r| r.location.folder.as_str());
+                    return Err(unfinished(folder));
                 }
                 messages.push(message(id, rows, &sent, body));
             }

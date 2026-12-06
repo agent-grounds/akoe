@@ -70,6 +70,11 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
             }
             continue;
         }
+        if let Some(Action::Expunge { folder, uid }) = &action {
+            if let Some(f) = shared.state().folder_mut(folder) {
+                f.messages.retain(|m| m.uid != *uid);
+            }
+        }
         let reply = session
             .execute(&tag, args.get(1..).unwrap_or(&[]), &mut conn)
             .await;

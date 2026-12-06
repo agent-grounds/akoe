@@ -380,6 +380,12 @@ all four messages.
   item from whichever answer carries it, so an answer of flags alone is no
   unfinished step, and a UID counts as returning nothing only where no answer
   for it carries the item asked for (reading 2026-12-06).
+- **Copies** (step 6). A message listed in more than one place, delivered
+  twice or in both INBOX and the archive, has its body read from its first
+  present copy in reading order. Where that copy's `BODY.PEEK` returns
+  nothing, the copy is gone from its folder and the next present copy is read,
+  so a live thread leaves a message out only when none of its copies is left
+  (reading 2026-12-06).
 - **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
   SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 
