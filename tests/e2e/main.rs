@@ -3,6 +3,21 @@
 //! plays the example of the FS point it cites. The frame holds one test; the
 //! suite lands with the daemon.
 
+mod loop_attention;
+mod loop_contract;
+mod loop_conversation;
+mod loop_ephor;
+mod loop_keys;
+mod loop_lease;
+mod loop_pin;
+mod loop_script;
+mod loop_settle;
+mod loop_site;
+mod loop_turns;
+mod loop_unknown;
+mod loop_vouch;
+mod loop_world;
+
 use akoe_rpc::exit;
 
 #[test]
