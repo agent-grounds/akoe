@@ -384,6 +384,14 @@ The loop test also plays:
   draft ([§FS-privacy.5.5](../functional-spec/FS-privacy.md#55-a-definite-refusal-releases-the-saved-send)).
 - Settle ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle)): `s` on a mail row writes ephor's done mark,
   and the row comes back with the next reply; `s` on a chat row is refused.
+- Placement of mail rows ([§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason), [§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room)): a mail from a
+  correspondent no registry row claims lands under `me` by the fallback claim
+  on `mail-me`, and in ephor's unattributed bucket once that claim is taken
+  away. A claim on the label room `akoe config sources` printed in
+  `rooms_seen` puts the labelled thread under the claiming project, past the
+  supplier's address claim, and a later lead with the label too, while the
+  unlabelled threads, the claiming project's own unlabelled send among them,
+  stay where they were.
 
 **Example.** `p` on "See you Monday" times out after the final `.` at the fake
 SMTP peer, and operation 10 is `unknown`. The next refresh shows

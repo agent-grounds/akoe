@@ -2,8 +2,8 @@
 //! `bin/akoe-forge` as the forge every printed block runs (§FS-interfaces.1.1.1),
 //! and the two accounts' files, `mail-me` on the test mail servers and `wa-me`
 //! on the fake network. Each account takes the `timeout_seconds` the test's
-//! [`Options`] set (§FS-interfaces.2.3.1), and `wa-me` its maximum lease age
-//! (§FS-record.3.7.1).
+//! [`Options`] set (§FS-interfaces.2.3.1), `mail-me` the senders it allows
+//! (§FS-sending.8), and `wa-me` its maximum lease age (§FS-record.3.7.1).
 
 use std::path::Path;
 
@@ -33,9 +33,14 @@ whatsapp = ["+15550100"]
             .unwrap_or_default()
     };
     let mail_timeout = timeout(options.mail_timeout);
+    let senders = if options.senders.is_empty() {
+        String::new()
+    } else {
+        format!("senders = {:?}\n", options.senders)
+    };
     let mail = format!(
         r#"network = "mail"
-{mail_timeout}
+{mail_timeout}{senders}
 [mail]
 address = "{OWNER}"
 imap = {{ host = "127.0.0.1", port = {}, tls = "implicit" }}

@@ -27,6 +27,7 @@ mod loop_keys;
 mod loop_lease;
 mod loop_own;
 mod loop_pin;
+mod loop_placement;
 mod loop_script;
 mod loop_settle;
 mod loop_site;
