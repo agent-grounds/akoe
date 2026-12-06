@@ -16,12 +16,11 @@ use akoe_model::{NativeId, Timestamp};
 
 use crate::address::addresses;
 
+pub(crate) use akoe_model::mail::{DIGEST_PREFIX, searchable};
+
 /// The fields threading and the scope's filter read (§AR-networks.4 step 3).
 const FIELDS: &str = "MESSAGE-ID REFERENCES IN-REPLY-TO DATE SUBJECT FROM REPLY-TO TO CC \
                       LIST-ID LIST-UNSUBSCRIBE PRECEDENCE LIST-POST";
-
-/// The prefix of a digest native id, which no `Message-ID` spells.
-pub(crate) const DIGEST_PREFIX: &str = "akoe-digest:";
 
 /// The `FETCH` items of a header fetch; `Bcc` only for a message in Sent.
 pub(crate) fn fetch_items(sent: bool) -> String {
@@ -51,13 +50,6 @@ pub(crate) fn nearest_held(nanos: i128) -> Timestamp {
 /// Whether `id` is a digest Akoe made, which no server search can find.
 pub(crate) fn is_digest(id: &NativeId) -> bool {
     id.as_str().starts_with(DIGEST_PREFIX)
-}
-
-/// Whether a server search may name `id`: not a digest, and 7-bit, since a
-/// quoted string carries nothing else and a server holding to that refuses
-/// the search (§AR-networks.4.1).
-pub(crate) fn searchable(id: &NativeId) -> bool {
-    !is_digest(id) && id.as_str().is_ascii()
 }
 
 /// How far one copy of a message speaks for it: 0 for its copy in Sent, 1 for

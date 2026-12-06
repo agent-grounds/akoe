@@ -291,10 +291,14 @@ references, flags, the date, `INTERNALDATE` and size, the `Subject`, the From,
 Reply-To, To and Cc addresses in lower case, the Bcc addresses too for a message in Sent,
 whether it carries list or bulk headers such as `List-Id`, and its `List-Post`
 address where it has one), `mail_gone` (the native ids of recorded mail
-messages known gone from every declared folder, which a reply never answers,
-[§AR-networks.4](AR-networks.md#4-mail); reading 2026-12-07), `mail_dropped` (the native ids of mail
+messages known gone from every declared folder, which a reply never answers;
+once it is deleted, a read that finished listing every declared folder marks
+again each recorded message whose id no search finds, received in the days
+its listing covers, that no row there locates,
+[§AR-networks.4](AR-networks.md#4-mail); decided 2026-12-06), `mail_dropped` (the native ids of mail
 messages whose index rows a read dropped, kept until a read that finished
-marks them gone or finds a row of them, [§AR-networks.4](AR-networks.md#4-mail); reading 2026-12-07),
+marks them gone or finds a row of them, which still marks what that sweep
+cannot judge, [§AR-networks.4](AR-networks.md#4-mail); decided 2026-12-06),
 `chat_cache` (a
 session network's messages), and on a reader `reaction`. Deleting every cache
 table changes no answer, only the cost of the next one; a test deletes them and
@@ -338,8 +342,16 @@ because the ids, aliases, units, memberships and generations are in the record.
   thread in a label room, whichever scope selected it: the canonical
   conversation of each set with a room, its label, and the set's ids, read as
   above ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)) (reading 2026-12-06).
+- The recorded messages whose ids no server search finds, a digest or an id
+  holding a byte past 7-bit ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)), are indexed by a partial index
+  of `observed`, `observed_unsearchable`, on when the server received each and
+  the id, added by schema version 4. A read's sweep for those no declared
+  folder holds ([§AR-networks.4](AR-networks.md#4-mail)) walks that index from the read's first day and
+  looks each id up in `mail_index` by `Message-ID` and in `mail_gone`, so it
+  is one query whose cost follows those ids alone, never the size of the
+  record or of the mailbox (decided 2026-12-06).
 
-Source: reading 2026-12-05 and 2026-12-06; [§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none), [§AR-networks.4](AR-networks.md#4-mail), [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation).
+Source: reading 2026-12-05 and 2026-12-06; decided 2026-12-06 (owner-delegated): the gone mark of an id no search finds is rebuilt by a read that finished listing every declared folder, through one indexed query, so deleting the cache leaves no reply refused for good where a read can prove the message gone; [§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none), [§AR-networks.4](AR-networks.md#4-mail), [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation).
 
 ## 5. Quota, backup and purge
 

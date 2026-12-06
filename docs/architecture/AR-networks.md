@@ -303,9 +303,11 @@ A message gone from the server is never the newest, since no answer shows it
 ([§FS-record.6.3](../functional-spec/FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message)): the newest message is the last of those not
 known gone (reading 2026-12-07). A message is known gone once a read that
 finishes has dropped the last index row it had in any declared folder, a
-`UID FETCH` or a complete listing having proved each gone, and once a reply's
-header fetch searches every declared folder, finishing, and finds no copy; it
-is marked in `mail_gone`, a cache table ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)). A row put for it again, as when the message is restored,
+`UID FETCH` or a complete listing having proved each gone, once a reply's
+header fetch searches every declared folder, finishing, and finds no copy,
+and, where its id cannot be searched for, once a read that finishes has
+listed every declared folder and finds no row of it in any (below, decided
+2026-12-06); it is marked in `mail_gone`, a cache table ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)). A row put for it again, as when the message is restored,
 unmarks it; a row dropped for a new UIDVALIDITY proves nothing gone. A row the
 index still holds of a folder no scope reads any longer, as after the person
 took the folder out of the scope or renamed it, keeps nothing from being gone:
@@ -323,24 +325,63 @@ which settles it either way: once the row is gone and the message gone from
 the server, no later read finds a row of it to drop, so a read that does not
 finish leaves the mark to the next one that does rather than lose it
 (reading 2026-12-07).
+
+A drop is cache, though, and so is the mark: once the cache is deleted
+([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)), a message that left the server before then has no row for any
+read to drop, so no drop marks it again. Where its id can be searched for, a
+reply's header fetch finds it gone, at the cost of one search. Where it is a
+digest or an 8-bit id ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)), no search can, and every reply in
+its thread would be refused `cannot read the newest message's headers` for
+good. So the gone mark of such an id is a property of a read that finished
+listing every declared folder: that read marks gone every message the record
+holds of the account whose id cannot be searched for, that the server
+received at least a day after the scope's start date, or at any time where
+it has none, and that has no row in any declared folder and no mark yet
+(decided 2026-12-06). Such a listing puts a row for every message those
+folders hold that the server received on or after the start date, and `UID
+SEARCH SINCE` compares `INTERNALDATE`'s calendar day in whatever time zone
+the server keeps it, which the day's margin covers; so a message the read
+judges and holds no row of is in none of them. A message the server
+received before then is listed by no read: after the cache is deleted it may
+have no row and still be on the server, where completion cannot search for
+it, and marking it would have a reply answer the message before one still
+there, a send no later read undoes, where leaving it unmarked only refuses
+the reply, nothing sent. So such a message is marked only from a drop, and
+after the cache is deleted a reply whose newest message it is stays refused
+while it is the newest ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), decided 2026-12-06). The sweep
+marks as a drop does, in the same cache write: a row of a folder no scope
+reads any longer is dropped with the mark, and a row put for the message
+again unmarks it, so no mark stands beside a row a read found.
+`mail_dropped` keeps its role beside the sweep: it alone marks a message
+received too early for the sweep to judge that a read proved gone, and the
+ids that can be searched for stay on its path and the header fetch's, since
+for them a missing row proves nothing (decided 2026-12-06). The sweep costs
+one query a read: a partial index of `observed` holds the ids no search
+finds, by when the server received each ([§AR-store.4.1](AR-store.md#41-how-the-mail-index-and-the-people-written-to-are-read)), and each is looked
+up in `mail_index` by its `Message-ID`, so on a 100,000-message account a
+read with nothing to mark lists nothing more and writes nothing
+([§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs), decided 2026-12-06).
+
 A read marks any only once it has listed every folder of the account's mail
 scopes, incoming, Sent and archives alike, each scope's own `sent` among them
 (reading 2026-12-07). On an account whose scopes read
 different incoming folders, one scope's own folders cannot show a message that
 moved into a folder only another reads. So where a message whose row the read
-dropped has no row left in any declared folder and its scope does not read
-every one, the read lists the others too before it marks, as it lists its own
-and after its answer is made, so their messages join no answer of its scope's.
+dropped, or one the sweep judges, has no row left in any declared folder and
+its scope does not read every one, the read lists the others too before it
+marks, as it lists its own and after its answer is made, so their messages
+join no answer of its scope's.
 A message moved into one of them gets its row there and is not taken for gone,
 and one in none is marked, also one known by a digest or an 8-bit id, which no
 header search finds ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent)). So a reply in a thread whose newest
 message was deleted answers the message before it whichever scope read first
 since, also where no scope reads every folder ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), reading
-2026-12-07). Where every dropped message still has a row, the read lists
-nothing more. Where that listing does not finish, the read marks none and its
-answer stands, and the messages stay dropped for the next read that finishes,
-of any scope, to list the folders and mark. Until then a reply whose newest
-message is one of them has no row of it, and searches every declared folder,
+2026-12-07). Where every dropped message still has a row and the sweep judges
+none without one, the read lists nothing more (decided 2026-12-06). Where that
+listing does not finish, the read marks none and its answer stands, and the
+messages stay dropped, or unmarked, for the next read that finishes, of any
+scope, to list the folders and mark. Until then a reply whose newest message
+is one of them has no row of it, and searches every declared folder,
 finding the message or proving it gone, where its id can be searched for;
 where it is a digest or an 8-bit id, the reply is refused `cannot read the
 newest message's headers` until that next read has marked it
@@ -354,7 +395,18 @@ lists it before it marks any message gone (reading 2026-12-07).
 A search that finds no copy is not a fetch that does not finish: the actor
 marks the message gone and runs admission again, on the newest message still
 there. So a reply in a thread whose newest message was deleted answers the one
-before it, also after the cache is deleted, at the cost of one search.
+before it, also after the cache is deleted, at the cost of one search, or,
+where no search finds the message, once a read has finished
+(decided 2026-12-06).
+
+**Example.** Under the filtered scope that starts on 2026-11-05, Ana's "Still
+on?", sent on 2026-11-10 with no `Message-ID`, is deleted on the phone, and
+the next refresh drops its row and marks it gone. The cache is then deleted.
+A reply in `k1` is refused `cannot read the newest message's headers`, nothing
+sent: nothing says the message left, and no search can find its digest. The
+next refresh lists INBOX, Archive and Sent, holds no row of the digest in any,
+and marks it, as the server received it on or after 2026-11-06; the reply then
+answers "October plans?".
 
 The cost of steps 5 and 6 grows with the selected threads not retired, and
 nothing in Akoe caps it ([§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically)). The start date selects threads
@@ -609,7 +661,7 @@ all four messages.
 - **Trust.** A `ca_file`'s roots are added to the Mozilla roots, for IMAP and
   SMTP alike ([§FS-privacy.1.1](../functional-spec/FS-privacy.md#11-expiry-the-mail-connection-and-secrets-in-the-configuration)).
 
-Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; [§AR-networks.4](AR-networks.md#4-mail), [§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room), [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act), [§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act).
+Source: reading 2026-12-05, 2026-12-06 and 2026-12-07; decided 2026-12-06 (owner-delegated): a read that finished listing every declared folder marks gone the recorded messages no search finds and no row locates, within the days its listing covers, and `mail_dropped` stays for the rest, so a deleted cache leaves no reply refused for good where a read can prove the message gone, and none answers a message before one still there; [§AR-networks.4](AR-networks.md#4-mail), [§AR-store.4.1](AR-store.md#41-how-the-mail-index-and-the-people-written-to-are-read), [§FS-names.3.3](../functional-spec/FS-names.md#33-a-label-the-owner-applies-can-be-a-room), [§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-record.4.1](../functional-spec/FS-record.md#41-retirement-is-a-persons-act), [§FS-privacy.1](../functional-spec/FS-privacy.md#1-pairing-is-a-persons-act).
 
 ## 5. Slack, Discord and Matrix
 

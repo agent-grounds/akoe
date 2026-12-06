@@ -88,7 +88,7 @@ async fn a_message_moved_into_another_scopes_own_sent_is_not_marked_gone() {
 
 /// Ana's mail under an 8-bit `Message-ID`, and Bo's with none, known by a
 /// digest: no header search ever looks for either (§AR-networks.4.1).
-fn unsearchable() -> [Vec<u8>; 2] {
+pub(crate) fn unsearchable() -> [Vec<u8>; 2] {
     let ana = Mail::new()
         .id("<a2@m\u{fc}nchen.example.org>")
         .from("Ana <ana@m\u{fc}nchen.example.org>")
@@ -113,7 +113,7 @@ fn unsearchable() -> [Vec<u8>; 2] {
 /// An account whose two other scopes declare a `sent` of their own,
 /// `Sent/Sourcing` and `Sent/Sales`, so no scope reads every folder; its
 /// adapter, and the scope reading INBOX, Archive and Sent.
-fn three_sent(w: &World) -> (MailAdapter, akoe_model::Scope) {
+pub(crate) fn three_sent(w: &World) -> (MailAdapter, akoe_model::Scope) {
     w.imap.create("Sent/Sourcing", 12);
     w.imap.create("Sent/Sales", 13);
     let mut settings = w.settings();

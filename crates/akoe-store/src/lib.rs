@@ -38,6 +38,7 @@ mod schema;
 mod schema_v1;
 mod schema_v2;
 mod schema_v3;
+mod schema_v4;
 mod store;
 mod unit;
 

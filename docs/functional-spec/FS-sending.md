@@ -576,7 +576,18 @@ Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply
   `Message-ID` is 8-bit or missing, which no search finds, the reply is
   refused `cannot read the newest message's headers` until a later refresh
   has listed that folder, and from then on answers the message before
-  (reading 2026-12-07).
+  (reading 2026-12-07). So too after the cache is deleted
+  ([§FS-record.2.2](FS-record.md#22-record-and-cache)), which forgets that the mail was deleted: such a reply is
+  refused, nothing sent, until a refresh has finished, and from then on
+  answers the message before. A deleted mail the server received before the
+  source's start date, or on that day, is the exception, since no refresh
+  lists the days before it: once the cache is deleted, a reply whose newest
+  message it is stays refused while it is the newest, rather than risk
+  answering the message before a mail still on the server
+  (decided 2026-12-06). Ana's "Still on?", sent on 2026-11-10 with no
+  `Message-ID` under a source that starts on 2026-11-05, is deleted and the
+  cache deleted after; the reply is refused until the next refresh, then
+  answers "October plans?".
 - A mail moved to another folder the scope reads, as archiving it on the
   phone or `settle` moves it, is not deleted. A read that fails before it
   reaches that folder ([§FS-record.1.2](FS-record.md#12-the-read-is-the-observation)) does not change which message a reply
@@ -591,4 +602,4 @@ Source: V-A08, V-A16; settled 2026-10-13; reading where matters is silent: Reply
   `Re: [Growers] Order 12`; a reply after the owner's own post comes back
   from the list keeps the post's subject (reading 2026-12-07).
 
-Source: reading 2026-12-05 and 2026-12-07; [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would), [§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send), [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation), [§FS-record.6.1](FS-record.md#61-the-owners-own-messages-from-other-clients).
+Source: reading 2026-12-05 and 2026-12-07; decided 2026-12-06 (owner-delegated): a deleted cache must not leave a reply refused for good where a refresh can prove the mail gone, nor make one answer the message before a mail still there; [§FS-sending.11](FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would), [§FS-record.2.2](FS-record.md#22-record-and-cache), [§FS-interfaces.4.1](FS-interfaces.md#41-akoe-send), [§FS-record.6.3](FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-record.1.2](FS-record.md#12-the-read-is-the-observation), [§FS-record.6.1](FS-record.md#61-the-owners-own-messages-from-other-clients).
