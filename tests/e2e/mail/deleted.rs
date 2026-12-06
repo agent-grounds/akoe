@@ -165,14 +165,14 @@ fn a_reply_after_the_cache_is_deleted_still_passes_over_the_deleted_message() {
         &data,
         &["In-Reply-To: <t1@example.com>", "To: ana@example.com"],
     );
-    // INBOX, Sent and Archive each searched, none holding it.
+    // Sent, INBOX and Archive each searched, none holding it.
     assert_eq!(header_searches(&w, "<t2@example.com>"), 3);
 }
 
 #[test]
 fn a_header_search_that_does_not_finish_finds_nothing_gone() {
     // §FS-sending.11.1: "A mail reply whose newest message's headers Akoe cannot read is
-    // refused"; the search of Sent fails, so nothing is sent until a search finishes.
+    // refused"; INBOX's search fails after Sent's, so nothing is sent until one finishes.
     let (w, k1) = deleted_then_cache_deleted();
     w.peers.imap.fault(
         Fault::new(

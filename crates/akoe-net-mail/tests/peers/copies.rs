@@ -2,9 +2,13 @@
 //! owner's own message is reported from its copy in Sent, or else from a copy
 //! whose `From` is one of the owner's identities, never from a copy a list
 //! sent back under the same `Message-ID` with its `From` rewritten
-//! (§AR-networks.4.1, §FS-record.6.1).
+//! (§AR-networks.4.1, §FS-record.6.1). A reply's header fetch and a stale
+//! message's words read outside an observation pick the copy the same way
+//! (§AR-networks.4).
 
+use akoe_model::NativeId;
 use akoe_model::scope::MailSelection;
+use akoe_net::Sender;
 use akoe_net_fake::MemoryCache;
 use akoe_testkit::Mail;
 
@@ -103,4 +107,68 @@ async fn a_lists_copy_of_akoes_unshown_post_is_left_out() {
         .deliver("Sent", post(OWNER).build(), "2026-11-12T08:00:01Z");
     let o = observe(&w, &s, &mut cache).await.unwrap();
     assert_eq!(o.conversations[0].messages[0].author.as_str(), OWNER);
+}
+
+#[tokio::test]
+async fn the_header_and_words_fetch_read_the_copy_that_speaks_for_the_message() {
+    // §AR-networks.4.1: the owner's copy in Sent, else one From the owner, before the list's.
+    let id: NativeId = "<o9@example.org>".parse().unwrap();
+    for (folder, from) in [
+        ("Sent", "owner@example.org"),
+        ("Archive", "Owner <owner@example.org>"),
+    ] {
+        let w = World::new().await;
+        w.imap.deliver("INBOX", list_copy(), "2026-11-12T08:00:04Z");
+        w.imap
+            .deliver(folder, post(from).build(), "2026-11-12T08:00:01Z");
+        let mut sender = w.adapter().sender;
+        let h = sender.headers_of(&id).await.unwrap().expect("a copy");
+        assert_eq!(h.subject.as_deref(), Some("Seed swap Saturday"), "{folder}");
+        assert_eq!(h.from, ["owner@example.org"], "{folder}");
+        assert_eq!(h.message_id.as_ref(), Some(&id), "{folder}");
+        let words = sender.words_of(&id).await;
+        assert_eq!(
+            words.as_deref(),
+            Some("Bring your spare seed potatoes."),
+            "{folder}"
+        );
+        assert!(changes(&w.log()).is_empty(), "{folder}");
+    }
+}
+
+#[tokio::test]
+async fn the_header_fetch_reads_someone_elses_mail_from_its_first_copy_in_reading_order() {
+    // §AR-networks.4.1: no copy is the owner's, so the first in reading order, INBOX before
+    // the archive, speaks: Bo's own, not the list's copy filed in Archive.
+    let w = World::new().await;
+    let bo = |from: &str, subject: &str| {
+        Mail::new()
+            .id("<o12@example.com>")
+            .from(from)
+            .to("owner@example.org")
+            .cc("growers@lists.example.org")
+            .subject(subject)
+            .date("Tue, 01 Dec 2026 09:00:00 +0000")
+            .text("Ten crates.")
+            .build()
+    };
+    let back = bo(
+        "Bo via Growers <growers@lists.example.org>",
+        "[Growers] Order 12",
+    );
+    w.imap.deliver("Archive", back, "2026-12-01T09:00:03Z");
+    w.imap.deliver(
+        "INBOX",
+        bo("Bo <bo@example.com>", "Order 12"),
+        "2026-12-01T09:00:01Z",
+    );
+    let h = w
+        .adapter()
+        .sender
+        .headers_of(&"<o12@example.com>".parse().unwrap())
+        .await
+        .unwrap()
+        .expect("a copy");
+    assert_eq!(h.from, ["bo@example.com"]);
+    assert_eq!(h.subject.as_deref(), Some("Order 12"));
 }

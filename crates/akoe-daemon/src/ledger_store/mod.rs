@@ -22,10 +22,11 @@ use akoe_ledger::{
 };
 use akoe_model::mail::MailHeaders;
 use akoe_model::{
-    CalendarDate, CallerKey, ConversationKey, Generation, NativeId, OperationNumber, Room,
-    StreamId, Timestamp, UnitKey,
+    CalendarDate, CallerKey, ConversationKey, Generation, NativeId, OperationNumber, PersonId,
+    Room, StreamId, Timestamp, UnitKey,
 };
 use akoe_net::send::FollowUpKind;
+use akoe_net_mail::MailFolders;
 use akoe_store::{AliasOutcome, ConversationVenue, NewConversation, NewestMail, Store, Tx};
 
 pub use own::Cutting;
@@ -35,16 +36,30 @@ pub(crate) use own::{apply as apply_cut, load as load_stream};
 
 /// The message a reply in `key`'s merge set answers, Akoe's own unshown mail
 /// placed by the `Date` a read of its Sent copy will report, as the answer
-/// places it: the one call the ledger's headers and the actor's fetch both
-/// read, so they never answer different messages (§AR-networks.4,
-/// §AR-forge.2.1).
+/// places it, and its headers those of the copy a read reports it from,
+/// which `copies` picks: the one call the ledger's headers and the actor's
+/// fetch both read, so they never answer different messages (§AR-networks.4,
+/// §AR-networks.4.1, §AR-forge.2.1).
 pub(crate) fn newest_mail(
     tx: &Tx<'_>,
     key: ConversationKey,
+    copies: &Copies,
 ) -> akoe_store::Result<Option<NewestMail>> {
-    tx.newest_mail(key, &|frozen| {
-        akoe_net_mail::read_back(frozen).map(|b| b.when)
-    })
+    tx.newest_mail(
+        key,
+        &|frozen| akoe_net_mail::read_back(frozen).map(|b| b.when),
+        &|rows| akoe_net_mail::speaking_copy(rows, &copies.folders, &copies.owner),
+    )
+}
+
+/// Which copy of a mail held in more than one folder speaks for it, as a read
+/// reports it (§AR-networks.4.1).
+#[derive(Debug, Clone, Default)]
+pub struct Copies {
+    /// The folders the account's mail scopes read.
+    pub folders: MailFolders,
+    /// The owner's identities on the network.
+    pub owner: Vec<PersonId>,
 }
 
 /// What the store side needs of the account beyond its file.
@@ -56,6 +71,8 @@ pub struct AccountSide {
     /// How the account's streams are cut, for Akoe's own chat message; none
     /// on mail, whose threads are not cut (§AR-ledger.3).
     pub cutting: Option<Cutting>,
+    /// Which copy of a mail speaks for it, whose headers a reply answers.
+    pub copies: Copies,
 }
 
 /// An account's store, as the ledger opens transactions on it.
@@ -141,10 +158,12 @@ impl LedgerTx for LedgerDbTx<'_> {
         set: &[ConversationKey],
     ) -> Result<Option<MailHeaders>, StoreError> {
         match set.first() {
-            Some(key) => match newest_mail(&self.tx, *key).map_err(rows::fail)? {
-                Some(NewestMail::Headers(headers)) => Ok(Some(headers)),
-                Some(NewestMail::Unindexed(_)) | None => Ok(None),
-            },
+            Some(key) => {
+                match newest_mail(&self.tx, *key, &self.side.copies).map_err(rows::fail)? {
+                    Some(NewestMail::Headers(headers)) => Ok(Some(headers)),
+                    Some(NewestMail::Unindexed(_)) | None => Ok(None),
+                }
+            }
             None => Ok(None),
         }
     }

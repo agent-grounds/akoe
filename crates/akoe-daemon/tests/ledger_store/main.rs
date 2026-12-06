@@ -15,7 +15,7 @@ mod tasks;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use akoe_daemon::ledger_store::{AccountSide, LedgerDb, observe};
+use akoe_daemon::ledger_store::{AccountSide, Copies, LedgerDb, observe};
 use akoe_ledger::{
     Account, Admission, Answer, Asked, Clock, Filing, KillSwitch, LedgerError, LedgerStore,
     LedgerTx, NoKill, Request, admit_and_attempt,
@@ -27,6 +27,7 @@ use akoe_model::{AccountUuid, ConversationKey, Generation, NativeId, ReplyDescri
 use akoe_net::AdapterSet;
 use akoe_net::facts::NetworkFacts;
 use akoe_net_fake::FakeNetwork;
+use akoe_net_mail::MailFolders;
 use akoe_store::{ConversationVenue, NewConversation, NewMessage, Recorded, Store};
 
 /// The supplier every fixture thread hears from.
@@ -111,11 +112,20 @@ impl Harness {
         }
     }
 
-    /// `mail-me`, with label rooms spelled under its address.
+    /// `mail-me`, with label rooms spelled under its address, reading INBOX,
+    /// Archive and Sent.
     pub fn mail() -> Self {
         let side = AccountSide {
             mail_address: Some("owner@example.org".into()),
             cutting: None,
+            copies: Copies {
+                folders: MailFolders {
+                    incoming: vec!["INBOX".into()],
+                    sent: Some("Sent".into()),
+                    archives: vec!["Archive".into()],
+                },
+                owner: vec!["owner@example.org".parse().unwrap()],
+            },
         };
         Self::new(mail_me, side)
     }

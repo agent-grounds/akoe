@@ -185,6 +185,8 @@ pub fn mail_settings(
         trust,
         timeout: MAIL_STEP_TIMEOUT,
         folders: MailFolders::from_scopes(&scopes),
+        // Every scope carries the owner's identities on the network.
+        owner: scopes.first().map(|s| s.owner.clone()).unwrap_or_default(),
         server: if cfg.gmail {
             Server::Gmail
         } else {

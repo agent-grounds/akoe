@@ -10,6 +10,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use akoe_model::PersonId;
 use akoe_model::scope::{NetworkScope, Scope};
 
 /// How a connection is secured.
@@ -91,8 +92,8 @@ pub enum Server {
     Gmail,
 }
 
-/// The folders settle works in, from the account's declared scopes
-/// (§AR-networks.4).
+/// The folders settle works in, from the account's declared scopes, which are
+/// the folders its reads list (§AR-networks.4).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MailFolders {
     /// The incoming folders any scope reads.
@@ -106,6 +107,19 @@ pub struct MailFolders {
 }
 
 impl MailFolders {
+    /// The folders in the order a read lists them: the incoming ones as
+    /// declared, the archives, then Sent, each once (§AR-networks.4 step 2).
+    pub fn reading_order(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        let all = self.incoming.iter().chain(&self.archives).chain(&self.sent);
+        for f in all {
+            if !out.contains(&f.as_str()) {
+                out.push(f);
+            }
+        }
+        out
+    }
+
     /// The folders every mail scope of an account reads, in order.
     pub fn from_scopes(scopes: &[Scope]) -> Self {
         let mut out = Self::default();
@@ -142,6 +156,9 @@ pub struct MailSettings {
     pub timeout: Duration,
     /// The folders settle works in.
     pub folders: MailFolders,
+    /// The owner's identities, whose copy of a message speaks for it where
+    /// it is read outside an observation (§AR-networks.4.1).
+    pub owner: Vec<PersonId>,
     /// The kind of server.
     pub server: Server,
     /// The name the client gives in `EHLO`.
@@ -194,5 +211,8 @@ mod tests {
         assert_eq!(f.incoming, vec!["INBOX", "Suppliers"]);
         assert_eq!(f.archives, vec!["Archive", "Archive/Sourcing"]);
         assert_eq!(f.sent.as_deref(), Some("Sent"));
+        // §AR-networks.4 step 2: incoming, the archives, then Sent.
+        let order = ["INBOX", "Suppliers", "Archive", "Archive/Sourcing", "Sent"];
+        assert_eq!(f.reading_order(), order);
     }
 }

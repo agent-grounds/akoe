@@ -3,14 +3,15 @@
 //! its author, a subject tag and a footer. The owner's mail is captured from
 //! Sent, so the list's copy never makes it someone else's (§FS-record.6.1),
 //! and Akoe's own reads the same before the list's copy is read and after
-//! (§FS-interfaces.3.4, §FS-interfaces.3.4.1).
+//! (§FS-interfaces.3.4, §FS-interfaces.3.4.1). A reply answers the copy the
+//! thread shows, never the list's (§FS-sending.11.1).
 
 use akoe_testkit::imap::{Action, Fault};
 use akoe_testkit::{ImapConfig, Mail};
 use serde_json::Value;
 
 use super::own::{eventually, identities};
-use super::world::{ALL_DELIVERED, World, descriptor, find, from_now, messages_of};
+use super::world::{ALL_DELIVERED, OWNER, World, descriptor, find, from_now, messages_of};
 
 const LIST: &str = "growers@lists.example.org";
 
@@ -23,13 +24,36 @@ fn mine(c: &Value) -> Vec<bool> {
 
 /// The `Message-ID` of the mail Akoe submitted last.
 fn submitted_id(w: &World) -> String {
-    let sent = w.peers.smtp.submissions();
-    let data = String::from_utf8_lossy(&sent.last().unwrap().data).into_owned();
-    data.lines()
+    submitted(w)
+        .lines()
         .find_map(|l| l.strip_prefix("Message-ID: "))
         .expect("the mail carries its Message-ID")
         .trim()
         .to_owned()
+}
+
+/// The mail Akoe submitted last.
+fn submitted(w: &World) -> String {
+    let sent = w.peers.smtp.submissions();
+    String::from_utf8_lossy(&sent.last().unwrap().data).into_owned()
+}
+
+/// The header lines of mail `data` that start with `name`.
+fn header_lines<'a>(data: &'a str, name: &str) -> Vec<&'a str> {
+    let head = data.split("\r\n\r\n").next().unwrap_or_default();
+    head.lines().filter(|l| l.starts_with(name)).collect()
+}
+
+/// `akoe-forge reply` of `text` on `conversation`, which must be accepted;
+/// the mail submitted.
+fn accepted_reply(w: &World, conversation: &Value, text: &str) -> String {
+    let (code, answer) = w.reply(&descriptor(conversation), text);
+    assert_eq!(
+        (code, &answer["status"]),
+        (0, &Value::from("accepted")),
+        "{answer}"
+    );
+    submitted(w)
 }
 
 /// The list's copy of the owner's mail `id`, its `From` rewritten.
@@ -175,4 +199,90 @@ fn akoes_reply_sent_back_by_the_list_before_its_sent_copy_is_filed_reads_the_sam
     assert_eq!(mine(read), [false, true], "{read:#}");
     assert_eq!(identities(read), identities(&k1));
     assert_eq!(read["updated_at"], k1["updated_at"]);
+}
+
+#[test]
+fn a_reply_answers_bos_own_copy_not_the_lists_copy_in_another_folder() {
+    // §FS-sending.11.1: a message held twice "is answered as the answer shows it"; Bo's
+    // direct copy is in INBOX, the list's in Archive, which the index lists first.
+    let w = World::started();
+    let bo = Mail::new()
+        .id("<o12@example.com>")
+        .from("Bo <bo@example.com>")
+        .to(OWNER)
+        .cc(LIST)
+        .subject("Order 12")
+        .date("Tue, 01 Dec 2026 09:00:00 +0000")
+        .text("Ten crates.");
+    let back = Mail::new()
+        .id("<o12@example.com>")
+        .from(&format!("Bo via Growers <{LIST}>"))
+        .to(OWNER)
+        .cc(LIST)
+        .subject("[Growers] Order 12")
+        .header("List-Post", &format!("<mailto:{LIST}>"))
+        .date("Tue, 01 Dec 2026 09:00:00 +0000")
+        .text("Ten crates.\n-- \nGrowers list footer");
+    w.deliver("INBOX", &bo, "2026-12-01T09:00:01Z");
+    w.deliver("Archive", &back, "2026-12-01T09:00:03Z");
+    let k1 = find(&w.refresh(), "k1").clone();
+    let shown = messages_of(&k1);
+    assert_eq!(shown.len(), 1, "{k1:#}");
+    assert_eq!(shown[0]["author"], "bo@example.com", "{k1:#}");
+    assert_eq!(k1["title"], "Order 12", "{k1:#}");
+    let data = accepted_reply(&w, &k1, "Twelve, please.");
+    assert_eq!(
+        header_lines(&data, "To: "),
+        ["To: bo@example.com"],
+        "{data}"
+    );
+    assert_eq!(
+        header_lines(&data, "Cc: "),
+        [format!("Cc: {LIST}")],
+        "{data}"
+    );
+    assert_eq!(
+        header_lines(&data, "Subject: "),
+        ["Subject: Re: Order 12"],
+        "{data}"
+    );
+}
+
+#[test]
+fn a_reply_after_akoes_post_comes_back_from_the_list_keeps_the_posts_subject() {
+    // §FS-sending.11.1: the newest message is the owner's own, so the reply goes to its To,
+    // with "the newest message's subject" (§FS-sending.11), not the list copy's tag.
+    let mut w = World::with(ImapConfig::default(), ALL_DELIVERED);
+    w.d.start().unwrap();
+    let post = ["--to", LIST, "--subject", "Seed swap Saturday"];
+    let (code, sent) = w.send("seed-swap", "Bring your spare seed potatoes.", &post);
+    assert_eq!(code, 0, "{sent}");
+    eventually("the Sent copy", || {
+        w.peers
+            .imap
+            .folder("Sent")
+            .is_some_and(|f| !f.messages.is_empty())
+    });
+    w.refresh();
+    let id = submitted_id(&w);
+    let back = list_copy(&id, "Seed swap Saturday", "Bring your spare seed potatoes.");
+    w.deliver("INBOX", &back, &from_now(2));
+    let k1 = find(&w.refresh(), "k1").clone();
+    assert_eq!(mine(&k1), [true], "{k1:#}");
+    assert_eq!(k1["title"], "Seed swap Saturday", "{k1:#}");
+    let data = accepted_reply(&w, &k1, "And bring labels.");
+    assert_eq!(
+        header_lines(&data, "To: "),
+        [format!("To: {LIST}")],
+        "{data}"
+    );
+    assert_eq!(
+        header_lines(&data, "Subject: "),
+        ["Subject: Re: Seed swap Saturday"],
+        "{data}"
+    );
+    assert_eq!(
+        header_lines(&data, "In-Reply-To: "),
+        [format!("In-Reply-To: {id}")]
+    );
 }

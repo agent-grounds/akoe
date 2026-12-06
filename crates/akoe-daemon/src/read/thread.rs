@@ -68,7 +68,7 @@ pub async fn on_actor(ctx: &mut AccountCtx, req: ThreadRequest) -> Result<Thread
         uuid: tx.account().map_err(failed)?.uuid,
         owner: &owner,
         from,
-        sent: akoe_net_mail::MailFolders::from_scopes(&ctx.config.scopes()).sent,
+        folders: akoe_net_mail::MailFolders::from_scopes(&ctx.config.scopes()),
         descriptors: facts.can_send,
         provenance: true,
     };

@@ -8,7 +8,7 @@
 //! (§AR-ledger.1). Each write stamps the observation sequence its fact needs,
 //! so `wait` and the Stale step see it (§AR-rpc.2, §AR-ledger.2 step 5).
 
-use akoe_model::mail::MailHeaders;
+use akoe_model::mail::{MailHeaders, MailIndexRow};
 use akoe_model::payload::Identity;
 use akoe_model::{
     ConversationKey, Generation, NativeId, OperationNumber, Timestamp, UnitKey, UnitOrdinal,
@@ -258,13 +258,17 @@ impl Tx<'_> {
     /// frozen bytes carry, as `date_of` reads it, or else by its acceptance
     /// time. Its headers come from the mail index, or from that operation's
     /// frozen bytes; where the index lacks the newest message's row, its
-    /// native id, whose headers the actor fetches (§AR-networks.4). The
-    /// ledger and the actor both ask this one call, so the headers fetched
-    /// are always the newest message's.
+    /// native id, whose headers the actor fetches (§AR-networks.4). Of its
+    /// rows, the one `speaks` picks gives them: the copy a read reports the
+    /// message from, so a list's copy in another folder never addresses the
+    /// reply; where it picks none, the actor fetches too (§AR-networks.4.1).
+    /// The ledger and the actor both ask this one call, so the headers
+    /// fetched are always the newest message's.
     pub fn newest_mail(
         &self,
         key: ConversationKey,
         date_of: &dyn Fn(&[u8]) -> Option<Timestamp>,
+        speaks: &dyn Fn(&[MailIndexRow]) -> Option<&MailIndexRow>,
     ) -> Result<Option<NewestMail>> {
         let mut observed: Option<MemberRecord> = None;
         for m in self.messages_of(key)? {
@@ -301,12 +305,11 @@ impl Tx<'_> {
         let Some(m) = observed else {
             return Ok(None);
         };
-        Ok(Some(
-            match self.mail_rows_of(&m.native_id)?.into_iter().next() {
-                Some(row) => NewestMail::Headers(row.headers),
-                None => NewestMail::Unindexed(m.native_id),
-            },
-        ))
+        let rows = self.mail_rows_of(&m.native_id)?;
+        Ok(Some(match speaks(&rows) {
+            Some(row) => NewestMail::Headers(row.headers.clone()),
+            None => NewestMail::Unindexed(m.native_id),
+        }))
     }
 
     fn seq_if(&self, stamp: bool) -> Result<Option<i64>> {

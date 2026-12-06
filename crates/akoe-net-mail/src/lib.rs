@@ -68,19 +68,27 @@ pub fn read_back(frozen: &[u8]) -> Option<ReadBack> {
     })
 }
 
-/// The copy of a message that speaks for it, as a read reports it: its copy in
-/// the Sent folder `sent`, then one whose `From` is one of `owner`'s
-/// identities, then the first of `rows` (§AR-networks.4.1).
+/// The copy of a message that speaks for it, as a read reports it, of its
+/// `rows` in the folders the reads list, `folders`: its copy in Sent, then one
+/// whose `From` is one of `owner`'s identities, then the first in reading
+/// order, the incoming folders as declared, the archives, then Sent; none
+/// where no row is in a folder read (§AR-networks.4.1).
 pub fn speaking_copy<'a>(
     rows: &'a [MailIndexRow],
-    sent: Option<&str>,
+    folders: &MailFolders,
     owner: &[PersonId],
 ) -> Option<&'a MailIndexRow> {
     let owner: Vec<String> = owner.iter().map(|o| o.as_str().to_lowercase()).collect();
-    rows.iter().min_by_key(|r| {
-        let in_sent = sent == Some(r.location.folder.as_str());
-        headers::own_rank(r, in_sent, &owner)
-    })
+    let order = folders.reading_order();
+    rows.iter()
+        .filter_map(|r| {
+            let folder = r.location.folder.as_str();
+            let place = order.iter().position(|f| *f == folder)?;
+            let in_sent = folders.sent.as_deref() == Some(folder);
+            Some((headers::own_rank(r, in_sent, &owner), place, r))
+        })
+        .min_by_key(|(rank, place, _)| (*rank, *place))
+        .map(|(_, _, r)| r)
 }
 
 /// What the adapter last learned of the server's `MOVE`: 0 while unknown.
@@ -247,7 +255,8 @@ impl Settler for MailSettler {
 
 #[cfg(test)]
 mod tests {
-    use super::read_back;
+    use super::{MailFolders, read_back, speaking_copy};
+    use akoe_model::mail::{MailHeaders, MailIndexRow, MailLocation};
 
     #[test]
     fn read_back_gives_the_date_and_the_words_a_read_of_the_sent_copy_gives() {
@@ -259,5 +268,50 @@ mod tests {
         assert_eq!(back.when.to_string(), "2026-12-01T10:00:07Z");
         assert_eq!(back.words, "Ten crates.\r\nThe usual place.\r\n");
         assert_eq!(read_back(b"not a mail"), None);
+    }
+
+    #[test]
+    fn the_copy_that_speaks_is_sent_then_the_owners_then_the_first_in_reading_order() {
+        // §AR-networks.4.1: "a copy in Sent, then one whose From is one of the owner's
+        // identities, and only then the rest in reading order"; a folder no read lists
+        // holds no copy that speaks.
+        let row = |folder: &str, from: &str| MailIndexRow {
+            location: MailLocation {
+                folder: folder.into(),
+                uidvalidity: 7,
+                uid: 1,
+            },
+            headers: MailHeaders {
+                from: vec![from.into()],
+                ..MailHeaders::default()
+            },
+            bcc: Vec::new(),
+            date: None,
+            internal_date: "2026-12-01T09:00:00Z".parse().unwrap(),
+            size: 1,
+            flags: Vec::new(),
+            bulk: false,
+            list_post: None,
+        };
+        let folders = MailFolders {
+            incoming: vec!["INBOX".into(), "Lists".into()],
+            sent: Some("Sent".into()),
+            archives: vec!["Archive".into()],
+        };
+        let owner = ["Owner@example.org".parse().unwrap()];
+        let list = "growers@lists.example.org";
+        let speaks = |rows: &[MailIndexRow]| {
+            speaking_copy(rows, &folders, &owner).map(|r| r.location.folder.clone())
+        };
+        let sent = [row("Archive", list), row("INBOX", list), row("Sent", list)];
+        assert_eq!(speaks(&sent).as_deref(), Some("Sent"));
+        let own = [row("Archive", "owner@example.org"), row("INBOX", list)];
+        assert_eq!(speaks(&own).as_deref(), Some("Archive"));
+        // The index lists Archive first; a read lists INBOX, then Lists, first.
+        let bo = [row("Archive", "bo@example.com"), row("Lists", list)];
+        assert_eq!(speaks(&bo).as_deref(), Some("Lists"));
+        let gone = [row("Old", "owner@example.org"), row("Archive", list)];
+        assert_eq!(speaks(&gone).as_deref(), Some("Archive"));
+        assert_eq!(speaks(&[row("Old", "owner@example.org")]), None);
     }
 }

@@ -265,10 +265,12 @@ inline part its HTML draws by `Content-ID`.
 
 A mail reply is rendered from the mail index: the newest message's `Subject`,
 `From`, `Reply-To`, `To`, `Cc`, `Message-ID` and `References`
-([§FS-sending.11](../functional-spec/FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)). Where the newest message is an accepted operation of Akoe's own
-that no read has shown yet, as while its Sent filing is still owed, they are
-taken from that operation's frozen bytes. The newest message is the last by
-its place in the thread ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent)), so Akoe's own mail, shown or not,
+([§FS-sending.11](../functional-spec/FS-sending.md#11-a-mail-reply-is-addressed-and-filed-as-a-mail-client-would)), read from the copy that speaks for it where the index holds
+more than one, of those in the folders the account's mail scopes read
+([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent), reading 2026-12-07). Where the newest message is an
+accepted operation of Akoe's own that no read has shown yet, as while its Sent
+filing is still owed, they are taken from that operation's frozen bytes. The
+newest message is the last by its place in the thread ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent)), so Akoe's own mail, shown or not,
 goes by its `Date` and a late-filed Sent copy is not the newest for its
 `INTERNALDATE`; the message whose headers the actor fetches is the one
 admission found newest (reading 2026-12-06). Where the index lacks the newest
@@ -491,7 +493,14 @@ all four messages.
   DMARC sends the owner's post back under the same `Message-ID`, with the list
   as its author, a subject tag and a footer. So the owner's post stays
   `mine`, and Akoe's own reads its frozen bytes before the list's copy is read
-  and after ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07). Where such a copy is all the
+  and after ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07). A reply is rendered from that
+  copy's index row too, never from the first the index lists, and the header
+  fetch where the index lacks the row picks the same copy: it searches Sent
+  first, then the rest in reading order, and takes the first copy whose
+  `From` is one of the owner's identities, or else the first found. So a
+  reply to Bo's mail whose list copy sits in Archive goes to Bo, and one
+  after the owner's post comes back from the list keeps the post's subject
+  ([§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message), reading 2026-12-07). Where the list's copy is all the
   server holds of Akoe's own accepted message that no read has shown yet, as
   while a Sent filing that failed waits on its next pass, the copy does not
   speak for it either: the read leaves the message out, and the answer goes

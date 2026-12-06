@@ -13,7 +13,6 @@
 use std::collections::BTreeMap;
 
 use akoe_model::diagnosis::CannotVouch;
-use akoe_model::scope::NetworkScope;
 use akoe_model::{ConversationKey, Scope};
 use akoe_net::lease::{LeaseStatus, MonoTime};
 use akoe_rpc::answer_read::MessagesAnswer;
@@ -133,10 +132,7 @@ pub fn units(
         uuid: tx.account().map_err(failed)?.uuid,
         owner: &owner,
         from,
-        sent: match &scope.network {
-            NetworkScope::Mail(m) => m.sent.clone(),
-            NetworkScope::Chat(_) => None,
-        },
+        folders: akoe_net_mail::MailFolders::from_scopes(&ctx.config.scopes()),
         descriptors: facts.can_send && ctx.config.replies,
         provenance: false,
     };
