@@ -245,6 +245,7 @@ impl LedgerTx for MemoryTx<'_> {
         if self.work.operations.insert(op.number, op.clone()).is_some() {
             return Err(StoreError(format!("operation {} exists", op.number)));
         }
+        self.work.record_bytes += self.work.row_bytes;
         Ok(())
     }
 

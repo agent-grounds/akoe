@@ -1,7 +1,8 @@
 //! Admission: one transaction in the account's actor, testing in order —
 //! lookup, restored, vouch, blocked, stale, used generation, allowed and
 //! quota — and admitting only once every test has passed (§AR-ledger.2,
-//! §FS-sending.5).
+//! §FS-sending.5). The insert is held to the quota again before the commit,
+//! since it grows the record (§AR-store.5.1).
 //!
 //! The lookup comes before every refusal, so a request the ledger already
 //! holds is answered as recorded whatever would refuse a new one. A refusal

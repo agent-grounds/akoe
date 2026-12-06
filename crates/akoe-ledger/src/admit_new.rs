@@ -7,7 +7,13 @@
 //! found `rejected` or found `not-sent` goes into the conversation the key's
 //! first operation created, and its own `Message-ID` joins its aliases. A chat
 //! send creates the contact's or group's stream where Akoe has none.
+//!
+//! The insert grows the record, and the Admit commit is none of the commits
+//! the quota exempts, so a record the inserted operation takes past the quota
+//! is refused naming it, the transaction dropped and nothing sent; one left at
+//! the quota exactly is admitted (§AR-store.5.1, §FS-record.4.3.1).
 
+use akoe_model::diagnosis::Refusal;
 use akoe_model::payload::{Identity, Payload};
 use akoe_model::{OperationKind, OperationState, Timestamp};
 use akoe_net::Sender;
@@ -106,6 +112,12 @@ pub(super) fn admit_new<T: LedgerTx>(
         outcome_at: None,
     };
     tx.insert_operation(&record)?;
+    if let Some(quota) = account.quota
+        && tx.record_bytes()? > quota
+    {
+        let refusal = Refusal::QuotaFull { bytes: quota };
+        return Ok(Admission::Refused(Refused::new(refusal, known)));
+    }
     Ok(Admission::Admitted {
         number,
         conversation,

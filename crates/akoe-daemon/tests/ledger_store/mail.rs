@@ -140,6 +140,37 @@ async fn a_refusal_and_a_missing_header_write_nothing() {
     );
 }
 
+/// The Admit commit is held to the quota on the file itself (§AR-store.5.1):
+/// with the quota one byte above the record, which is not full and not on a
+/// page boundary, a 10 KB reply passes the Allowed step, but the pages its
+/// operation adds would pass the quota. The transaction is rolled back, the
+/// refusal names the quota, and nothing reaches the network.
+#[tokio::test]
+async fn an_admission_that_would_pass_the_quota_is_rolled_back() {
+    let mut h = Harness::mail();
+    let key = h.thread(&["<a1@supplier.example.org>"], true);
+    let bytes = h.store.record_bytes().unwrap();
+    let before = h.sequence();
+    h.account.quota = Some(bytes + 1);
+    let long = "Ten crates of seed potatoes, please. ".repeat(280);
+    let request = reply(&h, key, 1, &long);
+    assert_eq!(
+        refused(h.press(&request).await),
+        format!("record quota {} bytes reached", bytes + 1)
+    );
+    assert_eq!(h.store.record_bytes().unwrap(), bytes);
+    assert_eq!(h.sequence(), before);
+    assert!(
+        h.store
+            .read()
+            .unwrap()
+            .operation(OperationNumber(1))
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(h.net.submissions().len(), 0);
+}
+
 /// The disagreeing case, decided for the ledger (§AR-ledger.5.1): Akoe's own
 /// mail read back from Sent after the mark and before its outcome is recorded
 /// is that message's first observation, so the read advances the thread and
