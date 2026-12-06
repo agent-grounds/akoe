@@ -132,7 +132,9 @@ generation advances, and nothing leaves the answer.
 - The cache a reader is given also answers what the mail scope's selection
   reads from the record: the conversation a native id belongs to, the threads
   already selected, and the people the owner has written to ([§AR-networks.4](AR-networks.md#4-mail),
-  [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)).
+  [§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)), and the native ids of Akoe's own accepted
+  messages no read has shown yet, whose list copy speaks for none of them
+  ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent), reading 2026-12-07).
 - `Sender` also has `share`, a second sender the actor hands an attempt or a
   follow-up pass so that `render` stays reachable meanwhile ([§AR-ledger.3.1](AR-ledger.md#31-what-the-attempt-records-where-the-protocol-is-silent)),
   or none where the adapter cannot share; `headers_of`, which reads a
@@ -489,7 +491,13 @@ all four messages.
   DMARC sends the owner's post back under the same `Message-ID`, with the list
   as its author, a subject tag and a footer. So the owner's post stays
   `mine`, and Akoe's own reads its frozen bytes before the list's copy is read
-  and after ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07).
+  and after ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent), reading 2026-12-07). Where such a copy is all the
+  server holds of Akoe's own accepted message that no read has shown yet, as
+  while a Sent filing that failed waits on its next pass, the copy does not
+  speak for it either: the read leaves the message out, and the answer goes
+  on showing it from its frozen bytes until its copy in Sent is read, so the
+  order the two copies arrive in changes neither its author, nor its words,
+  nor `mine` (reading 2026-12-07).
 - **Labels.** A Gmail label is written into the `UID STORE` command line as a
   quoted string, which carries no CR or LF, so rendering refuses a label
   holding any control character, and a label follow-up never writes one

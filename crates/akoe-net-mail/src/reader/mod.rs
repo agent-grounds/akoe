@@ -63,6 +63,9 @@ pub(crate) struct Read<'a> {
     /// The `Message-ID`s of the rows this read dropped, marked gone where no
     /// row is left once it finishes.
     pub(crate) dropped: BTreeSet<NativeId>,
+    /// Akoe's own messages present only as a copy no owner's copy speaks
+    /// for, such as a list's, which the read leaves out (§AR-networks.4.1).
+    pub(crate) withheld: BTreeSet<NativeId>,
 }
 
 /// The threads step 4 chose, each named by one of its ids.
@@ -116,6 +119,7 @@ pub(crate) async fn observe(
         on_or_after: BTreeSet::new(),
         threads: Threads::default(),
         dropped: BTreeSet::new(),
+        withheld: BTreeSet::new(),
     };
     let observation = read.run().await?;
     imap.logout().await;
@@ -127,6 +131,7 @@ impl Read<'_> {
         self.list().await?;
         let plan = self.plan()?;
         self.complete(&plan).await?;
+        self.withhold()?;
         let bodies = self.bodies(&plan).await?;
         let observation = self.report(&plan, &bodies)?;
         // Only now is every declared folder listed, so a moved message has

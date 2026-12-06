@@ -5,9 +5,10 @@
 //! (§AR-networks.4.1, §FS-record.6.1).
 
 use akoe_model::scope::MailSelection;
+use akoe_net_fake::MemoryCache;
 use akoe_testkit::Mail;
 
-use crate::common::{World, changes, observe_fresh, scope};
+use crate::common::{OWNER, World, changes, observe, observe_fresh, scope};
 
 /// The owner's post to the growers' list, as the owner's client wrote it.
 fn post(from: &str) -> Mail {
@@ -75,4 +76,31 @@ async fn the_owners_post_is_read_from_its_own_copy_not_the_lists() {
         assert_eq!(read, 1, "{folder}: the own copy alone is read: {bodies:?}");
         assert!(changes(&w.log()).is_empty(), "{folder}");
     }
+}
+
+/// Akoe's own accepted post, its Sent filing not yet done: the list's copy is
+/// all the server holds, and it never speaks for the post, which is left out
+/// of the read so the answer goes on showing it from its frozen bytes; a
+/// list's copy of a post Akoe did not send, or one a read already showed, is
+/// read as before (§AR-networks.4.1).
+#[tokio::test]
+async fn a_lists_copy_of_akoes_unshown_post_is_left_out() {
+    let w = World::new().await;
+    w.imap.deliver("INBOX", list_copy(), "2026-11-12T08:00:04Z");
+    let s = scope(None, MailSelection::AllDelivered);
+    let mut cache = MemoryCache::default();
+    let o = observe(&w, &s, &mut cache).await.unwrap();
+    assert_eq!(o.conversations.len(), 1, "not Akoe's own: read");
+    cache
+        .own_unshown
+        .insert("<o9@example.org>".parse().unwrap());
+    let o = observe(&w, &s, &mut cache).await.unwrap();
+    assert!(o.conversations.is_empty(), "{:?}", o.conversations);
+    let bodies = w.log().starting("UID FETCH");
+    let read = bodies.iter().filter(|l| l.contains("BODY.PEEK[])")).count();
+    assert_eq!(read, 1, "the first read's alone: {bodies:?}");
+    w.imap
+        .deliver("Sent", post(OWNER).build(), "2026-11-12T08:00:01Z");
+    let o = observe(&w, &s, &mut cache).await.unwrap();
+    assert_eq!(o.conversations[0].messages[0].author.as_str(), OWNER);
 }

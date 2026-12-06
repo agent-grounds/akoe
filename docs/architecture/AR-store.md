@@ -322,6 +322,10 @@ because the ids, aliases, units, memberships and generations are in the record.
   `Cc` and `Bcc` of its frozen bytes, in lower case, by a small header parser.
   Which folder is Sent, whose index rows count, the caller names
   ([§FS-record.7.2](../functional-spec/FS-record.md#72-the-mail-scope-offered-at-activation)).
+- The native ids of Akoe's own messages no read has shown are those of the
+  operations recorded `accepted` that no `observed` row is correlated with,
+  across the account, the ones a mail answer shows from their frozen bytes
+  ([§AR-networks.4.1](AR-networks.md#41-what-the-mail-adapter-decides-where-the-steps-are-silent), reading 2026-12-07).
 - The threads already selected that the reader is given list, for each, the
   set's aliases and its observed native ids, so a Gmail thread id may stand
   among them though it is no `Message-ID`.

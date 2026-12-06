@@ -12,7 +12,10 @@
 //! copy, the owner's own first: its copy in Sent, else one whose `From` is one
 //! of the owner's identities, so a list's copy of the owner's post, sent back
 //! under the same `Message-ID` with its `From` rewritten, never speaks for it
-//! (§AR-networks.4.1, §FS-record.6.1).
+//! (§AR-networks.4.1, §FS-record.6.1). Where such a copy is all there is of
+//! Akoe's own accepted message, as while its Sent filing waits on its next
+//! pass, the message is left out, and the answer goes on showing its frozen
+//! bytes.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -34,6 +37,9 @@ const BODY_CHUNK: usize = 20;
 
 /// The author of a message with no usable `From`, which names no one (§FS-names.4.4.1).
 const NO_FROM: &str = "(no-from)";
+
+/// The rank of a copy neither in Sent nor `From` the owner ([`own_rank`]).
+const OTHERS: u8 = 2;
 
 enum Kind {
     Live,
@@ -82,6 +88,28 @@ impl Read<'_> {
         }
     }
 
+    /// Leaves out Akoe's own messages no read has shown whose every present
+    /// copy is neither in Sent nor `From` the owner: a list's copy of one,
+    /// read before its Sent filing, never speaks for it, so its author, words
+    /// and `mine` stay its frozen bytes' until the owner's copy is read
+    /// (§AR-networks.4.1).
+    pub(crate) fn withhold(&mut self) -> Result<(), ReadFailure> {
+        let ranking = self.ranking();
+        let mut best: BTreeMap<NativeId, u8> = BTreeMap::new();
+        for row in self.present.values() {
+            let rank = ranking.key(row).0;
+            let b = best.entry(native_id(row)).or_insert(rank);
+            *b = (*b).min(rank);
+        }
+        best.retain(|_, rank| *rank == OTHERS);
+        if best.is_empty() {
+            return Ok(());
+        }
+        let own = self.cache.own_unshown().map_err(store_failed)?;
+        self.withheld = best.into_keys().filter(|id| own.contains(id)).collect();
+        Ok(())
+    }
+
     /// Every present copy of each message of the live threads, the one that
     /// speaks for it first.
     fn copies(&mut self, live: &BTreeSet<usize>) -> BTreeMap<NativeId, VecDeque<MailLocation>> {
@@ -91,6 +119,9 @@ impl Read<'_> {
         let mut copies: BTreeMap<NativeId, VecDeque<MailLocation>> = BTreeMap::new();
         for row in rows {
             let id = native_id(&row);
+            if self.withheld.contains(&id) {
+                continue;
+            }
             if self.threads.root(&id).is_some_and(|r| live.contains(&r)) {
                 copies.entry(id).or_default().push_back(row.location);
             }
@@ -194,6 +225,9 @@ impl Read<'_> {
         present.sort_by_key(|r| ranking.key(r));
         for row in present {
             let id = native_id(&row);
+            if self.withheld.contains(&id) {
+                continue;
+            }
             if let Some(r) = self.threads.root(&id) {
                 rows_by_root
                     .entry(r)

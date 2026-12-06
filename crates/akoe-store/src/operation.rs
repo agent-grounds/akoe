@@ -6,6 +6,8 @@
 //! After a purge an operation keeps its identity hash, so an identical request
 //! is still found, and loses its payload and frozen bytes (§AR-store.5).
 
+use std::collections::BTreeSet;
+
 use akoe_model::payload::{IdentityHash, Payload};
 use akoe_model::{
     CallerKey, ConversationKey, Finding, Generation, NativeId, OperationKind, OperationNumber,
@@ -183,6 +185,23 @@ impl Tx<'_> {
             self.set_list(key)?
         );
         self.operations_where(&clause, [])
+    }
+
+    /// The native ids of the accepted operations no observed message is
+    /// correlated with yet, in every conversation of the account: Akoe's own
+    /// messages no read has shown, whose list copy a read leaves out
+    /// (§AR-networks.4.1).
+    pub fn accepted_unshown_ids(&self) -> Result<BTreeSet<NativeId>> {
+        let mut st = self.conn().prepare_cached(
+            "SELECT native_id FROM operation
+             WHERE state = 'accepted' AND native_id IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM observed o WHERE o.operation = number)",
+        )?;
+        let ids = st
+            .query_map([], |r| r.get::<_, S<NativeId>>(0))?
+            .map(|r| r.map(|s| s.0))
+            .collect::<rusqlite::Result<BTreeSet<NativeId>>>()?;
+        Ok(ids)
     }
 
     pub(crate) fn operations_where(

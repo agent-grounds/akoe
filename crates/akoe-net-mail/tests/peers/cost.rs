@@ -62,6 +62,9 @@ impl ReadCache for Counting {
     fn written_to(&mut self) -> Result<BTreeSet<String>, CacheError> {
         self.inner.written_to()
     }
+    fn own_unshown(&mut self) -> Result<BTreeSet<NativeId>, CacheError> {
+        self.inner.own_unshown()
+    }
 }
 
 #[tokio::test]

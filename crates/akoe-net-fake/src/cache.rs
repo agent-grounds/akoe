@@ -27,6 +27,8 @@ pub struct MemoryCache {
     pub written_to: BTreeSet<String>,
     /// The messages marked gone from every folder.
     pub gone: BTreeSet<NativeId>,
+    /// The native ids of Akoe's own accepted messages no read has shown.
+    pub own_unshown: BTreeSet<NativeId>,
 }
 
 impl ReadCache for MemoryCache {
@@ -120,5 +122,9 @@ impl ReadCache for MemoryCache {
 
     fn written_to(&mut self) -> Result<BTreeSet<String>, CacheError> {
         Ok(self.written_to.clone())
+    }
+
+    fn own_unshown(&mut self) -> Result<BTreeSet<NativeId>, CacheError> {
+        Ok(self.own_unshown.clone())
     }
 }
