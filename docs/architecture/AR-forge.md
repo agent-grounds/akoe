@@ -58,7 +58,7 @@ native thread, a mail thread included, or one episode or exchange of a stream
 | `id` | the unit's reported id ([§FS-names.1](../functional-spec/FS-names.md#1-conversation-ids)): a native thread's id, or `<stream>~<n>` for an episode or an exchange |
 | `title` | mail: the subject of the thread's current first message, read at each refresh ([§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-source-reports-and-a-message-joins-one-once)); a native chat thread: the network's name for it, or else the first line of its first message, or `[<attachment name>]` when that message has no text; an episode or an exchange: `<counterpart or room name>: <first line of its first message>`, or `<counterpart or room name>: [<attachment name>]` when that message has no text; a chat unit's title is fixed when the unit opens, except that its words follow an edit of the message they came from and give way to the deletion text once it is deleted ([§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments)) |
 | `url` | the link the network issues, where it issues one: a Slack permalink, a Discord message link, a matrix.to link; for mail only where the account opts in; absent otherwise |
-| `updated_at` | the time of the unit's newest member, or of the latest revision or tombstone of one of its members, whichever is later; for mail, the latest `INTERNALDATE` among the members, or for Akoe's own accepted message no read has shown yet its acceptance time, so a mail that arrives late moves it whatever its `Date` |
+| `updated_at` | the time of the unit's newest member, or of the latest revision or tombstone of one of its members, whichever is later; for mail, the latest `INTERNALDATE` among the members, or for Akoe's own message, shown or not, the `Date` it was rendered with ([§AR-forge.2.1](AR-forge.md#21-order-and-when-where-the-table-is-silent)), so a mail that arrives late moves it whatever its `Date` |
 | `room` | the room ([§FS-names.3](../functional-spec/FS-names.md#3-rooms)); absent for a direct conversation |
 | `reasons` | [§FS-names.3.2](../functional-spec/FS-names.md#32-a-direct-conversation-has-no-room-and-no-reason)'s words |
 | `threads` | exactly one thread: every member of the unit in order, and no message of an earlier unit before them; the reply descriptor only where the account can send, its `replies` setting is on, and the unit is a native thread or its stream's newest unit ([§AR-forge.4](AR-forge.md#4-the-reply-descriptor), [§FS-sending.8](../functional-spec/FS-sending.md#8-the-sender-allowlist-guards-against-mistakes)) |
@@ -81,8 +81,8 @@ reactions for reading only.
 
 ephor recognises a message by its author, `when` and text, and a thread by its
 first message ([§FS-record.6.2](../functional-spec/FS-record.md#62-edits-are-revisions-deletions-are-tombstones)). A chat unit's order is the network's; a mail
-thread's is by `INTERNALDATE`, ties by native id, and Akoe's own accepted
-message no read has shown yet by its acceptance time ([§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments)).
+thread's is by `INTERNALDATE`, ties by native id, and Akoe's own message,
+shown or not, by the `Date` it was rendered with ([§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments)).
 So `akoe-forge` keeps the order of a unit's messages, never drops its first message, and keeps `when` unique for each
 author within it: two messages from one author at the same instant, at the
 network's precision, are told apart by adding the smallest step that precision
@@ -110,6 +110,16 @@ messages and the descriptor.
   message of the same author, `akoe-forge` moves that one too, by the step,
   until every `when` of that author is unique; the same members in the same
   order are always moved the same way.
+- Akoe's own mail reads the same before its Sent copy is read and after
+  (reading 2026-12-06). Before, it is reported from its frozen bytes as a read
+  of that copy will report it: `when` the `Date` it was rendered with, and
+  `text` its words decoded as every read decodes them, line endings as sent,
+  not the request's text. Shown or not, it is placed, and counts toward
+  `updated_at`, by that `Date` rather than by an `INTERNALDATE`, which the
+  server stamps whenever the copy is filed, a minute or more later where the
+  first filing failed. So filing the copy moves neither the row nor a message,
+  and ephor neither marks a draft stale nor shows the row unread for it. Where
+  the frozen bytes carry no readable `Date`, its acceptance time stands in.
 
 Source: reading 2026-12-05; [§AR-forge.2](AR-forge.md#2-messages), [§FS-interfaces.3.1](../functional-spec/FS-interfaces.md#31-messages), [§FS-interfaces.3.4](../functional-spec/FS-interfaces.md#34-titles-links-reactions-and-attachments).
 

@@ -1,11 +1,19 @@
-//! The owner's own messages from other clients: a reply the owner sends from
-//! the phone is read from Sent at the next refresh and reported as the
-//! owner's, from any of the owner's identities (§FS-record.6.1,
-//! §FS-names.4.2).
+//! The owner's own messages: a reply the owner sends from the phone is read
+//! from Sent at the next refresh and reported as the owner's, from any of the
+//! owner's identities (§FS-record.6.1, §FS-names.4.2); one sent through Akoe
+//! is reported the same way before its Sent copy is filed and after, so a
+//! refresh never moves the row and ephor never reads it as changed
+//! (§FS-interfaces.3.4, §FS-interfaces.3.4.1).
 
+use std::time::{Duration, Instant};
+
+use akoe_testkit::imap::{Action, Fault};
 use akoe_testkit::{ImapConfig, Mail};
+use serde_json::Value;
 
-use super::world::{ALL_DELIVERED, SUPPLIER, World, find, messages_of, to_owner, words};
+use super::world::{
+    ALL_DELIVERED, SUPPLIER, World, descriptor, find, messages_of, to_owner, words,
+};
 
 /// The owner with a second mail identity.
 const MAIN: &str = r#"accounts = ["mail-me"]
@@ -68,4 +76,78 @@ fn a_reply_sent_from_the_phone_is_reported_as_the_owners() {
     let k1 = find(&k1, "k1");
     assert_eq!(mine(k1), [false, true, true]);
     assert_eq!(messages_of(k1)[2]["author"], "owner@example.net");
+}
+
+/// Waits up to ten seconds for `done`.
+fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < until, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Each message as ephor recognises it: its author, `when` and words.
+fn identities(c: &Value) -> Vec<(Value, Value, Value)> {
+    messages_of(c)
+        .iter()
+        .map(|m| (m["author"].clone(), m["when"].clone(), m["text"].clone()))
+        .collect()
+}
+
+#[test]
+fn a_reply_through_akoe_reads_the_same_before_and_after_its_sent_copy_is_filed() {
+    // §FS-interfaces.3.4: "a refresh never moves it"; §FS-interfaces.3.4.1: the same words.
+    let mut w = World::with(ImapConfig::default(), ALL_DELIVERED);
+    let question = to_owner("<a1@supplier.example.org>", SUPPLIER, "Crates", "How many?");
+    w.deliver("INBOX", &question, "2026-12-01T09:00:00Z");
+    // The first filing of the Sent copy fails; the next pass is a minute away.
+    w.peers.imap.fault(Fault::new(
+        "APPEND",
+        Action::No("[OVERQUOTA] try later".into()),
+    ));
+    w.d.start().unwrap();
+    let target = descriptor(find(&w.refresh(), "k1"));
+    let (code, answer) = w.reply(&target, "Ten crates.\nThe usual place.");
+    assert_eq!(
+        (code, &answer["status"]),
+        (0, &Value::from("accepted")),
+        "{answer}"
+    );
+    eventually("the failed filing", || {
+        w.peers.imap.log().count("APPEND") == 1
+    });
+    let before = w.refresh();
+    let k1 = find(&before, "k1").clone();
+    assert!(
+        w.peers
+            .imap
+            .folder("Sent")
+            .is_none_or(|f| f.messages.is_empty()),
+        "read before the Sent copy is filed"
+    );
+    assert_eq!(messages_of(&k1).len(), 2, "{k1:#}");
+    assert_eq!(messages_of(&k1)[1]["mine"], true);
+    // A restart's pass files it, a second later than its Date at least, and
+    // the read shows the Sent copy instead.
+    std::thread::sleep(Duration::from_millis(1100));
+    w.d.restart().unwrap();
+    eventually("the Sent copy", || {
+        w.peers
+            .imap
+            .folder("Sent")
+            .is_some_and(|f| !f.messages.is_empty())
+    });
+    let after = w.refresh();
+    let filed = find(&after, "k1");
+    assert_eq!(identities(filed), identities(&k1));
+    assert_eq!(
+        filed["updated_at"], k1["updated_at"],
+        "a refresh never moves it"
+    );
+    assert_eq!(
+        descriptor(filed),
+        descriptor(&k1),
+        "nothing new advanced it"
+    );
 }
