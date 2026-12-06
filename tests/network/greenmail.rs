@@ -8,7 +8,8 @@
 //! supplier, each logging in by address. The test plays the owner's other
 //! clients and the supplier on its plain ports with [`crate::plain`].
 //! Dropped, the container is removed. Every address is under example.org
-//! (§FS-privacy.3).
+//! (§FS-privacy.3). The end-to-end suite's loop on GreenMail includes this
+//! file too, to pair `akoed` to the container under the pinned ephor.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

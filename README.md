@@ -82,6 +82,10 @@ release ([§AR-testing.9.2](docs/architecture/AR-testing.md#92-the-nightly-run))
 | the network layer | `AKOE_NETWORK_TESTS=1` | `podman`, `openssl`, the GreenMail image |
 | the install test | `AKOE_INSTALL_TESTS=1`; `AKOE_INSTALL_IMAGE` and `AKOE_INSTALL_PODMAN_ARGS` change the image and podman's options | `podman`, an image with systemd, Oracle Linux 10 unless set |
 
+One loop test, `tests/e2e/loop_greenmail.rs`, pairs `akoed` to GreenMail and
+needs both the loop's switch and the network layer's; it skips, saying which
+it lacks, until both are set, and the nightly `loop` job sets both.
+
 ## Gates
 
 Before committing, run what `.github/workflows/ci.yml` runs on every pull

@@ -58,7 +58,7 @@ impl World {
 
 /// `2026-12-01T09:00:00Z` as a mail's `Date`, `01 Dec 2026 09:00:00 +0000`,
 /// which leaves out the optional day of the week.
-fn rfc2822(at: &str) -> String {
+pub fn rfc2822(at: &str) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];

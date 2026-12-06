@@ -3,7 +3,8 @@
 # the install test in a systemd container (AR-testing.9.2). Every night on
 # main's head, by hand on the commit a release is cut from, and from a release
 # workflow that calls it. Each job sets the switch that makes its layer run, so
-# none of them passes as skipped.
+# none of them passes as skipped; the loop job sets the network layer's too,
+# for the loop test that pairs akoed to GreenMail (tests/e2e/loop_greenmail.rs).
 name: nightly
 
 on:
@@ -33,11 +34,15 @@ jobs:
           pin=$(tr -d '[:space:]' < tests/ephor.pin)
           git init -q "$RUNNER_TEMP/ephor"
           git -C "$RUNNER_TEMP/ephor" fetch -q --depth 1 https://github.com/agent-grounds/ephor "$pin"
+      - name: podman and openssl
+        run: podman --version && openssl version
       - name: The ephor loop
         env:
           AKOE_EPHOR_SRC: ${{ runner.temp }}/ephor
           AKOE_EPHOR_CACHE: ${{ runner.temp }}/ephor-pin
           AKOE_EPHOR_REQUIRED: "1"
+          # Both layers: the loop on GreenMail needs the container (AR-testing.9.2).
+          AKOE_NETWORK_TESTS: "1"
         # By name, never --test, which builds none of the binaries (AR-testing.9.2).
         run: cargo test --workspace --locked -- loop_
 

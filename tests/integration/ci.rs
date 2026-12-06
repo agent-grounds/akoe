@@ -10,6 +10,11 @@ use std::path::Path;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
+/// The loop test that needs both the loop's and the network layer's switch,
+/// by the path a test-name filter reads.
+const GREENMAIL_LOOP: &str =
+    "loop_greenmail::a_supplier_thread_on_greenmail_goes_round_the_loop_until_settle_archives_it";
+
 fn read(path: &str) -> String {
     let full = Path::new(ROOT).join(path);
     std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("{}: {e}", full.display()))
@@ -91,6 +96,23 @@ fn the_layers_a_pull_request_skips_run_nightly_and_before_a_release() {
     assert!(
         looped.iter().any(|l| l.contains("tests/ephor.pin")) && !nightly.contains(pin.trim()),
         "the loop job must fetch the commit tests/ephor.pin names, never a copy of it"
+    );
+    // §AR-testing.9.2: the loop on GreenMail needs both layers, so the loop job runs the container.
+    assert!(
+        sets(looped, "AKOE_NETWORK_TESTS", "1"),
+        "the loop on GreenMail may skip"
+    );
+    assert!(
+        looped.iter().any(|l| l.contains("podman --version")),
+        "the loop job does not ask for podman"
+    );
+    let filter = looped
+        .iter()
+        .find_map(|l| l.split_once("cargo test")?.1.split_once(" -- "))
+        .map(|(_, f)| f.trim());
+    assert!(
+        filter.is_none_or(|f| GREENMAIL_LOOP.contains(f)),
+        "the loop job's filter {filter:?} leaves out {GREENMAIL_LOOP}"
     );
     assert!(sets(job(&jobs, "network"), "AKOE_NETWORK_TESTS", "1"));
     assert!(sets(job(&jobs, "install"), "AKOE_INSTALL_TESTS", "1"));
