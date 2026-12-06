@@ -1,7 +1,9 @@
 //! The end-to-end suite: the built `akoed` on fake accounts, driven only
 //! through `akoe-forge` and `akoe` as ephor and programs drive it. Each test
-//! plays the example of the FS point it cites. The frame holds one test; the
-//! suite lands with the daemon.
+//! plays the example of the FS point it cites. [`mail`] plays the mail points
+//! on a synthetic IMAP account.
+
+mod mail;
 
 use akoe_rpc::exit;
 

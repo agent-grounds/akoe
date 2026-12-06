@@ -1,0 +1,14 @@
+//! Mail end to end: the built `akoed` with the real mail adapter against the
+//! test kit's scripted IMAP and SMTP servers, a synthetic IMAP account read
+//! at refresh (§FS-record.1), driven only through `akoe-forge` and `akoe`.
+//! Each test plays the example or the rule of the FS point it cites; the
+//! world they share is [`world`].
+
+mod names;
+mod own;
+mod read;
+mod retire;
+mod rooms;
+mod settle;
+mod titles;
+mod world;
