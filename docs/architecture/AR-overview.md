@@ -83,6 +83,12 @@ out `sudo -u akoe` would be refused the same way.
   `/etc/group` names that group: it is a member of `akoe-read` and `akoe-send`,
   which lets it. Where the host has no such group, as on a test's host, the
   socket keeps `akoed`'s own group, and nothing fails.
+- Each socket is bound under a hidden name, given its mode and group, and
+  only then renamed into place, so no client meets it with looser permissions
+  and its path appearing means `akoed` answers on it (reading 2026-12-06).
+  The sockets open last ([§AR-overview.5](AR-overview.md#5-startup-and-recovery)), so a script that starts `akoed` in
+  the background waits for the path before its first client call, as
+  `README.md`'s Run block waits for `read.sock` ([§AR-testing.9.4](AR-testing.md#94-the-readmes-run-block-runs-as-written)).
 - tmpfiles.d cannot create a socket, so it makes `/run/akoe` `0755 akoe:akoe`
   and Akoe's home `0700`; the sockets' own modes and groups are what decide.
   sysusers.d makes the user `akoe`, the two groups, and `akoe` a member of
