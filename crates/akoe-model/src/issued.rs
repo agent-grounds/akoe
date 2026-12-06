@@ -6,8 +6,7 @@
 //! moving the epoch and leaves every key, alias and operation as it was
 //! (§AR-store.2): conversation 17 is `k17` in epoch 1 and `k17b` in epoch 2.
 //! The epoch is written in bijective base 26 with epoch 1 unwritten: `b` is 2,
-//! `z` is 26, `aa` is 27. The specs give epochs 1 and 2; the letters past `z`
-//! are this crate's reading.
+//! `z` is 26, `aa` is 27, as a spreadsheet names its columns (§FS-names.4.3.1).
 
 use std::fmt;
 use std::str::FromStr;
@@ -131,6 +130,7 @@ mod tests {
 
     #[test]
     fn epochs_round_trip_past_z() {
+        // §AR-store.2.2: an issued id's epoch letters, worked out at every answer.
         for (n, s) in [
             (2, "k9b"),
             (26, "k9z"),
