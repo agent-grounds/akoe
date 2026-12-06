@@ -7,22 +7,25 @@
 //! this world's `bin/` first on its `PATH`, holding the [`commands`] that
 //! keep what ephor asked and what it was answered. The registry has `me`,
 //! with no checkout, claiming the proposed fallback sources
-//! (§FS-privacy.5.4), and `supplier`, claiming the supplier's address. Every
-//! name, address and number is synthetic (§FS-privacy.3).
+//! (§FS-privacy.5.4), and `supplier`, claiming the supplier's address. The
+//! test mail servers carry the [`mail`] a test delivers. Every name, address
+//! and number is synthetic (§FS-privacy.3).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::{Duration, Instant};
 
-use akoe_testkit::{Akoed, FakeAccount, ImapConfig, Mail, Served, SmtpConfig};
+use akoe_testkit::{Akoed, FakeAccount, ImapConfig, Served, SmtpConfig};
 use serde_json::{Value, json};
 
 mod commands;
 mod config;
+mod mail;
 
 use commands::{LOSE, install};
 use config::akoe_config;
+pub use mail::from_now;
 
 /// The owner's mailbox.
 pub const OWNER: &str = "owner@example.org";
@@ -42,6 +45,9 @@ pub struct Options {
     pub mail_timeout: Option<u32>,
     /// The keeper's maximum lease age.
     pub lease_seconds: u32,
+    /// The projects `mail-me` lets `akoe send` name with `--as`; none unless
+    /// set (§FS-sending.8.1).
+    pub senders: &'static [&'static str],
 }
 
 impl Default for Options {
@@ -51,6 +57,7 @@ impl Default for Options {
             chat_timeout: None,
             mail_timeout: None,
             lease_seconds: 600,
+            senders: &[],
         }
     }
 }
@@ -217,39 +224,6 @@ impl World {
         value
     }
 
-    /// Delivers the supplier's mail `id` to INBOX at `at`, saying `text`,
-    /// answering `parent` where given.
-    pub fn deliver(&mut self, id: &str, subject: &str, text: &str, parent: Option<&str>, at: &str) {
-        let mut mail = Mail::new()
-            .id(id)
-            .from(SUPPLIER)
-            .to(OWNER)
-            .subject(subject)
-            .date(&rfc2822(at))
-            .text(text);
-        if let Some(p) = parent {
-            mail = mail.in_reply_to(p).references(p);
-        }
-        self.peers.imap.deliver("INBOX", mail.build(), at);
-        self.words.extend([subject.to_owned(), text.to_owned()]);
-    }
-
-    /// Files the owner's mail `id`, sent to the supplier from another client
-    /// such as the phone, in Sent at `at`, answering `parent` (§FS-record.6.1).
-    pub fn file_sent(&mut self, id: &str, subject: &str, text: &str, parent: &str, at: &str) {
-        let mail = Mail::new()
-            .id(id)
-            .from(OWNER)
-            .to(SUPPLIER)
-            .subject(subject)
-            .date(&rfc2822(at))
-            .in_reply_to(parent)
-            .references(parent)
-            .text(text);
-        self.peers.imap.deliver("Sent", mail.build(), at);
-        self.words.extend([subject.to_owned(), text.to_owned()]);
-    }
-
     /// The next `akoe-forge reply` runs to its end and its answer is kept, but
     /// ephor reads no answer and a failed call (see the module's doc).
     pub fn lose_next_acknowledgement(&self) {
@@ -317,38 +291,6 @@ impl Drop for World {
             self.check();
         }
     }
-}
-
-/// `2026-12-01T09:00:00Z` as a mail's `Date`, `01 Dec 2026 09:00:00 +0000`,
-/// which leaves out the optional day of the week.
-fn rfc2822(at: &str) -> String {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let (date, clock) = at
-        .trim_end_matches('Z')
-        .split_once('T')
-        .expect("an RFC 3339 time");
-    let mut ymd = date.split('-');
-    let (y, m, d) = (
-        ymd.next().unwrap(),
-        ymd.next().unwrap(),
-        ymd.next().unwrap(),
-    );
-    let month = MONTHS[m.parse::<usize>().unwrap() - 1];
-    format!("{d} {month} {y} {clock} +0000")
-}
-
-/// The time `secs` whole seconds from now, in RFC 3339, for a mail that
-/// arrives after something Akoe did at the real clock.
-pub fn from_now(secs: u64) -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    akoe_model::Timestamp::from_unix_nanos(i128::from(now + secs) * 1_000_000_000)
-        .unwrap()
-        .to_string()
 }
 
 /// What a command said, both streams.
