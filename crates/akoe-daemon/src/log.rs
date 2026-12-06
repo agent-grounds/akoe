@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn only_akoe_s_own_crates_reach_the_log() {
-        // §FS-privacy.2.3: a library's trace may quote a message; it is never written.
+        // §FS-privacy.2.3.2: a library's trace may quote a message; it is never written.
         for target in [
             "akoe_daemon::log",
             "akoe_store::unit",
