@@ -254,3 +254,59 @@ fn a_reply_after_a_newest_mail_no_search_finds_is_deleted_answers_the_one_before
         }
     }
 }
+
+#[test]
+fn a_reply_after_a_read_that_could_not_list_every_folder_answers_the_one_before_once_one_does() {
+    // §FS-sending.11.1: "a reply in a thread whose newest message was deleted answers the
+    // message before it"; the refresh that read the deletion could not list `Sent/Sourcing`,
+    // so the reply is refused until the next refresh, which drops nothing, has listed it.
+    let october = Mail::new()
+        .id("<t1@example.com>")
+        .from(ANA)
+        .to(OWNER)
+        .subject("Plans")
+        .text("October plans?");
+    let still = Mail::new()
+        .id("<2@m\u{fc}nchen.example.org>")
+        .from(ANA)
+        .to(OWNER)
+        .subject("Re: Plans")
+        .in_reply_to("<t1@example.com>")
+        .references("<t1@example.com>")
+        .text("Still on?");
+    let mut w = World::with(ImapConfig::default(), &split_sent(Some("Sent/Sourcing")));
+    for (folder, validity) in [("Archive/Sourcing", 10), ("Sent/Sourcing", 12)] {
+        w.peers.imap.create(folder, validity);
+    }
+    w.d.start().unwrap();
+    w.deliver("INBOX", &october, "2026-10-20T09:00:00Z");
+    let late = w.deliver("INBOX", &still, "2026-11-10T09:00:00Z");
+    assert_eq!(
+        words(find(&w.refresh(), "k1")),
+        ["October plans?", "Still on?"]
+    );
+    w.peers.imap.expunge("INBOX", late);
+    let refused = Action::No("[UNAVAILABLE] try later".into());
+    w.peers
+        .imap
+        .fault(Fault::new("EXAMINE \"Sent/Sourcing\"", refused));
+    let answer = w.refresh();
+    let k1 = find(&answer, "k1");
+    assert_eq!(words(k1), ["October plans?"]);
+    let unread = "mail-me: cannot read the newest message's headers; nothing sent";
+    assert_eq!(
+        w.reply(&descriptor(k1), "Yes, Saturday."),
+        (0, json!({"status": "refused", "note": unread}))
+    );
+    assert!(w.peers.smtp.submissions().is_empty());
+    let answer = w.refresh();
+    let listed = w.peers.imap.log().count("EXAMINE \"Sent/Sourcing\"");
+    assert_eq!(listed, 2, "listed again by the refresh that marks");
+    let k1 = find(&answer, "k1");
+    assert_eq!(words(k1), ["October plans?"]);
+    let data = accepted_reply(&w, k1, "Yes, Saturday.");
+    has_lines(
+        &data,
+        &["In-Reply-To: <t1@example.com>", "To: ana@example.com"],
+    );
+}

@@ -13,6 +13,7 @@ use rusqlite::Connection;
 use crate::error::{Result, StoreError};
 use crate::schema_v1::V1;
 use crate::schema_v2::V2;
+use crate::schema_v3::V3;
 
 /// One step forward: the SQL that takes a store from `to - 1` to `to`.
 pub(crate) struct Migration {
@@ -23,11 +24,14 @@ pub(crate) struct Migration {
 }
 
 /// Every migration, in order.
-pub(crate) const MIGRATIONS: &[Migration] =
-    &[Migration { to: 1, sql: V1 }, Migration { to: 2, sql: V2 }];
+pub(crate) const MIGRATIONS: &[Migration] = &[
+    Migration { to: 1, sql: V1 },
+    Migration { to: 2, sql: V2 },
+    Migration { to: 3, sql: V3 },
+];
 
 /// The schema version this Akoe writes.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// What opening did to the schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,13 +121,14 @@ pub(crate) fn vacuum_into(conn: &Connection, dest: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
-    const V3: &str = "ALTER TABLE cursor ADD COLUMN note TEXT;";
+    const V4: &str = "ALTER TABLE cursor ADD COLUMN note TEXT;";
 
-    fn steps() -> [Migration; 3] {
+    fn steps() -> [Migration; 4] {
         [
             Migration { to: 1, sql: V1 },
             Migration { to: 2, sql: V2 },
             Migration { to: 3, sql: V3 },
+            Migration { to: 4, sql: V4 },
         ]
     }
 
@@ -141,11 +146,13 @@ mod tests {
         )
         .unwrap();
         let m = migrate_with(&mut c, &path, &steps()).unwrap();
-        assert_eq!((m.from, m.to), (1, 3));
-        let gone: i64 = c
-            .query_row("SELECT count(*) FROM mail_gone", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(gone, 0, "version 2 adds the cache table mail_gone");
+        assert_eq!((m.from, m.to), (1, 4));
+        for (table, version) in [("mail_gone", 2), ("mail_dropped", 3)] {
+            let rows: i64 = c
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(rows, 0, "version {version} adds the cache table {table}");
+        }
         let backup = m.backup.unwrap();
         assert!(backup.ends_with("store.sqlite.v1.bak"));
         let kept: String = c
@@ -162,7 +169,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("store.sqlite");
         let mut c = Connection::open(&path).unwrap();
-        migrate_with(&mut c, &path, &steps()).unwrap();
+        migrate_with(&mut c, &path, &steps()[..3]).unwrap();
         let e = migrate_with(&mut c, &path, &steps()[..1]).unwrap_err();
         assert_eq!(e.to_string(), "store version 3 is newer than this akoe");
         assert_eq!(version(&c).unwrap(), 3);

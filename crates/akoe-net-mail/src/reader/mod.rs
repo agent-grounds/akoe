@@ -10,8 +10,8 @@
 //! 6. fetch those threads' bodies with `BODY.PEEK` into memory ([`report`]).
 //!
 //! Once they finish, it marks gone the messages whose last rows it dropped,
-//! listing first every declared folder its scope does not read
-//! ([`Read::mark_gone`]).
+//! or a read before it that did not finish dropped, listing first every
+//! declared folder its scope does not read ([`Read::mark_gone`]).
 //!
 //! Any step that does not finish fails the whole observation
 //! (§FS-record.1.2). The reader never issues `STORE`, `APPEND`, `EXPUNGE`,
@@ -67,9 +67,6 @@ pub(crate) struct Read<'a> {
     /// The present messages the server received on or after the start date.
     pub(crate) on_or_after: BTreeSet<MailLocation>,
     pub(crate) threads: Threads,
-    /// The `Message-ID`s of the rows this read dropped, marked gone where no
-    /// row is left once it finishes.
-    pub(crate) dropped: BTreeSet<NativeId>,
     /// Akoe's own messages present only as a copy no owner's copy speaks
     /// for, such as a list's, which the read leaves out (§AR-networks.4.1).
     pub(crate) withheld: BTreeSet<NativeId>,
@@ -125,7 +122,6 @@ pub(crate) async fn observe(
         present: BTreeMap::new(),
         on_or_after: BTreeSet::new(),
         threads: Threads::default(),
-        dropped: BTreeSet::new(),
         withheld: BTreeSet::new(),
     };
     let observation = read.run().await?;
@@ -145,28 +141,30 @@ impl Read<'_> {
         Ok(observation)
     }
 
-    /// Marks gone, once the read finished, the messages whose rows it dropped
-    /// and that have none left in a declared folder, as a read of every
-    /// folder of the account's mail scopes would (§AR-networks.4). Where one
-    /// has none left and the scope does not read every such folder, another
-    /// scope's own `sent` or incoming folder, the read first lists the others
-    /// as it lists its own: a message moved into one gets its row there and
-    /// is not taken for gone, and one in none is marked, a digest or an 8-bit
-    /// id too, which no header search finds (§AR-networks.4.1). A listing
-    /// there that does not finish marks none and fails no answer of the
-    /// scope's (reading 2026-12-07).
+    /// Marks gone, once the read finished, the messages whose rows it dropped,
+    /// or a read before it that did not finish dropped, and that have none
+    /// left in a declared folder, as a read of every folder of the account's
+    /// mail scopes would (§AR-networks.4). Where one has none left and the
+    /// scope does not read every such folder, another scope's own `sent` or
+    /// incoming folder, the read first lists the others as it lists its own:
+    /// a message moved into one gets its row there and is not taken for gone,
+    /// and one in none is marked, a digest or an 8-bit id too, which no
+    /// header search finds (§AR-networks.4.1). A listing there that does not
+    /// finish marks none and fails no answer of the scope's, and the drops
+    /// stay for the next read that finishes (reading 2026-12-07).
     async fn mark_gone(&mut self) -> Result<(), ReadFailure> {
         let account = self.account;
         let declared = account.reading_order();
+        let dropped = self.cache.mail_dropped().map_err(store_failed)?;
+        if dropped.is_empty() {
+            return Ok(());
+        }
         let rest: Vec<&str> = declared
             .iter()
             .copied()
             .filter(|f| self.folder(f).is_none())
             .collect();
-        if !rest.is_empty() {
-            if !self.left_with_no_row(&declared)? {
-                return Ok(());
-            }
+        if !rest.is_empty() && self.left_with_no_row(&dropped, &declared)? {
             for name in rest {
                 if self.list_folder(name, account.is_sent(name)).await.is_err() {
                     return Ok(());
@@ -174,14 +172,18 @@ impl Read<'_> {
             }
         }
         self.cache
-            .mark_mail_gone(&self.dropped, &declared)
+            .mark_mail_gone(&dropped, &declared)
             .map_err(store_failed)
     }
 
-    /// Whether a message whose row this read dropped has none left in the
-    /// folders `declared`, so only a mark can say it is gone.
-    fn left_with_no_row(&mut self, declared: &[&str]) -> Result<bool, ReadFailure> {
-        for id in &self.dropped {
+    /// Whether a message of `dropped` has no row left in the folders
+    /// `declared`, so only a mark can say it is gone.
+    fn left_with_no_row(
+        &mut self,
+        dropped: &BTreeSet<NativeId>,
+        declared: &[&str],
+    ) -> Result<bool, ReadFailure> {
+        for id in dropped {
             let rows = self.cache.mail_rows_of(id).map_err(store_failed)?;
             if !rows
                 .iter()
@@ -193,16 +195,11 @@ impl Read<'_> {
         Ok(false)
     }
 
-    /// Drops the index row at `at`, of the message `id`, gone from its
-    /// folder; the message is marked gone only once the read finishes.
-    pub(crate) fn drop_row(
-        &mut self,
-        at: &MailLocation,
-        id: Option<&NativeId>,
-    ) -> Result<(), ReadFailure> {
-        self.cache.drop_mail_row(at).map_err(store_failed)?;
-        self.dropped.extend(id.cloned());
-        Ok(())
+    /// Drops the index row at `at`, of a message gone from its folder, which
+    /// the cache keeps among those dropped; the message is marked gone only
+    /// once a read finishes.
+    pub(crate) fn drop_row(&mut self, at: &MailLocation) -> Result<(), ReadFailure> {
+        self.cache.drop_mail_row(at).map_err(store_failed)
     }
 
     /// The listing of `name`, if the scope reads it.

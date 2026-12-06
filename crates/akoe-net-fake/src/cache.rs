@@ -27,6 +27,8 @@ pub struct MemoryCache {
     pub written_to: BTreeSet<String>,
     /// The messages marked gone from every folder.
     pub gone: BTreeSet<NativeId>,
+    /// The messages whose rows a read dropped, not yet settled by a mark.
+    pub dropped: BTreeSet<NativeId>,
     /// The native ids of Akoe's own accepted messages no read has shown.
     pub own_unshown: BTreeSet<NativeId>,
 }
@@ -73,8 +75,15 @@ impl ReadCache for MemoryCache {
     }
 
     fn drop_mail_row(&mut self, at: &MailLocation) -> Result<(), CacheError> {
+        let row = self.rows.iter().find(|r| &r.location == at);
+        self.dropped
+            .extend(row.and_then(|r| r.headers.message_id.clone()));
         self.rows.retain(|r| &r.location != at);
         Ok(())
+    }
+
+    fn mail_dropped(&mut self) -> Result<BTreeSet<NativeId>, CacheError> {
+        Ok(self.dropped.clone())
     }
 
     fn mark_mail_gone(
@@ -89,6 +98,7 @@ impl ReadCache for MemoryCache {
             if !self.rows.iter().any(of) {
                 self.gone.insert(id.clone());
             }
+            self.dropped.remove(id);
         }
         Ok(())
     }
