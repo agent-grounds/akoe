@@ -309,3 +309,54 @@ async fn attachments_html_and_a_missing_message_id() {
             .starts_with("akoe-digest:")
     );
 }
+
+/// A `From` whose address has a quoted local part holding a space is an
+/// address, so it is its message's author, each space written `%20` since an
+/// author holds no whitespace; the display name is the one of the `From`
+/// entry the author came from, the first holding an address, so a quoted
+/// local part is no name and a bare name before a comma is not taken for one
+/// (§FS-names.4.4, §FS-names.4.4.1, §AR-networks.4.1).
+#[tokio::test]
+async fn a_quoted_local_part_with_a_space_is_its_author_and_no_name() {
+    let w = World::new().await;
+    for (n, from) in [
+        "\"Bo Smith\"@supplier.example.org",
+        "Smith, John <john@supplier.example.org>",
+        "Dee <\"dee smith\"@supplier.example.org>",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let m = Mail::new()
+            .id(&format!("<q{n}@supplier.example.org>"))
+            .from(from)
+            .to("owner@example.org")
+            .subject(&format!("Order {n}"))
+            .text("Ten crates.");
+        w.imap.deliver("INBOX", m.build(), "2026-11-11T08:00:00Z");
+    }
+    let o = observe_fresh(&w, &scope(None, MailSelection::AllDelivered))
+        .await
+        .unwrap();
+    let mut authors: Vec<(String, Option<String>)> = o
+        .conversations
+        .iter()
+        .map(|c| {
+            let m = &c.messages[0];
+            (m.author.to_string(), m.author_name.clone())
+        })
+        .collect();
+    authors.sort();
+    let name = |n: &str| Some(n.to_owned());
+    assert_eq!(
+        authors,
+        [
+            ("\"bo%20smith\"@supplier.example.org".to_owned(), None),
+            (
+                "\"dee%20smith\"@supplier.example.org".to_owned(),
+                name("Dee")
+            ),
+            ("john@supplier.example.org".to_owned(), name("John")),
+        ]
+    );
+}

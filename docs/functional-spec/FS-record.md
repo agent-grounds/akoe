@@ -47,7 +47,15 @@ read's commands, about 5,000 for 100,000 messages: at 10 ms a round trip, that
 read passes the 60 seconds a mail block carries, so an account on such a server
 sets its own `timeout_seconds` ([§FS-interfaces.2.3.1](FS-interfaces.md#231-claims-timeouts-and-rooms-where-the-printer-is-silent)).
 
-Source: reading 2026-12-06; [§FS-record.1.1](FS-record.md#11-no-listener-and-no-body-store); measured on 2026-12-06 at 578563926e.
+A read searches the server for each id a live thread names that it has not
+found, so one message must not name many. Of a message's `References`, and of
+its `In-Reply-To`, Akoe keeps at most 20 ids, the first and the last 19, as a
+mail client trims a long `References`. So a stranger's mail to the owner whose
+`References` lists 8,000 made-up ids, which fits under a mail server's header
+limit, costs each read a few searches more, not the 2,000 round trips that
+would pass the block's 60 seconds at every refresh (reading 2026-12-07).
+
+Source: reading 2026-12-06 and 2026-12-07; [§FS-record.1.1](FS-record.md#11-no-listener-and-no-body-store); measured on 2026-12-06 at 578563926e.
 
 ### 1.2 The read is the observation
 
@@ -776,6 +784,12 @@ Source: V-A16, matters V-A04 (claude-r2-15 and codex-r2-03: a list address the o
   `filtered` or `all-delivered`, which has no default, since nothing is chosen
   for the person; `start_date`, which `filtered` requires; and
   `excluded_senders`.
+- On an account split into several mail scopes, Akoe files its own mail into
+  the first `sent` a scope declares, and every scope reads that folder as
+  well as its own `sent`, whether it declares another or none. So the
+  owner's reply stays in the row of the scope holding its thread after
+  another scope's refresh, rather than vanish from it once that refresh has
+  read it (reading 2026-12-07).
 - A chat scope declares `selection`, `direct`, `rooms`, `both` or `named`, with
   `direct` and `rooms` lists for `named`, and `excluded` for the direct chats
   it leaves out.
@@ -790,4 +804,4 @@ Source: V-A16, matters V-A04 (claude-r2-15 and codex-r2-03: a list address the o
   time. One dated before it, delivered late, joins no unit, and an owner's
   answer never brings it in.
 
-Source: reading 2026-12-05; [§FS-record.7](FS-record.md#7-declared-scope), [§FS-record.7.2](FS-record.md#72-the-mail-scope-offered-at-activation), [§FS-interfaces.1.2](FS-interfaces.md#12-each-source-has-its-own-block), [§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes).
+Source: reading 2026-12-05 and 2026-12-07; [§FS-record.7](FS-record.md#7-declared-scope), [§FS-record.7.2](FS-record.md#72-the-mail-scope-offered-at-activation), [§FS-interfaces.1.2](FS-interfaces.md#12-each-source-has-its-own-block), [§FS-names.1.5](FS-names.md#15-a-stream-is-cut-into-episodes).

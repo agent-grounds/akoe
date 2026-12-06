@@ -3,16 +3,18 @@
 //! with no `Message-ID` (§AR-networks.4, §AR-store.4).
 //!
 //! Addresses are kept in lower case, a quoted local part with its quotes
-//! ([`addr_specs`]). A message with no usable `Message-ID`
+//! ([`crate::address::addr_specs`]). A message with no usable `Message-ID`
 //! gets a digest of its `Date`, `From`, `To`, `Cc`, `Subject` and
 //! `RFC822.SIZE`, which moving it between folders does not change. A `Date`
 //! the record cannot hold is one that cannot be read (§AR-networks.4.1).
 
-use mail_parser::{Address, HeaderValue, MessageParser};
+use mail_parser::{HeaderValue, MessageParser};
 use sha2::{Digest, Sha256};
 
 use akoe_model::mail::{MailHeaders, MailIndexRow, MailLocation};
 use akoe_model::{NativeId, Timestamp};
+
+use crate::address::addresses;
 
 /// The fields threading and the scope's filter read (§AR-networks.4 step 3).
 const FIELDS: &str = "MESSAGE-ID REFERENCES IN-REPLY-TO DATE SUBJECT FROM REPLY-TO TO CC \
@@ -53,7 +55,8 @@ pub(crate) fn is_digest(id: &NativeId) -> bool {
 
 /// Whether a server search may name `id`: not a digest, and 7-bit, since a
 /// quoted string carries nothing else and a server holding to that refuses
-/// the search (§AR-networks.4.1).
+/// the search (§AR-networks.4.1). A reply's `In-Reply-To` and `References`
+/// carry the same ids: lettre writes an 8-bit one as an encoded word.
 pub(crate) fn searchable(id: &NativeId) -> bool {
     !is_digest(id) && id.as_str().is_ascii()
 }
@@ -72,40 +75,6 @@ pub(crate) fn own_rank(row: &MailIndexRow, in_sent: bool, owner: &[String]) -> u
     }
 }
 
-/// The addr-spec of each mailbox in `a`, as written. mail-parser reads a
-/// bare quoted local part, `"john doe"@example.org`, as a display name and
-/// `@example.org`, so where the field `raw` holds the quoted form, the local
-/// part is put back (§AR-networks.4.1).
-pub(crate) fn addr_specs(a: Option<&Address<'_>>, raw: Option<&str>) -> Vec<String> {
-    let unfolded: String = raw.unwrap_or_default().replace(['\r', '\n'], "");
-    let Some(a) = a else {
-        return Vec::new();
-    };
-    a.iter()
-        .filter_map(|x| {
-            let address = x.address()?;
-            let quoted = x
-                .name()
-                .filter(|_| address.starts_with('@'))
-                .map(|n| {
-                    format!(
-                        "\"{}\"{address}",
-                        n.replace('\\', "\\\\").replace('"', "\\\"")
-                    )
-                })
-                .filter(|q| unfolded.contains(q.as_str()));
-            Some(quoted.unwrap_or_else(|| address.to_owned()))
-        })
-        .collect()
-}
-
-fn addresses(a: Option<&Address<'_>>, raw: Option<&str>) -> Vec<String> {
-    addr_specs(a, raw)
-        .iter()
-        .map(|s| s.to_lowercase())
-        .collect()
-}
-
 /// A `Message-ID` as a native id: `<id>`, or none where it is unusable.
 pub(crate) fn msg_id(raw: &str) -> Option<NativeId> {
     let bare = raw.trim().trim_start_matches('<').trim_end_matches('>');
@@ -115,12 +84,22 @@ pub(crate) fn msg_id(raw: &str) -> Option<NativeId> {
     format!("<{bare}>").parse().ok()
 }
 
+/// How many ids of one message's `References`, or its `In-Reply-To`, a read
+/// keeps: the first, the thread's root, and the last 19, nearest the message,
+/// as a mail client trims a long `References`. So one header cannot make
+/// every read search for thousands of ids (§AR-networks.4, §FS-record.1.1.1).
+const IDS_KEPT: usize = 20;
+
 fn id_list(v: &HeaderValue<'_>) -> Vec<NativeId> {
-    match v {
+    let mut ids: Vec<NativeId> = match v {
         HeaderValue::Text(t) => msg_id(t).into_iter().collect(),
         HeaderValue::TextList(l) => l.iter().filter_map(|t| msg_id(t)).collect(),
         _ => Vec::new(),
+    };
+    if ids.len() > IDS_KEPT {
+        ids.drain(1..ids.len() - (IDS_KEPT - 1));
     }
+    ids
 }
 
 /// The address a `List-Post` header names, such as

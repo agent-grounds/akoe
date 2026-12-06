@@ -29,6 +29,7 @@ use akoe_net::observation::{
 };
 
 use super::{Plan, Read, store_failed, unfinished};
+use crate::address::author_form;
 use crate::body::{self, Body};
 use crate::headers::{native_id, own_rank};
 
@@ -335,11 +336,12 @@ fn message(
     }
 }
 
-/// A copy's author, its first `From`, or one that names no one.
+/// A copy's author, its first `From` address, or one that names no one
+/// (§FS-names.4.4.1).
 pub(crate) fn author(row: &MailIndexRow) -> PersonId {
     row.headers
         .from
         .first()
-        .and_then(|f| f.parse().ok())
+        .and_then(|f| author_form(f).parse().ok())
         .unwrap_or_else(|| NO_FROM.parse().expect("a valid person id"))
 }

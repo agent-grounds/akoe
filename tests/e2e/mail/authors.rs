@@ -1,11 +1,13 @@
 //! A mail's author is reported by its `From` address, in lower case, with the
-//! display name beside it as `author_name` (§FS-names.4.4), and a mail with
-//! no `From` Akoe can read an address from as `(no-from)`, which names no
-//! one (§FS-names.4.4.1).
+//! display name beside it as `author_name` (§FS-names.4.4), one whose quoted
+//! local part holds a space with the space in hex, and a mail with no `From`
+//! Akoe can read an address from as `(no-from)`, which names no one, so a
+//! reply to it is refused (§FS-names.4.4.1, §FS-sending.11.1).
 
 use akoe_testkit::Mail;
+use serde_json::json;
 
-use super::world::{OWNER, World, find, ids, messages_of};
+use super::world::{OWNER, World, descriptor, find, ids, messages_of};
 
 #[test]
 fn a_mail_author_is_its_address_in_lower_case_with_its_name_beside_it() {
@@ -49,4 +51,52 @@ fn a_mail_with_no_from_address_is_reported_as_no_from() {
         assert_eq!(m["author"], "(no-from)", "{m}");
         assert_eq!(m["mine"], false, "{m}");
     }
+}
+
+#[test]
+fn a_reply_to_a_no_from_mail_is_refused_and_nothing_is_sent() {
+    // §FS-names.4.4.1: `(no-from)` "names no one"; §FS-sending.11.1: "a reply to it is refused
+    // the same way, never sent to its other recipients alone".
+    let w = World::started();
+    let desk = Mail::new()
+        .id("<n2@supplier.example.org>")
+        .from("Orders Desk")
+        .to(OWNER)
+        .cc("Bo <bo@example.com>")
+        .subject("Crates")
+        .text("Confirm the order?");
+    w.deliver("INBOX", &desk, "2026-12-01T09:00:00Z");
+    let answer = w.refresh();
+    let k1 = find(&answer, "k1");
+    assert_eq!(messages_of(k1)[0]["author"], "(no-from)");
+    let note = "mail-me: cannot render the message: the sender's address does not parse; \
+                nothing sent";
+    assert_eq!(
+        w.reply(&descriptor(k1), "Thanks, confirmed."),
+        (0, json!({"status": "refused", "note": note}))
+    );
+    assert!(w.peers.smtp.submissions().is_empty());
+}
+
+#[test]
+fn a_quoted_local_part_with_a_space_is_its_author_and_a_reply_goes_to_it() {
+    // §FS-names.4.4.1: `"bo smith"@supplier.example.org` "is reported as
+    // `"bo%20smith"@supplier.example.org`. A reply goes to the address as the mail wrote it."
+    let w = World::started();
+    let bo = Mail::new()
+        .id("<q1@supplier.example.org>")
+        .from("\"Bo Smith\"@supplier.example.org")
+        .to(OWNER)
+        .subject("Crates")
+        .text("Ten crates.");
+    w.deliver("INBOX", &bo, "2026-12-01T09:00:00Z");
+    let answer = w.refresh();
+    let k1 = find(&answer, "k1");
+    let m = &messages_of(k1)[0];
+    assert_eq!(m["author"], "\"bo%20smith\"@supplier.example.org", "{m}");
+    assert!(m["author_name"].is_null(), "{m}");
+    let (code, sent) = w.reply(&descriptor(k1), "Thanks, confirmed.");
+    assert_eq!((code, &sent["status"]), (0, &json!("accepted")), "{sent}");
+    let rcpt = &w.peers.smtp.submissions()[0].rcpt_to;
+    assert_eq!(rcpt, &["\"bo smith\"@supplier.example.org"]);
 }

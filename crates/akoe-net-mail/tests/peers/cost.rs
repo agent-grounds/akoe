@@ -138,3 +138,39 @@ async fn each_thread_is_named_by_its_own_first_message_wherever_its_copy_is() {
         }
     }
 }
+
+/// One mail to the owner whose `References` names two thousand made-up ids,
+/// folded as a real header is: the read keeps the first and the last 19, as
+/// a mail client trims them, so completing its thread costs each folder not
+/// listed whole a few searches rather than hundreds, and the index names
+/// those 20 alone (§AR-networks.4 step 3, §FS-record.1.1.1).
+#[tokio::test]
+async fn a_mail_naming_thousands_of_ids_costs_a_read_a_few_searches() {
+    let w = World::new().await;
+    let ids: Vec<String> = (0..2000).map(|n| format!("<{n}@x.example.com>")).collect();
+    let folded: Vec<String> = ids.chunks(10).map(|c| c.join(" ")).collect();
+    let m = Mail::new()
+        .id("<s1@x.example.com>")
+        .from("ana@example.com")
+        .to(OWNER)
+        .subject("Hi")
+        .in_reply_to("<1999@x.example.com>")
+        .references(&folded.join("\r\n "))
+        .text("Hi.");
+    w.imap.deliver("INBOX", m.build(), "2026-12-01T09:00:00Z");
+    let mut cache = MemoryCache::default();
+    let filtered = scope(Some("2026-11-05"), MailSelection::Filtered);
+    let seen = observe(&w, &filtered, &mut cache).await.unwrap();
+    assert_eq!(seen.conversations.len(), 1);
+    let searches = w.log().count("UID SEARCH OR HEADER");
+    assert!(searches <= 6, "{searches} completion searches");
+    let kept: Vec<String> = cache.rows[0]
+        .headers
+        .references
+        .iter()
+        .map(|id| id.to_string())
+        .collect();
+    assert_eq!(kept.len(), 20);
+    assert_eq!(kept[0], ids[0]);
+    assert_eq!(kept[1..], ids[1981..]);
+}

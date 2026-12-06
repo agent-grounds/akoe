@@ -22,7 +22,7 @@ use akoe_model::mail::MailHeaders;
 use akoe_model::payload::Payload;
 use akoe_net::send::{Admitted, Frozen, ReplyContext};
 
-use crate::headers::is_digest;
+use crate::headers::searchable;
 use crate::imap::quote;
 use crate::settings::MailSettings;
 
@@ -57,9 +57,14 @@ fn push_unique(out: &mut Vec<String>, a: &str, skip: &[String]) {
 /// recipients, as a mail client answers its own message. A recipient other
 /// than the sender that no mail can be addressed to, such as a local-only
 /// `sales` or a domain with an empty label, is left out, as a mail client
-/// leaves it, rather than refuse every reply in the thread
-/// (§FS-sending.11.1).
-pub(crate) fn reply_all(h: &MailHeaders, owner: &[String]) -> (Vec<String>, Vec<String>) {
+/// leaves it, rather than refuse every reply in the thread. A sender that
+/// cannot be addressed, or none at all, as a `(no-from)` mail has, leaves no
+/// one to answer and refuses the reply (§FS-sending.11.1, §FS-names.4.4.1).
+pub(crate) fn reply_all(
+    h: &MailHeaders,
+    owner: &[String],
+) -> Result<(Vec<String>, Vec<String>), Refusal> {
+    let no_sender = || unrenderable("the sender's address does not parse");
     let owner: Vec<String> = owner.iter().map(|o| o.to_lowercase()).collect();
     let sender = if h.reply_to.is_empty() {
         &h.from
@@ -69,6 +74,10 @@ pub(crate) fn reply_all(h: &MailHeaders, owner: &[String]) -> (Vec<String>, Vec<
     let mut to = Vec::new();
     for a in sender {
         push_unique(&mut to, a, &owner);
+    }
+    // A message no one sent is no message of the owner's (§FS-names.4.4.1).
+    if sender.is_empty() || to.iter().any(|a| mailbox(a).is_err()) {
+        return Err(no_sender());
     }
     let others = |a: &&String| mailbox(a).is_ok();
     let mut cc = Vec::new();
@@ -84,11 +93,13 @@ pub(crate) fn reply_all(h: &MailHeaders, owner: &[String]) -> (Vec<String>, Vec<
             push_unique(&mut cc, a, &[owner.clone(), to.clone()].concat());
         }
     }
-    (to, cc)
+    Ok((to, cc))
 }
 
-/// The `References` of a reply: the newest message's, then its id, with any
-/// digest Akoe made left out, since no other client knows it.
+/// The `References` of a reply: the newest message's, then its id, less any
+/// digest Akoe made, since no other client knows it, and any 8-bit id, which
+/// lettre would write as an RFC 2047 encoded word that no reader takes for an
+/// id (§AR-networks.4.1).
 fn references(h: &MailHeaders) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let parent = h.message_id.iter();
@@ -97,7 +108,7 @@ fn references(h: &MailHeaders) -> Vec<String> {
     } else {
         h.references.iter().chain(parent)
     };
-    for id in ids.filter(|id| !is_digest(id)) {
+    for id in ids.filter(|id| searchable(id)) {
         if !out.iter().any(|o| o == id.as_str()) {
             out.push(id.as_str().to_owned());
         }
@@ -161,11 +172,7 @@ fn draft<'a>(op: &'a Admitted, owner: &[String]) -> Result<Draft<'a>, Refusal> {
     };
     let reply = |body: &'a str| {
         let h = headers.ok_or(Refusal::HeadersUnread)?;
-        let (to, cc) = reply_all(h, owner);
-        if to.iter().any(|a| mailbox(a).is_err()) {
-            // No one to answer: only the sender's own address refuses the reply (§FS-sending.11.1).
-            return Err(unrenderable("the sender's address does not parse"));
-        }
+        let (to, cc) = reply_all(h, owner)?;
         Ok(Draft {
             to,
             cc,
@@ -223,7 +230,7 @@ pub(crate) fn render(_settings: &MailSettings, op: &Admitted) -> Result<Frozen, 
         b = b.cc(mailbox(a)?);
     }
     if let Some(h) = d.parent {
-        if let Some(parent) = h.message_id.as_ref().filter(|id| !is_digest(id)) {
+        if let Some(parent) = h.message_id.as_ref().filter(|id| searchable(id)) {
             b = b.in_reply_to(parent.as_str().to_owned());
         }
         let refs = references(h);
@@ -267,13 +274,13 @@ mod tests {
     fn reply_all_answers_the_sender_and_copies_the_rest() {
         // §FS-sending.11's example: to orders@, cc sales@, never the owner.
         let owner = ["owner@example.org".to_owned()];
-        let (to, cc) = reply_all(&headers(), &owner);
+        let (to, cc) = reply_all(&headers(), &owner).unwrap();
         assert_eq!(to, vec!["orders@supplier.example.org"]);
         assert_eq!(cc, vec!["sales@supplier.example.org"]);
         let mut h = headers();
         h.from = vec!["noreply@supplier.example.org".into()];
         h.reply_to = vec!["sales@supplier.example.org".into()];
-        let (to, cc) = reply_all(&h, &owner);
+        let (to, cc) = reply_all(&h, &owner).unwrap();
         assert_eq!(to, vec!["sales@supplier.example.org"]);
         assert!(cc.is_empty());
         let mut own = headers();
@@ -282,11 +289,27 @@ mod tests {
         own.cc = vec!["bo@example.org".into()];
         assert_eq!(
             reply_all(&own, &owner),
-            (
+            Ok((
                 vec!["ana@example.org".into()],
                 vec!["bo@example.org".into()]
-            )
+            ))
         );
+    }
+
+    #[test]
+    fn a_reply_to_a_mail_with_no_sender_address_is_refused() {
+        // §FS-names.4.4.1: a `(no-from)` mail names no one, so it is not the owner's own and
+        // there is no one to answer (§FS-sending.11.1); its Cc alone never gets the reply.
+        let owner = ["owner@example.org".to_owned()];
+        let mut desk = headers();
+        desk.from = vec![];
+        desk.cc = vec!["bo@example.com".into()];
+        let refused = Err(unrenderable("the sender's address does not parse"));
+        assert_eq!(reply_all(&desk, &owner), refused);
+        desk.reply_to = vec!["sales".into()];
+        assert_eq!(reply_all(&desk, &owner), refused);
+        desk.reply_to = vec!["orders@supplier.example.org".into()];
+        assert!(reply_all(&desk, &owner).is_ok());
     }
 
     #[test]

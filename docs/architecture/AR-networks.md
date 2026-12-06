@@ -328,7 +328,11 @@ nothing in Akoe caps it ([§FS-record.4.2](../functional-spec/FS-record.md#42-no
 but does not cut them: a selected thread's older messages are read too, however
 far back it began. The person's retirements bound the cost. A read that cannot
 finish within the source's timeout fails like any incomplete read, and its cost
-is measured ([§AR-testing.7](AR-testing.md#7-measurements)).
+is measured ([§AR-testing.7](AR-testing.md#7-measurements)). One message names at most 20 ids to steps 4
+and 5, though: of a longer `References` or `In-Reply-To`, step 3 keeps the
+first and the last 19, as a mail client trims a long `References`, so one
+header of made-up ids cannot make every read search for thousands of them
+([§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs), reading 2026-12-07).
 
 **Example.** The owner reads a supplier's mail on the phone while `akoed` is
 stopped. The next `observe` lists the folder's UIDs from the scope's start date,
@@ -400,7 +404,13 @@ all four messages.
   carries 7-bit only (RFC 3501 section 9), and a server holding to that
   answers `BAD`, which would leave every read of the folder unfinished until
   the message left it. Such a message is found as a digest is, through the
-  listing and the index (reading 2026-12-07).
+  listing and the index (reading 2026-12-07). Nor is it written into a reply's
+  `In-Reply-To` or `References`, as a digest is not: a 7-bit header carries it
+  only as an RFC 2047 encoded word, which no reader takes for an id, so the
+  reply would start a new thread and drop the parent from the chain. The
+  reply carries the thread's 7-bit ids, and the record threads it by its own
+  `Message-ID`, which joins the conversation when it is admitted
+  (reading 2026-12-07).
 - **Akoe's own ids.** The `Message-ID` Akoe assigns is
   `<akoe.<operation>.<16 hex digits>@<domain>>`, the domain the from
   address's, written in ASCII: a domain past it, as `müller.example.org` is,
@@ -441,10 +451,19 @@ all four messages.
   its own alone (step 2): settle moves a thread into the archive of the scope
   holding it, and a first label may later move it to a scope with another
   archive, which must still find the settled messages to report the thread
-  whole ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key), reading 2026-12-07).
+  whole ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key), reading 2026-12-07). It lists the
+  Sent folder Akoe files into too, the first `sent` of the account's mail
+  scopes, after its own: another scope's read records Akoe's reply as a
+  message of a held thread, and from then on only a read that finds its copy
+  shows it, so a scope declaring another `sent`, or none, would lose the
+  reply from the thread it holds ([§FS-record.7.3](../functional-spec/FS-record.md#73-how-a-scope-is-written-and-how-activation-writes-it), reading 2026-12-07).
 - **Author's name.** `author_name` is read from the `From` display name only
   where the body was read, so a retired or held thread's message has none; the
-  index keeps no display name.
+  index keeps no display name. It is the name of the mailbox the author is
+  read from, the first with an address: `Smith, John <john@…>`, which
+  mail-parser splits at the comma, is named `John`, never `Smith`, and a bare
+  quoted local part, which mail-parser reads as a display name, gives none
+  ([§FS-names.4.4.1](../functional-spec/FS-names.md#441-a-mail-with-no-address-to-report), reading 2026-12-07).
 - **Settle** carries the archive folder of the request's own scope, which the
   actor reads from the configuration, and moves into it; the adapter refuses
   one its account does not declare (reading 2026-12-06). It works in the
