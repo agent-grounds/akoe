@@ -45,7 +45,10 @@ Source: V-A10, V-C13; matters V-A13, matters V-C12; ephor's DF-004-settle-at-the
   when it dies under the request, is one that breaks: it exits 69 with
   `<account>: the connection to akoed failed: connection closed before akoed
   answered`, never 70. An answer cut off part way through stays one
-  `akoe-forge` cannot read, 70.
+  `akoe-forge` cannot read, 70, and so do an answer that is not UTF-8 and one
+  longer than 64 MiB, the most `akoe-forge` reads of one line. Each says
+  `<account>: akoed's answer cannot be read: <why>`, the last with the limit:
+  `akoed's answer runs past 67108864 bytes`.
 - Every failure line carries a word ephor looks for in it: `failed`, `refused`,
   `cannot` or `unable to`. A diagnosis that holds none is given one in front,
   `cannot vouch: ` when the source cannot vouch, `refused: ` for a refusal, and

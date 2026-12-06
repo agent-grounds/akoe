@@ -4,7 +4,8 @@
 //! one request line and reads one answer line. A client that cannot connect
 //! exits 69, as does one whose `akoed` closes before answering, since it
 //! stopped running; one refused the admin socket by its permissions says to
-//! run the command as `sudo -u akoe` (§AR-rpc.3).
+//! run the command as `sudo -u akoe` (§AR-rpc.3). An answer begun and cut
+//! off is one that cannot be read, 70 (§AR-rpc.3.2).
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -151,25 +152,34 @@ impl Client {
     }
 }
 
-/// One answer line. A connection that ends before the line does is one that
-/// broke, as when `akoed` is killed under the request, never an answer that
-/// cannot be read: it exits 69 (§FS-interfaces.1.1.1, §AR-rpc.3), and its words
-/// carry `connection closed`, which ephor reads as unreachable. A line that
-/// reaches the frame's limit unended is an answer that cannot be read, 70.
+/// One answer line, read as bytes and only then as text (§AR-rpc.3.2). A
+/// connection that ends before any of it arrives is one that broke, as when
+/// `akoed` is killed under the request: it exits 69, and its words carry
+/// `connection closed`, which ephor reads as unreachable. An answer begun and
+/// cut off, one that reaches the frame's limit unended, or one that is not
+/// UTF-8 is an answer that cannot be read, 70 (§FS-interfaces.1.1.1).
 fn read_line(reader: &mut impl BufRead) -> Result<String, ClientError> {
-    let mut line = String::new();
-    reader.read_line(&mut line)?;
-    if line.ends_with('\n') {
-        Ok(line)
-    } else if line.len() as u64 >= MAX_LINE_BYTES {
-        Err(ClientError::Malformed(format!(
-            "akoed's answer runs past {MAX_LINE_BYTES} bytes"
-        )))
-    } else {
-        Err(ClientError::Io(io::Error::new(
+    let mut line = Vec::new();
+    reader.read_until(b'\n', &mut line)?;
+    if line.last() != Some(&b'\n') {
+        return Err(unended(line.len()));
+    }
+    String::from_utf8(line)
+        .map_err(|e| ClientError::Malformed(format!("akoed's answer is not UTF-8: {e}")))
+}
+
+/// Why an answer of `len` bytes that the connection ended before its newline
+/// got no answer (§AR-rpc.3.2).
+fn unended(len: usize) -> ClientError {
+    if len == 0 {
+        ClientError::Io(io::Error::new(
             io::ErrorKind::UnexpectedEof,
             "connection closed before akoed answered",
-        )))
+        ))
+    } else if len as u64 >= MAX_LINE_BYTES {
+        ClientError::Malformed(format!("akoed's answer runs past {MAX_LINE_BYTES} bytes"))
+    } else {
+        ClientError::Malformed(format!("akoed's answer was cut off after {len} bytes"))
     }
 }
 
@@ -208,8 +218,8 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_cut_off_by_a_closed_connection_broke_and_exits_69() {
-        // §FS-interfaces.1.1.1: a connection that breaks exits 69, as akoed dying would.
+    fn an_answer_cut_off_part_way_through_cannot_be_read_and_exits_70() {
+        // §AR-rpc.3.2: an answer begun and never ended is no connection that broke.
         let dir = tempfile::tempdir().unwrap();
         let sockets = SocketDir::new(dir.path());
         let listener = std::os::unix::net::UnixListener::bind(sockets.path(Socket::Read)).unwrap();
@@ -223,14 +233,42 @@ mod tests {
             .call(crate::request::StatusRequest {})
             .unwrap_err();
         server.join().unwrap();
-        assert!(matches!(err, ClientError::Io(_)), "{err:?}");
-        assert_eq!(err.exit_code(), 69);
-        assert!(err.to_string().contains("connection closed"), "{err}");
+        assert!(matches!(err, ClientError::Malformed(_)), "{err:?}");
+        assert_eq!(err.exit_code(), 70);
+        assert_eq!(
+            err.to_string(),
+            "akoed's answer cannot be read: akoed's answer was cut off after 6 bytes"
+        );
+    }
+
+    #[test]
+    fn an_answer_that_is_not_utf8_cannot_be_read_and_exits_70() {
+        // §AR-rpc.3.2: a whole line that is not UTF-8 is an answer, not a broken connection.
+        let mut reader = BufReader::new(&b"{\"ok\":\"\xff\xfe\"}\n"[..]);
+        let err = read_line(&mut reader).unwrap_err();
+        assert!(matches!(err, ClientError::Malformed(_)), "{err:?}");
+        assert_eq!(err.exit_code(), 70);
+        assert!(err.to_string().contains("not UTF-8"), "{err}");
+    }
+
+    #[test]
+    fn an_answer_cut_by_the_frame_s_limit_inside_a_character_runs_past_it_and_exits_70() {
+        // §AR-rpc.3.2: the limit is checked before the line is decoded.
+        let long = "\u{20ac}".repeat(MAX_LINE_BYTES as usize / 3 + 1);
+        assert_ne!(MAX_LINE_BYTES % 3, 0, "the cut falls inside a character");
+        let mut reader = BufReader::new(long.as_bytes().take(MAX_LINE_BYTES));
+        let err = read_line(&mut reader).unwrap_err();
+        assert!(matches!(err, ClientError::Malformed(_)), "{err:?}");
+        assert_eq!(err.exit_code(), 70);
+        assert!(
+            err.to_string().ends_with("runs past 67108864 bytes"),
+            "{err}"
+        );
     }
 
     #[test]
     fn an_answer_past_the_frame_s_limit_cannot_be_read_and_exits_70() {
-        // §FS-interfaces.1.1.1: an answer that cannot be read is no broken connection.
+        // §AR-rpc.3.2: an answer that cannot be read is no broken connection.
         let mut reader = BufReader::new(io::repeat(b'x').take(MAX_LINE_BYTES));
         let err = read_line(&mut reader).unwrap_err();
         assert!(matches!(err, ClientError::Malformed(_)), "{err:?}");

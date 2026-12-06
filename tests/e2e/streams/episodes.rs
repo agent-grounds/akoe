@@ -109,7 +109,7 @@ fn a_close_is_dated_when_the_quiet_ended_and_only_the_newest_unit_is_live() {
     let fourth = find(&answer, &unit(ANA_CHAT, 4)).unwrap();
     assert_eq!(words(fourth), ["So, did you check?"]);
     assert_eq!(fourth["title"], "Ana: So, did you check?");
-    // §FS-names.1.5: only the newest unit carries a live descriptor; the rest are copy-only.
+    // §FS-names.1.5, §FS-interfaces.3.1: only the newest unit carries a descriptor.
     let live: Vec<bool> = answer
         .iter()
         .map(|c| c["threads"][0].get("reply").is_some())

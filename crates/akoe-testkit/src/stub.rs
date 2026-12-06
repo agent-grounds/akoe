@@ -55,6 +55,7 @@ pub struct PairScript {
 #[derive(Debug)]
 enum Scripted {
     Line(String),
+    Bytes(Vec<u8>),
     Silent,
     Pair(Box<PairScript>),
 }
@@ -140,6 +141,13 @@ impl StubDaemon {
             line.push('\n');
         }
         self.push(method, Scripted::Line(line));
+    }
+
+    /// Scripts `bytes` as `method`'s answer, written as they are, with no
+    /// newline added, before the connection closes: an answer cut off part
+    /// way through, or one that is not UTF-8.
+    pub fn bytes(&self, method: Method, bytes: &[u8]) {
+        self.push(method, Scripted::Bytes(bytes.to_vec()));
     }
 
     /// Scripts a connection to `method` that is closed without an answer.
@@ -251,6 +259,7 @@ fn handle(stream: &UnixStream, socket: Socket, shared: &Shared) -> io::Result<()
     let mut writer = stream;
     match scripted {
         Scripted::Line(l) => writer.write_all(l.as_bytes()),
+        Scripted::Bytes(b) => writer.write_all(&b),
         Scripted::Silent => Ok(()),
         Scripted::Pair(script) => play_pair(*script, &mut reader, writer, shared),
     }
