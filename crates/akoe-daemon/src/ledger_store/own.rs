@@ -124,7 +124,10 @@ pub(super) fn record(
 }
 
 /// The stream's records as the cutter reads them, or why they do not load.
-fn load(tx: &Tx<'_>, key: ConversationKey) -> Result<std::result::Result<Stream, StoreError>> {
+pub(crate) fn load(
+    tx: &Tx<'_>,
+    key: ConversationKey,
+) -> Result<std::result::Result<Stream, StoreError>> {
     let units: Vec<Unit> = tx
         .units_of(key)?
         .into_iter()
@@ -178,7 +181,7 @@ fn load(tx: &Tx<'_>, key: ConversationKey) -> Result<std::result::Result<Stream,
 }
 
 /// Writes what the cutter returned: the seal, the opened unit, the joins.
-fn apply(tx: &Tx<'_>, key: ConversationKey, cut: &Cut) -> Result<()> {
+pub(crate) fn apply(tx: &Tx<'_>, key: ConversationKey, cut: &Cut) -> Result<()> {
     let unit_of = |n: UnitOrdinal| -> Result<UnitId> {
         tx.units_of(key)?
             .into_iter()
