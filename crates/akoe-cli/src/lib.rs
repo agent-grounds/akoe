@@ -30,7 +30,7 @@ use serde::Serialize;
 use akoe_rpc::{Call, Client, exit};
 
 use crate::args::{Cli, Command, ConfigCommand};
-use crate::report::{Style, Who, error_line, print_json};
+use crate::report::{Style, Who, error_line, one_line, print_json};
 
 /// Where a run reads and writes, so a test can run `akoe` in process.
 pub struct Io<'a> {
@@ -86,13 +86,14 @@ impl Run<'_, '_> {
     /// Prints an error's line and gives its exit.
     pub fn fail(&mut self, who: &Who, e: &akoe_rpc::ClientError) -> u8 {
         let (line, code) = error_line(who, e, &self.command);
-        let _ = writeln!(self.io.err, "{line}");
+        self.say(&line);
         code
     }
 
-    /// Prints one line on stderr.
+    /// Prints one line on stderr, its control characters escaped
+    /// (§FS-interfaces.4.5).
     pub fn say(&mut self, line: &str) {
-        let _ = writeln!(self.io.err, "{line}");
+        let _ = writeln!(self.io.err, "{}", one_line(line));
     }
 
     /// Prints a usage line and exits 64.

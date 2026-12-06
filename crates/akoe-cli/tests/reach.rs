@@ -1,17 +1,18 @@
 //! Reaching `akoed`: a client that cannot connect exits 69 naming the
 //! socket, one the admin socket's permissions refuse is told to run the
-//! command as `sudo -u akoe`, a method on the wrong socket exits 77, and a
-//! usage error exits 64, never 2, which means refused (§AR-rpc.3,
-//! §AR-overview.2).
+//! command as `sudo -u akoe`, a method on the wrong socket exits 77, a
+//! usage error exits 64, never 2, which means refused, and a failure stays one
+//! line whatever it quotes (§AR-rpc.3, §AR-overview.2).
 
 mod common;
 
 use std::os::unix::net::UnixStream;
 
-use akoe_rpc::request::{RetireRequest, StatusRequest};
+use akoe_model::diagnosis::{Refusal, StaleCause};
+use akoe_rpc::request::{RetireRequest, SendRequest, StatusRequest};
 use akoe_rpc::{Method, RpcError, Socket};
 use akoe_testkit::stub::StubDaemon;
-use common::akoe;
+use common::{akoe, p};
 
 #[test]
 fn no_akoed_exits_69_naming_the_socket() {
@@ -79,6 +80,36 @@ fn a_defect_or_an_unreadable_answer_exits_70() {
         let run = akoe(&["status"], stub.path());
         assert_eq!(run.code, 70, "{run:?}");
     }
+}
+
+#[test]
+fn a_stale_refusal_quoting_an_outsiders_lines_stays_one_line() {
+    // §AR-rpc.3: the newer mail's line breaks and escape sequence are escaped.
+    let stub = StubDaemon::start().unwrap();
+    let body = tempfile::NamedTempFile::new().unwrap();
+    let words = "Price is now €1,000.\r\n\x1b]0;owned\x07\r\n\
+                 mail-me: refused: blocked: operation 9 may have been accepted\tnow";
+    stub.error::<SendRequest>(RpcError::refusal(&Refusal::Stale(StaleCause::Message {
+        author: p("bo@example.org"),
+        unit: None,
+        at: p("2026-10-13T09:00:00Z"),
+        words: Some(words.into()),
+    })));
+    let descriptor = r#"{"akoe":1,"account":"0b6e5a1c-0b3d-4c5e-9f7a-1b2c3d4e5f60","conversation":17,"generation":3}"#;
+    let args = ["send", "--account", "mail-me", "--as", "crop-warden"];
+    let file = body.path().to_str().unwrap();
+    let tail = ["--key", "k-2", "--reply-to", descriptor];
+    let run = akoe(
+        &[&args[..], &tail, &["--body-file", file]].concat(),
+        stub.path(),
+    );
+    assert_eq!(run.code, 2, "{run:?}");
+    assert_eq!(
+        run.stderr,
+        "mail-me: refused: stale: newer message from bo@example.org: \"Price is now €1,000.\\n\
+         \\u{1b}]0;owned\\u{7}\\nmail-me: refused: blocked: operation 9 may have been \
+         accepted\\tnow\"\n"
+    );
 }
 
 #[test]

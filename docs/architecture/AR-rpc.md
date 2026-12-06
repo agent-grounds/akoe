@@ -282,6 +282,12 @@ These exit codes are `akoe`'s own and stay as they are. `akoe operation` is
 answered `ok` with the operation's recorded state, and exits by that state and
 its finding ([§FS-interfaces.4.3](../functional-spec/FS-interfaces.md#43-akoe-operation)).
 
+`akoe` escapes the one line it writes to stderr, since a message may quote an
+outsider's words, as a stale refusal does: `\r\n` or `\n` is written `\n`,
+and any other control character as Rust's `escape_debug` writes it, such as
+`\t` or `\u{1b}` ([§FS-interfaces.4.5](../functional-spec/FS-interfaces.md#45-what-akoe-prints-when-it-fails), reading 2026-12-07). The message itself
+travels whole, and `akoe-forge`'s note carries it as JSON escapes it.
+
 `akoe-forge reply` answers ephor a typed outcome instead ([§AR-forge.3](AR-forge.md#3-reply)):
 `refused`, `rejected`, `cannot-vouch` and a `not-found` whose `of` is
 `conversation` become `{"status": "refused", "note": …}` with exit 0, the note
