@@ -84,12 +84,22 @@ pub(crate) fn msg_id(raw: &str) -> Option<NativeId> {
     format!("<{bare}>").parse().ok()
 }
 
+/// How many ids of one message's `References`, or its `In-Reply-To`, a read
+/// keeps: the first, the thread's root, and the last 19, nearest the message,
+/// as a mail client trims a long `References`. So one header cannot make
+/// every read search for thousands of ids (§AR-networks.4, §FS-record.1.1.1).
+const IDS_KEPT: usize = 20;
+
 fn id_list(v: &HeaderValue<'_>) -> Vec<NativeId> {
-    match v {
+    let mut ids: Vec<NativeId> = match v {
         HeaderValue::Text(t) => msg_id(t).into_iter().collect(),
         HeaderValue::TextList(l) => l.iter().filter_map(|t| msg_id(t)).collect(),
         _ => Vec::new(),
+    };
+    if ids.len() > IDS_KEPT {
+        ids.drain(1..ids.len() - (IDS_KEPT - 1));
     }
+    ids
 }
 
 /// The address a `List-Post` header names, such as

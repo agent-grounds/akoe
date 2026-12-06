@@ -316,7 +316,11 @@ nothing in Akoe caps it ([§FS-record.4.2](../functional-spec/FS-record.md#42-no
 but does not cut them: a selected thread's older messages are read too, however
 far back it began. The person's retirements bound the cost. A read that cannot
 finish within the source's timeout fails like any incomplete read, and its cost
-is measured ([§AR-testing.7](AR-testing.md#7-measurements)).
+is measured ([§AR-testing.7](AR-testing.md#7-measurements)). One message names at most 20 ids to steps 4
+and 5, though: of a longer `References` or `In-Reply-To`, step 3 keeps the
+first and the last 19, as a mail client trims a long `References`, so one
+header of made-up ids cannot make every read search for thousands of them
+([§FS-record.1.1.1](../functional-spec/FS-record.md#111-what-a-read-costs), reading 2026-12-07).
 
 **Example.** The owner reads a supplier's mail on the phone while `akoed` is
 stopped. The next `observe` lists the folder's UIDs from the scope's start date,
