@@ -20,7 +20,9 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use akoe_model::message::{ObservedMessage, Reaction, Revision, Tombstone};
-use akoe_model::{ConversationKey, Interval, NativeId, OperationNumber, Outcome, StreamId};
+use akoe_model::{
+    ConversationKey, Interval, NativeId, OperationNumber, Outcome, StreamId, Timestamp,
+};
 
 /// The file of commands in an account's directory.
 pub const COMMANDS: &str = "commands.jsonl";
@@ -209,6 +211,12 @@ pub enum FileStep {
     Gap(Interval),
     /// The session caught up to the clock.
     CatchUp,
+    /// The session caught up to `position`, as a live session is caught up to
+    /// the newest message it received (§AR-networks.3).
+    CatchUpTo {
+        /// The frontier.
+        position: Timestamp,
+    },
     /// The network answered on the receiving connection.
     Answer,
     /// A probe on another connection answered.

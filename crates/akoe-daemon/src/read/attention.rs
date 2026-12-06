@@ -164,6 +164,6 @@ fn row(
     let source = config
         .sources
         .iter()
-        .find(|s| held(config, &s.scope, &conv, &unit, &members) == Held::Yes);
+        .find(|s| held(config, &s.scope, &conv, &members) == Held::Yes);
     Ok(source.map(|s| format!("{}:{}", s.provider, unit.reported)))
 }

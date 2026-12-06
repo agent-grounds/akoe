@@ -4,7 +4,9 @@
 //!
 //! A mail thread is held by the scope its label room, or none, belongs to; a
 //! stream by the scope that names its chat or room, unless that scope reads the
-//! room `none`; a native thread by its parent room's scope, whole, and in a
+//! room `none`, every unit of it whatever scope it opened under, so a unit
+//! sealed by a change of scope stays reported by the source now holding the
+//! stream (§AR-store.2.1); a native thread by its parent room's scope, whole, and in a
 //! room read `addressed` only once a message addresses the owner or the owner
 //! wrote in it. A thread whose parent room cannot be established is reported
 //! only from a scope that reads every room it admits with `all`; a scope that
@@ -13,7 +15,7 @@
 use akoe_config::{Account, Source, VenueRef};
 use akoe_model::scope::{ChatSelection, NetworkScope};
 use akoe_model::{AttentionMode, Room, Scope};
-use akoe_store::{ConversationRecord, ConversationVenue, MemberRecord, UnitRecord};
+use akoe_store::{ConversationRecord, ConversationVenue, MemberRecord};
 use akoe_units::Reading;
 
 /// Whether a scope answers a unit.
@@ -28,13 +30,12 @@ pub enum Held {
     Unsupported,
 }
 
-/// Whether `scope` answers `unit` of `conv`; `members` are the unit's, for a
+/// Whether `scope` answers a unit of `conv`; `members` are the unit's, for a
 /// native thread in a room read `addressed`.
 pub fn held(
     account: &Account,
     scope: &Scope,
     conv: &ConversationRecord,
-    unit: &UnitRecord,
     members: &[MemberRecord],
 ) -> Held {
     let is = |s: Option<&Source>| {
@@ -64,11 +65,8 @@ pub fn held(
             if !Reading::of_scope(&holder.scope, split, id, conv.room.as_ref()).answers() {
                 return Held::No;
             }
-            match &unit.scope {
-                Some(s) if s == &scope.name => Held::Yes,
-                Some(_) => Held::No,
-                None => is(Some(holder)),
-            }
+            // §FS-names.6: a unit sealed under another scope is answered by the one holding it now.
+            is(Some(holder))
         }
         ConversationVenue::Thread(_) if conv.parent_unknown => unparented(scope),
         ConversationVenue::Thread(_) => match &conv.room {
@@ -111,5 +109,51 @@ fn unparented(scope: &Scope) -> Held {
         Held::Yes
     } else {
         Held::Unsupported
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use akoe_model::{ConversationKey, Generation, StreamId};
+
+    fn split(named: &str) -> Account {
+        let text = format!(
+            "network = \"whatsapp\"\nidentity = \"+15550100\"\n\n\
+             [[scope]]\nprovider = \"wa-me-named\"\nname = \"named\"\nselection = \"named\"\n\
+             direct = [\"{named}\"]\n\n\
+             [[scope]]\nprovider = \"wa-me-direct\"\nname = \"direct\"\nselection = \"direct\"\n"
+        );
+        let main = "accounts = [\"wa-me\"]\n\n[identities]\nwhatsapp = [\"+15550100\"]\n";
+        let dir = std::path::Path::new("/nonexistent");
+        let config = akoe_config::Config::from_texts(dir, Some(main), &[("wa-me", &text)]);
+        config.unwrap().accounts.remove(0)
+    }
+
+    #[test]
+    fn a_unit_sealed_under_another_scope_is_answered_by_the_one_holding_it_now() {
+        // §AR-store.2.1: what a sealed unit stored is only what it opened under.
+        let ana: StreamId = "15550142@s.whatsapp.net".parse().unwrap();
+        let conv = ConversationRecord {
+            key: ConversationKey(1),
+            canonical: ConversationKey(1),
+            venue: ConversationVenue::Stream(ana.clone()),
+            room: None,
+            parent_unknown: false,
+            first_seen: "2026-12-01T09:00:00Z".parse().unwrap(),
+            generation: Generation(1),
+            selected: None,
+            reported: ana.into(),
+        };
+        let moved = split("15550151@s.whatsapp.net");
+        let held_by = |name: &str| {
+            let source = moved.sources.iter().find(|s| s.scope.name.as_str() == name);
+            held(&moved, &source.unwrap().scope, &conv, &[])
+        };
+        assert_eq!(held_by("direct"), Held::Yes);
+        assert_eq!(held_by("named"), Held::No);
+        let stayed = split("15550142@s.whatsapp.net");
+        let named = &stayed.sources[0].scope;
+        assert_eq!(held(&stayed, named, &conv, &[]), Held::Yes);
     }
 }

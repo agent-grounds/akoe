@@ -5,6 +5,8 @@
 
 use akoe_rpc::exit;
 
+mod streams;
+
 #[test]
 fn the_exit_codes_programs_read_are_fixed() {
     // §FS-interfaces.4: a program that reads only the exit code never takes unknown for success.
