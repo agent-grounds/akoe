@@ -13,6 +13,8 @@ use mail_parser::{MessageParser, MessagePart, MimeHeaders, PartType};
 
 use akoe_model::message::{Attachment, file_kind};
 
+use crate::address;
+
 /// What a body fetch gives the answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Body {
@@ -90,11 +92,7 @@ pub(crate) fn parse(raw: &[u8]) -> Body {
             size: Some(p.len() as u64),
         });
     }
-    let author_name = m
-        .from()
-        .and_then(|a| a.first())
-        .and_then(|a| a.name())
-        .map(str::to_owned);
+    let author_name = address::author_name(m.from(), m.header_raw("From"));
     Body {
         words,
         attachments,

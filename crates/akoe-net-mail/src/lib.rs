@@ -10,6 +10,7 @@
 //! token (§FS-privacy.2.3). [`pairing::verify`] is `akoe pair`'s check of
 //! the app password and the folders it offers (§FS-privacy.1).
 
+mod address;
 mod body;
 mod follow_up;
 mod headers;

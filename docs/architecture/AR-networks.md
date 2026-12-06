@@ -438,7 +438,11 @@ all four messages.
   whole ([§FS-interfaces.3.3](../functional-spec/FS-interfaces.md#33-settle), [§FS-names.6](../functional-spec/FS-names.md#6-a-thread-that-changes-scope-changes-its-key), reading 2026-12-07).
 - **Author's name.** `author_name` is read from the `From` display name only
   where the body was read, so a retired or held thread's message has none; the
-  index keeps no display name.
+  index keeps no display name. It is the name of the mailbox the author is
+  read from, the first with an address: `Smith, John <john@…>`, which
+  mail-parser splits at the comma, is named `John`, never `Smith`, and a bare
+  quoted local part, which mail-parser reads as a display name, gives none
+  ([§FS-names.4.4.1](../functional-spec/FS-names.md#441-a-mail-with-no-address-to-report), reading 2026-12-07).
 - **Settle** carries the archive folder of the request's own scope, which the
   actor reads from the configuration, and moves into it; the adapter refuses
   one its account does not declare (reading 2026-12-06). It works in the

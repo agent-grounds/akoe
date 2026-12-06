@@ -8,11 +8,12 @@
 //! after the message began, a dropped connection or a timeout with no reply,
 //! is `Unknown`: the server may have queued it. The envelope is read from the
 //! frozen bytes, so the attempt submits exactly what admission froze, with
-//! the reader's own reading of an address ([`headers::addr_specs`]), and a
-//! recipient the headers name that cannot be an envelope recipient rejects
-//! the attempt before `MAIL FROM` rather than leave that person out
-//! unseen. A domain past ASCII is written in IDNA's form, so only a local
-//! part past ASCII needs `SMTPUTF8` (§AR-networks.4.1).
+//! the reader's own reading of an address
+//! ([`crate::address::addr_specs`]), and a recipient the headers name that
+//! cannot be an envelope recipient rejects the attempt before `MAIL FROM`
+//! rather than leave that person out unseen. A domain past ASCII is written
+//! in IDNA's form, so only a local part past ASCII needs `SMTPUTF8`
+//! (§AR-networks.4.1).
 
 use std::future::Future;
 use std::time::Duration;
@@ -26,7 +27,7 @@ use mail_parser::MessageParser;
 
 use akoe_net::send::{Attempt, Frozen};
 
-use crate::headers::addr_specs;
+use crate::address::addr_specs;
 use crate::render::ascii_domain;
 use crate::settings::{MailSettings, Secret, Security};
 use crate::tls;
