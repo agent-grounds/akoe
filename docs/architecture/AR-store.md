@@ -242,7 +242,9 @@ Source: reading 2026-12-05; [§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-sou
   adapter names for it, and every `Message-ID` observed in it. Each is
   recorded as an alias of the conversation, so a later message that names any
   of them joins it, and two conversations found to hold the same id are
-  merged ([§FS-names.1.4](../functional-spec/FS-names.md#14-merged-threads-keep-both-ids), [§FS-names.2](../functional-spec/FS-names.md#2-threading-generic-mail)).
+  merged ([§FS-names.1.4](../functional-spec/FS-names.md#14-merged-threads-keep-both-ids), [§FS-names.2](../functional-spec/FS-names.md#2-threading-generic-mail)). The `Message-ID` of each mail operation
+  admitted into a conversation joins it at admission, before any read has
+  observed it ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor) step 8, reading 2026-12-07).
 - **A chat unit's link** is not stored: `url` is what the current read
   supplies ([§FS-interfaces.3.4.1](../functional-spec/FS-interfaces.md#341-titles-links-and-words-where-the-list-is-silent)).
 

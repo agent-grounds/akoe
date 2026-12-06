@@ -142,6 +142,18 @@ async fn a_new_mail_is_admitted_into_a_conversation_and_accepted() {
     assert!(!h.store.state.follow_ups[0].1);
 }
 
+/// §AR-ledger.2 step 8: a reply's assigned `Message-ID` joins the aliases of
+/// the conversation it answers, so its Sent copy joins it on the next read
+/// though its headers name none of the thread's ids (§AR-networks.4.1).
+#[tokio::test]
+async fn a_replys_message_id_joins_its_conversations_aliases() {
+    let mut h = Harness::mail(41);
+    let k = h.store.thread_at(2);
+    assert_accepted(h.press(&reply(k, 2, "Thanks")).await, 41, true);
+    let id = h.store.op(41).native_id.clone().unwrap();
+    assert_eq!(h.store.state.conversations[&k].aliases, vec![id]);
+}
+
 /// §AR-ledger.3: a follow-up whose operation has lost its frozen bytes cannot
 /// be done, and is passed over, so every other operation's filing still runs.
 #[tokio::test]

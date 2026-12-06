@@ -418,11 +418,13 @@ all four messages.
   the message left it. Such a message is found as a digest is, through the
   listing and the index (reading 2026-12-07). Nor is it written into a reply's
   `In-Reply-To` or `References`, as a digest is not: a 7-bit header carries it
-  only as an RFC 2047 encoded word, which no reader takes for an id, so the
-  reply would start a new thread and drop the parent from the chain. The
-  reply carries the thread's 7-bit ids, and the record threads it by its own
-  `Message-ID`, which joins the conversation when it is admitted
-  (reading 2026-12-07).
+  only as an RFC 2047 encoded word, which no reader takes for an id. The
+  reply carries the thread's 7-bit ids; where the thread holds none, it
+  carries neither header, and a recipient threading by them has nothing to
+  join it to the parent. Akoe's record does not depend on them: the reply's
+  own `Message-ID` joins the conversation's aliases when it is admitted
+  ([§AR-ledger.2](AR-ledger.md#2-admission-is-one-transaction-in-the-accounts-actor) step 8), so its Sent copy and every answer that names it
+  join the conversation on the next read (reading 2026-12-07).
 - **Akoe's own ids.** The `Message-ID` Akoe assigns is
   `<akoe.<operation>.<16 hex digits>@<domain>>`, the domain the from
   address's, written in ASCII: a domain past it, as `müller.example.org` is,
