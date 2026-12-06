@@ -1,18 +1,20 @@
 //! `reload` and `restore` wait a bounded time for an account's actor to finish
 //! what it holds: an attempt that does not end leaves the account running as
 //! it was, answered as not restarted or not restored, and a later `reload`
-//! restarts it; while it is out, a request for it is answered `cannot-vouch`,
-//! restarting, never not-found; and `backup` waits for the restart rather than
-//! skip the account (§AR-overview.5.1, §AR-ledger.3, §AR-rpc.3).
+//! restarts it; while it is out, a request for it is answered `unavailable`,
+//! restarting, never not-found, and a reply through `akoe-forge` exits
+//! non-zero, never `refused`, as on an account whose store did not reopen; and
+//! `backup` waits for the restart rather than skip the account
+//! (§AR-overview.5.1, §AR-ledger.3, §AR-rpc.3, §AR-forge.3).
 
 use std::time::Duration;
 
 use akoe_model::{OperationNumber, Outcome};
-use akoe_rpc::request::{ReloadRequest, SendRequest, StatusRequest};
+use akoe_rpc::request::{ReloadRequest, ReplyRequest, SendRequest, StatusRequest};
 use akoe_rpc::{ClientError, ErrorCode};
 use serde_json::json;
 
-use super::{MAIL_ME, MAIN, akoe_operation, command, daemon, eventually};
+use super::{MAIL_ME, MAIN, akoe_operation, command, daemon, eventually, forge_request, thread};
 
 fn request(key: &str) -> SendRequest {
     SendRequest {
@@ -131,4 +133,103 @@ fn a_restore_whose_actor_is_busy_puts_no_copy_under_its_open_store() {
     assert_eq!((code, &view["state"]), (0, &json!("accepted")), "{view}");
     d.stop().unwrap();
     assert!(!d.log().contains("restored account=mail-me"), "{}", d.log());
+}
+
+/// Edits `mail-me`'s file, so the next `reload` restarts it.
+fn edit_mail_me(d: &akoe_testkit::Akoed) {
+    let edited = MAIL_ME.replace("archive = \"Archive\"", "archive = \"Old\"");
+    d.write_config(MAIN, &[("mail-me", &edited)]).unwrap();
+}
+
+/// `akoe-forge reply` with `target` and `text`: its exit, stdout and stderr.
+fn forge(d: &akoe_testkit::Akoed, target: &serde_json::Value, text: &str) -> (i32, String, String) {
+    let out = d
+        .forge(&["reply"], &forge_request(target.clone(), Some(text)))
+        .unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn a_reply_replayed_while_its_account_restarts_is_never_refused() {
+    // §AR-forge.3, §AR-rpc.3: out for its restart, the account has no ledger to look in,
+    // so the replay of operation 1, accepted meanwhile, exits non-zero and is held.
+    let (mut d, fake) = daemon();
+    let t = thread(&d, &["<o1@supplier.example.org>"], true);
+    d.start_with(&[("AKOE_RESTART_WAIT_MS", "6000")]).unwrap();
+    command(&fake, json!({"do": "hang"}));
+    let text = "Ten crates, please.";
+    let first = {
+        let c = d.client();
+        let request = ReplyRequest {
+            account: "mail-me".parse().unwrap(),
+            target: t.target(),
+            text: text.into(),
+        };
+        std::thread::spawn(move || c.call(request))
+    };
+    eventually("the submission", || fake.submissions().unwrap() == 1);
+    edit_mail_me(&d);
+    let reload = {
+        let c = d.client().with_timeout(Duration::from_secs(30));
+        std::thread::spawn(move || c.call(ReloadRequest {}))
+    };
+    eventually("restarting", || {
+        let out = d
+            .akoe(&["operation", "--account", "mail-me", "1"], None)
+            .unwrap();
+        out.status.code() == Some(4) && String::from_utf8_lossy(&out.stderr).contains("restarting")
+    });
+    let (code, out, err) = forge(&d, &t.target(), text);
+    assert_eq!(code, 1, "no lookup ran, so no typed answer: {out}");
+    assert!(!out.contains("refused"), "never refused: {out}");
+    assert_eq!(
+        err.trim_end(),
+        "mail-me: cannot vouch: the account is restarting; ask again"
+    );
+    command(&fake, json!({"do": "release", "outcome": "accepted"}));
+    let answer = first.join().unwrap().unwrap();
+    assert_eq!(answer.outcome, Outcome::Accepted);
+    let _ = reload.join().unwrap();
+    assert_eq!(
+        forge(&d, &t.target(), text),
+        (0, "{\"status\":\"accepted\"}\n".to_owned(), String::new()),
+        "once back, the replay is answered from the ledger"
+    );
+    assert_eq!(fake.submissions().unwrap(), 1);
+}
+
+#[test]
+fn a_reply_replayed_on_an_account_whose_store_did_not_reopen_is_never_refused() {
+    // §AR-forge.3, §AR-overview.5.1: an unopened store leaves no ledger to look in.
+    let (mut d, fake) = daemon();
+    let t = thread(&d, &["<o1@supplier.example.org>"], true);
+    d.start().unwrap();
+    let text = "Ten crates, please.";
+    let accepted = (0, "{\"status\":\"accepted\"}\n".to_owned(), String::new());
+    assert_eq!(forge(&d, &t.target(), text), accepted);
+    // A file where mail-me's store directory was, so the reload cannot open it again.
+    let dir = d.store_path("mail-me").parent().unwrap().to_owned();
+    let aside = dir.with_extension("aside");
+    std::fs::rename(&dir, &aside).unwrap();
+    std::fs::write(&dir, "not a directory").unwrap();
+    edit_mail_me(&d);
+    let reloaded = d.akoe(&["reload"], None).unwrap();
+    assert_eq!(reloaded.status.code(), Some(70), "{reloaded:?}");
+    let (code, out, err) = forge(&d, &t.target(), text);
+    assert_eq!(code, 1, "no lookup ran, so no typed answer: {out}");
+    assert!(!out.contains("refused"), "never refused: {out}");
+    assert!(
+        err.starts_with("mail-me: cannot vouch: the store at") && err.contains("akoe reload"),
+        "{err}"
+    );
+    std::fs::remove_file(&dir).unwrap();
+    std::fs::rename(&aside, &dir).unwrap();
+    let reloaded = d.akoe(&["reload"], None).unwrap();
+    assert_eq!(reloaded.status.code(), Some(0), "{reloaded:?}");
+    assert_eq!(forge(&d, &t.target(), text), accepted);
+    assert_eq!(fake.submissions().unwrap(), 1);
 }

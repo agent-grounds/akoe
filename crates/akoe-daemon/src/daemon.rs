@@ -6,10 +6,11 @@
 //! provider name in a row key is resolved through the sources of Akoe's own
 //! configuration (§AR-rpc.2.2). An unknown account is `not-found` of
 //! `account`, an unknown provider `not-found` of `source` (§AR-rpc.1). An
-//! account taken out for `reload` or `restore` to restart is `cannot-vouch`,
+//! account taken out for `reload` or `restore` to restart is `unavailable`,
 //! restarting, until the configuration is put back in place, and one whose
-//! store did not open again is `cannot-vouch`, naming why, until a later
-//! `reload` opens it (§AR-overview.5.1).
+//! store did not open again is `unavailable`, naming why, until a later
+//! `reload` opens it: with no ledger to look in, it can refuse nothing, so a
+//! reply to it is never read as nothing sent (§AR-overview.5.1, §AR-rpc.3).
 
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
@@ -44,7 +45,7 @@ struct State {
 
 /// An account the configuration names whose store did not open again at a
 /// `reload` or a `restore`. It stays declared, with no actor, until a later
-/// `reload` opens it: every request for it is `cannot-vouch` naming why, and
+/// `reload` opens it: every request for it is `unavailable` naming why, and
 /// every view that lists the accounts lists it (§AR-overview.5.1).
 #[derive(Debug, Clone)]
 pub struct Unopened {
@@ -58,9 +59,9 @@ pub struct Unopened {
 
 impl Unopened {
     /// What a request for the account is answered.
-    fn refusal(&self) -> RpcError {
+    fn unavailable(&self) -> RpcError {
         RpcError::new(
-            ErrorCode::CannotVouch,
+            ErrorCode::Unavailable,
             format!("cannot vouch: {}; akoe reload opens it again", self.why),
         )
     }
@@ -171,9 +172,9 @@ impl Daemon {
             .collect()
     }
 
-    /// The actor of the account `name`; one out for a restart cannot vouch
-    /// now, and is asked again, and one whose store did not open cannot vouch
-    /// until a `reload` opens it.
+    /// The actor of the account `name`; one out for a restart is unavailable
+    /// now, and is asked again, and one whose store did not open is
+    /// unavailable until a `reload` opens it.
     pub fn account(&self, name: &AccountName) -> Result<AccountHandle, RpcError> {
         let state = self.state();
         if let Some(r) = state.accounts.iter().find(|r| r.handle.name() == name) {
@@ -181,12 +182,12 @@ impl Daemon {
         }
         if state.out.contains(name) {
             return Err(RpcError::new(
-                ErrorCode::CannotVouch,
+                ErrorCode::Unavailable,
                 "cannot vouch: the account is restarting; ask again",
             ));
         }
         if let Some(u) = state.unopened.iter().find(|u| &u.account.name == name) {
-            return Err(u.refusal());
+            return Err(u.unavailable());
         }
         Err(RpcError::not_found(NotFoundOf::Account, name))
     }

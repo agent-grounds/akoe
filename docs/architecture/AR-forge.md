@@ -142,8 +142,10 @@ refusal. Every result Akoe can give is an answer on stdout with exit 0:
 that `refused`: each
 means nothing was sent, which is all ephor's `refused` may mean (its
 FS-005-dispatch.13.3). Only an unreachable `akoed` (exit 69), a malformed
-request, a `not-found` whose `of` is `account` or `source`, which leaves no
-ledger to look in, `wrong-socket` and `internal` (exit 70) stay non-zero; ephor
+request, a `not-found` whose `of` is `account` or `source`, or an account
+`unavailable`, out for a restart or with no open store (reading 2026-12-07),
+each of which leaves no ledger to look in, `wrong-socket` and `internal` (exit
+70) stay non-zero; ephor
 reads such an exit as uncertainty and keeps the send pending. Every note names
 the operation, what moved, or the account's reason, so the person knows where
 to look.

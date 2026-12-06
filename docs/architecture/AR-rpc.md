@@ -257,6 +257,7 @@ Source: reading 2026-12-05 and 2026-12-06; [§AR-rpc.2](AR-rpc.md#2-methods)'s t
 | `failed` | a network act that is not an operation did not finish, such as a `settle` whose move was cut off; asking again finishes it | none: no `akoe` command settles |
 | `rejected` | admitted, and the network definitively refused it | 3 |
 | `cannot-vouch` | the source cannot vouch now | 4 |
+| `unavailable` | the account cannot answer now: it is out for a restart, or its store did not open, so nothing was looked up, admitted or changed (reading 2026-12-07) | 4 |
 | `not-found` | no such source, account, conversation or operation, named by the error's `of` | 5 |
 | `wrong-socket` | this socket does not grant this method | 77 |
 | `internal` | a defect in `akoed` | 70 |
@@ -275,9 +276,9 @@ its finding ([§FS-interfaces.4.3](../functional-spec/FS-interfaces.md#43-akoe-o
 `conversation` become `{"status": "refused", "note": …}` with exit 0, the note
 built from the error's message, beside `accepted` and `unknown`. Only a failure
 to connect, a request `akoe-forge` cannot parse, a `not-found` whose `of` is
-`source` or `account`, `wrong-socket`
+`source` or `account`, `unavailable`, `wrong-socket`
 and `internal` stay non-zero, because then Akoe could not answer at all: with no
-account, it has no ledger to look in.
+account, or none whose store is open now, it has no ledger to look in.
 `akoe-forge messages` and `settle` keep every error a non-zero exit, as ephor's
 contract asks of them ([§AR-forge.1](AR-forge.md#1-invocation)).
 

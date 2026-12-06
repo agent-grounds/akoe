@@ -70,7 +70,10 @@ pub fn error_line(who: &Who, e: &ClientError, command: &str) -> (String, u8) {
             ErrorCode::Rejected => format!("{who}: rejected: {}", rpc.message),
             ErrorCode::Failed => format!("{who}: failed: {}", rpc.message),
             ErrorCode::WrongSocket => format!("akoe: {}", rpc.message),
-            ErrorCode::CannotVouch | ErrorCode::NotFound | ErrorCode::Internal => {
+            ErrorCode::CannotVouch
+            | ErrorCode::Unavailable
+            | ErrorCode::NotFound
+            | ErrorCode::Internal => {
                 format!("{who}: {}", rpc.message)
             }
         },

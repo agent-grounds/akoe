@@ -246,8 +246,10 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
   and answer one that does not open as a defect naming it. Such an account
   stays in the configuration as not open, with no actor, until a later
   `reload`, which starts it again, opens it (reading 2026-12-06): a request
-  for it is answered `cannot-vouch`, `cannot vouch: the store at <path> cannot
-  be used: <why>; akoe reload opens it again`, never `no such account`;
+  for it is answered `unavailable`, `cannot vouch: the store at <path> cannot
+  be used: <why>; akoe reload opens it again`, never `no such account`, and
+  never a refusal, since with no ledger to look in it can refuse nothing
+  ([§AR-rpc.3](AR-rpc.md#3-error-codes), reading 2026-12-07);
   `status` says it does not vouch and why; `config-show` answers what its file
   declares; `attention` lists it, since its own items cannot be read; and
   `backup` refuses, writing nothing, rather than leave it out of the copy.
@@ -257,8 +259,9 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
   entry it was started with, so the next `reload` finds its file changed
   again, and a restore puts no copy under its open store. Until the
   configuration is put back in place, an account taken out is answered
-  `cannot-vouch`, restarting, and `backup` takes the same lock as `reload`
-  and `restore`, so it never copies while an account is out. Nothing
+  `unavailable`, restarting (reading 2026-12-07), and `backup` takes the
+  same lock as `reload` and `restore`, so it never copies while an account is
+  out. Nothing
   holds an account's actor while it waits on a person or on another account:
   `pair` reaches the account by name for each visit, and takes it again under
   that lock once the person confirms, and the follow-up timer holds only the
@@ -270,7 +273,7 @@ a lease, and `wa-me` fails as unable to vouch until its first completed sync.
   did. An idle session looks every 500 ms whether its actor still runs, and
   stops once the actor is gone, as after `reload` or `restore`.
 
-Source: reading 2026-12-06; [§AR-overview.5](AR-overview.md#5-startup-and-recovery), [§AR-overview.3](AR-overview.md#3-account-actors), [§AR-networks.3](AR-networks.md#3-the-lease).
+Source: reading 2026-12-06 and 2026-12-07; [§AR-rpc.3](AR-rpc.md#3-error-codes), [§AR-overview.5](AR-overview.md#5-startup-and-recovery), [§AR-overview.3](AR-overview.md#3-account-actors), [§AR-networks.3](AR-networks.md#3-the-lease).
 
 ## 6. Logs carry no content
 
