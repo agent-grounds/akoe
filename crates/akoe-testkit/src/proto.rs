@@ -1,6 +1,8 @@
 //! The IMAP command syntax the scripted IMAP peer reads: atoms, quoted
 //! strings, literals, parenthesized lists and sequence sets, as much of
 //! RFC 3501 section 9 as Akoe's reader, sender and settle send (§AR-testing.3).
+//! It holds a quoted string to that grammar as Gmail does: 7-bit, so an 8-bit
+//! byte in one makes the command unparsable (§AR-networks.4.1).
 
 /// One argument of a command.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +87,8 @@ impl Parser<'_> {
                     self.i += 1;
                     out.push(n);
                 }
+                // RFC 3501's QUOTED-CHAR is a CHAR, %x01-7F; 8-bit goes only as a literal.
+                c if c >= 0x80 => return Err("an 8-bit byte in a quoted string".to_owned()),
                 _ => out.push(c),
             }
         }
@@ -192,6 +196,7 @@ mod tests {
             Some((12, &b"APPEND \"Sent\" (\\Seen) "[..]))
         );
         assert_eq!(literal_at_end(b"NOOP"), None);
+        assert!(parse("SEARCH HEADER Message-ID \"<caf\u{e9}@x>\"".as_bytes()).is_err());
     }
 
     #[test]

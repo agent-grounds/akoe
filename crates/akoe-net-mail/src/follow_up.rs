@@ -18,9 +18,15 @@ fn transient(what: &str) -> impl Fn(ImapError) -> Transient + '_ {
     move |_| Transient(what.to_owned())
 }
 
-/// The search for the operation's copy in the open folder.
-fn by_id(id: &NativeId) -> String {
-    format!("HEADER Message-ID {}", quote_id(id))
+/// The search for the operation's copy in the open folder; none for an id a
+/// quoted string cannot carry (§AR-networks.4.1).
+fn by_id(id: &NativeId) -> Result<String, Transient> {
+    let Some(q) = quote_id(id) else {
+        return Err(Transient(
+            "the Message-ID holds 8-bit bytes, which no search carries".to_owned(),
+        ));
+    };
+    Ok(format!("HEADER Message-ID {q}"))
 }
 
 /// Runs one follow-up (§AR-ledger.3).
@@ -62,7 +68,7 @@ async fn file(imap: &mut Imap, folder: &str, id: &NativeId, f: &FollowUp) -> Res
         .await
         .map_err(transient("opening the Sent folder"))?;
     let found = imap
-        .search(&by_id(id))
+        .search(&by_id(id)?)
         .await
         .map_err(transient("searching the Sent folder"))?;
     if !found.is_empty() {
@@ -86,7 +92,7 @@ async fn labelled(
         .await
         .map_err(transient("opening the Sent folder"))?;
     let found: Vec<u32> = imap
-        .search(&by_id(id))
+        .search(&by_id(id)?)
         .await
         .map_err(transient("searching the Sent folder"))?
         .into_iter()
@@ -106,7 +112,7 @@ mod tests {
     #[test]
     fn the_copy_is_searched_by_its_message_id() {
         assert_eq!(
-            by_id(&"<akoe.7.3f9c@example.org>".parse().unwrap()),
+            by_id(&"<akoe.7.3f9c@example.org>".parse().unwrap()).unwrap(),
             "HEADER Message-ID \"<akoe.7.3f9c@example.org>\""
         );
     }

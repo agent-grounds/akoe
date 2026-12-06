@@ -17,19 +17,20 @@ use akoe_model::mail::MailIndexRow;
 use akoe_net::observation::ReadFailure;
 
 use super::{Plan, Read, store_failed, unfinished};
-use crate::headers::is_digest;
+use crate::headers::searchable;
 use crate::imap::quote_id;
 
 /// How many ids one completion search names.
 const SEARCH_CHUNK: usize = 8;
 
 /// A search for every message whose `Message-ID`, `References` or
-/// `In-Reply-To` names one of `ids`, as nested `OR`s.
+/// `In-Reply-To` names one of `ids`, as nested `OR`s; an id a quoted string
+/// cannot carry is left out.
 pub(crate) fn naming_query(ids: &[&NativeId]) -> String {
     let keys: Vec<String> = ids
         .iter()
-        .flat_map(|id| {
-            let q = quote_id(id);
+        .filter_map(|id| quote_id(id))
+        .flat_map(|q| {
             [
                 format!("HEADER Message-ID {q}"),
                 format!("HEADER References {q}"),
@@ -121,7 +122,7 @@ impl Read<'_> {
         gained: &mut Vec<MailIndexRow>,
         verify: &mut BTreeMap<String, Vec<MailIndexRow>>,
     ) -> Result<(), ReadFailure> {
-        let searchable: Vec<&NativeId> = ids.iter().filter(|id| !is_digest(id)).collect();
+        let searchable: Vec<&NativeId> = ids.iter().filter(|id| searchable(id)).collect();
         if searchable.is_empty() {
             return Ok(());
         }

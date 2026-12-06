@@ -6,15 +6,16 @@
 //!
 //! Both find the message by `UID SEARCH HEADER Message-ID` in each declared
 //! folder, the incoming ones first, then Sent and every scope's archive, and read the
-//! first copy found. A digest is never searched for (§AR-networks.4.1), so a
-//! message known only by one cannot be read here. No log line carries the id,
+//! first copy found. A digest, or an id holding a byte past 7-bit, is never
+//! searched for (§AR-networks.4.1), so a message known only by one cannot be
+//! read here. No log line carries the id,
 //! a header or a word (§FS-privacy.2.3).
 
 use akoe_model::NativeId;
 use akoe_model::mail::MailHeaders;
 use akoe_net::observation::ReadFailure;
 
-use crate::headers::{self, is_digest};
+use crate::headers::{self, searchable};
 use crate::imap::{Imap, quote_id};
 use crate::settings::MailSettings;
 
@@ -35,7 +36,7 @@ fn folders(s: &MailSettings) -> Vec<(String, bool)> {
 /// The first folder holding `id`, whether it is Sent, and the message's UID;
 /// the folder is left open.
 async fn find(imap: &mut Imap, s: &MailSettings, id: &NativeId) -> Option<(bool, u32)> {
-    let query = format!("HEADER Message-ID {}", quote_id(id));
+    let query = format!("HEADER Message-ID {}", quote_id(id)?);
     for (folder, sent) in folders(s) {
         imap.examine(&folder).await.ok()?;
         let found = imap.search(&query).await.ok()?;
@@ -50,7 +51,7 @@ async fn find(imap: &mut Imap, s: &MailSettings, id: &NativeId) -> Option<(bool,
 /// (§AR-networks.4); an error when the fetch did not finish or found no copy.
 pub(crate) async fn headers(s: &MailSettings, id: &NativeId) -> Result<MailHeaders, ReadFailure> {
     let unread = || ReadFailure::incomplete("the read of the newest message's headers");
-    if is_digest(id) {
+    if !searchable(id) {
         return Err(unread());
     }
     let mut imap = Imap::connect(s).await.map_err(|_| unread())?;
@@ -71,7 +72,7 @@ pub(crate) async fn headers(s: &MailSettings, id: &NativeId) -> Result<MailHeade
 /// The words of message `id`, as every read reports them, from a
 /// `BODY.PEEK[]`; none when the read did not finish or found no copy.
 pub(crate) async fn words(s: &MailSettings, id: &NativeId) -> Option<String> {
-    if is_digest(id) {
+    if !searchable(id) {
         return None;
     }
     let mut imap = Imap::connect(s).await.ok()?;

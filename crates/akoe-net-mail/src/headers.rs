@@ -30,6 +30,13 @@ pub(crate) fn is_digest(id: &NativeId) -> bool {
     id.as_str().starts_with(DIGEST_PREFIX)
 }
 
+/// Whether a server search may name `id`: not a digest, and 7-bit, since a
+/// quoted string carries nothing else and a server holding to that refuses
+/// the search (§AR-networks.4.1).
+pub(crate) fn searchable(id: &NativeId) -> bool {
+    !is_digest(id) && id.as_str().is_ascii()
+}
+
 fn addresses(a: Option<&Address<'_>>) -> Vec<String> {
     a.map(|a| {
         a.iter()

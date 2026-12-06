@@ -41,8 +41,11 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
         };
         let (args, line) = match command {
             Ok(c) => c,
-            Err(()) => {
-                if conn.write(b"* BAD unparsable command\r\n").await.is_err() {
+            Err((tag, line)) => {
+                // Logged and refused by its tag, as a server holding the grammar answers.
+                shared.log(id, line);
+                let bad = format!("{tag} BAD unparsable command\r\n");
+                if conn.write(bad.as_bytes()).await.is_err() {
                     return;
                 }
                 continue;
@@ -106,26 +109,31 @@ pub(crate) async fn serve(mut tcp: TcpStream, shared: Arc<Shared>) {
     }
 }
 
-type Command = Result<(Vec<Arg>, String), ()>;
+/// A command's arguments and logged line, or where it does not parse, its
+/// tag and logged line.
+type Command = Result<(Vec<Arg>, String), (String, String)>;
 
 /// Reads one command, its literals spliced in, and the line the log keeps:
 /// the first line without its tag, with a `LOGIN` password masked.
 async fn read_command(conn: &mut Conn) -> Option<Command> {
     let first = conn.read_line().await.ok()??;
     let text = String::from_utf8_lossy(&first).into_owned();
-    let mut line = text
+    let (tag, mut line) = text
         .split_once(' ')
-        .map_or(String::new(), |(_, rest)| rest.to_owned());
+        .map_or((text.clone(), String::new()), |(t, rest)| {
+            (t.to_owned(), rest.to_owned())
+        });
     if line.len() >= 6 && line[..6].eq_ignore_ascii_case("LOGIN ") {
         line = "LOGIN ***".to_owned();
     }
+    let unparsable = || Some(Err((tag.clone(), line.clone())));
     let mut args = Vec::new();
     let mut cur = first;
     loop {
         match proto::literal_at_end(&cur) {
             Some((n, before)) => {
                 let Ok(parsed) = proto::parse(before) else {
-                    return Some(Err(()));
+                    return unparsable();
                 };
                 args.extend(parsed);
                 conn.write(b"+ Ready for literal data\r\n").await.ok()?;
@@ -134,7 +142,7 @@ async fn read_command(conn: &mut Conn) -> Option<Command> {
             }
             None => {
                 let Ok(parsed) = proto::parse(&cur) else {
-                    return Some(Err(()));
+                    return unparsable();
                 };
                 args.extend(parsed);
                 return Some(Ok((args, line)));
