@@ -32,40 +32,64 @@ fn folders(s: &MailSettings) -> Vec<(String, bool)> {
     out
 }
 
-/// The first folder holding `id`, whether it is Sent, and the message's UID;
-/// the folder is left open.
-async fn find(imap: &mut Imap, s: &MailSettings, id: &NativeId) -> Option<(bool, u32)> {
+/// A search or fetch that did not finish.
+struct Unfinished;
+
+/// The first folder holding `id`, whether it is Sent, and the message's UID,
+/// the folder left open; none when every folder was searched and none holds
+/// it.
+async fn find(
+    imap: &mut Imap,
+    s: &MailSettings,
+    id: &NativeId,
+) -> Result<Option<(bool, u32)>, Unfinished> {
     let query = format!("HEADER Message-ID {}", quote_id(id));
     for (folder, sent) in folders(s) {
-        imap.examine(&folder).await.ok()?;
-        let found = imap.search(&query).await.ok()?;
+        imap.examine(&folder).await.map_err(|_| Unfinished)?;
+        let found = imap.search(&query).await.map_err(|_| Unfinished)?;
         if let Some(uid) = found.into_iter().next() {
-            return Some((sent, uid));
+            return Ok(Some((sent, uid)));
         }
     }
-    None
+    Ok(None)
 }
 
 /// The headers of message `id`, fetched as a read's step 3 fetches them
-/// (§AR-networks.4); an error when the fetch did not finish or found no copy.
-pub(crate) async fn headers(s: &MailSettings, id: &NativeId) -> Result<MailHeaders, ReadFailure> {
+/// (§AR-networks.4); none when the search finished and found no copy, or the
+/// fetch finished and returned nothing, so the message is gone; an error
+/// when either did not finish.
+pub(crate) async fn headers(
+    s: &MailSettings,
+    id: &NativeId,
+) -> Result<Option<MailHeaders>, ReadFailure> {
     let unread = || ReadFailure::incomplete("the read of the newest message's headers");
     if is_digest(id) {
         return Err(unread());
     }
     let mut imap = Imap::connect(s).await.map_err(|_| unread())?;
     let got = async {
-        let (sent, uid) = find(&mut imap, s, id).await?;
-        let fetched = imap.fetch(&[uid], &headers::fetch_items(sent)).await.ok()?;
-        let bytes = fetched.into_iter().find_map(|f| f.header)?;
+        let Some((sent, uid)) = find(&mut imap, s, id).await? else {
+            return Ok(None);
+        };
+        let fetched = imap
+            .fetch(&[uid], &headers::fetch_items(sent))
+            .await
+            .map_err(|_| Unfinished)?;
+        let Some(bytes) = fetched.into_iter().find_map(|f| f.header) else {
+            return Ok(None);
+        };
         let mut h = headers::parse(&bytes, sent).headers;
         h.message_id = Some(id.clone());
-        Some(h)
+        Ok(Some(h))
     }
     .await;
     imap.logout().await;
-    tracing::info!(found = got.is_some(), "mail header fetch finished");
-    got.ok_or_else(unread)
+    tracing::info!(
+        found = matches!(got, Ok(Some(_))),
+        gone = matches!(got, Ok(None)),
+        "mail header fetch finished"
+    );
+    got.map_err(|Unfinished| unread())
 }
 
 /// The words of message `id`, as every read reports them, from a
@@ -76,7 +100,7 @@ pub(crate) async fn words(s: &MailSettings, id: &NativeId) -> Option<String> {
     }
     let mut imap = Imap::connect(s).await.ok()?;
     let got = async {
-        let (_, uid) = find(&mut imap, s, id).await?;
+        let (_, uid) = find(&mut imap, s, id).await.ok()??;
         let fetched = imap.fetch(&[uid], "(UID BODY.PEEK[])").await.ok()?;
         let raw = fetched.into_iter().find_map(|f| f.body)?;
         Some(crate::body::parse(&raw).words.trim().to_owned())

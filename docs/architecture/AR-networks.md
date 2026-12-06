@@ -278,6 +278,19 @@ synchronous; the admission transaction then runs every step again. A fetch
 that does not finish refuses the request with `cannot-vouch`, "cannot read the
 newest message's headers; nothing sent", and nothing is admitted.
 
+A message gone from the server is never the newest, since no answer shows it
+([§FS-record.6.3](../functional-spec/FS-record.md#63-what-a-network-cannot-report-is-stated), [§FS-sending.11.1](../functional-spec/FS-sending.md#111-filing-and-a-reply-to-the-owners-own-message)): the newest message is the last of those not
+known gone (reading 2026-12-07). A message is known gone once a read drops the
+last index row it had in any folder, a `UID FETCH` or a complete listing
+having proved it gone, and once a reply's header fetch searches every declared
+folder, finishing, and finds no copy; it is marked in `mail_gone`, a cache
+table ([§AR-store.4](AR-store.md#4-words-are-stored-only-where-the-network-keeps-none)). A row put for it again, as when the message is restored,
+unmarks it; a row dropped for a new UIDVALIDITY proves nothing gone. A search
+that finds no copy is not a fetch that does not finish: the actor marks the
+message gone and runs admission again, on the newest message still there. So a
+reply in a thread whose newest message was deleted answers the one before it,
+also after the cache is deleted, at the cost of one search.
+
 The cost of steps 5 and 6 grows with the selected threads not retired, and
 nothing in Akoe caps it ([§FS-record.4.2](../functional-spec/FS-record.md#42-nothing-is-deleted-or-cut-automatically)). The start date selects threads
 but does not cut them: a selected thread's older messages are read too, however

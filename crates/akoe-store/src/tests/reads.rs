@@ -203,3 +203,74 @@ fn a_selected_thread_stays_selected_by_its_row() {
         .unwrap();
     assert!(tx.selected_threads(ScopeVersion(3)).unwrap()[0].retired);
 }
+
+#[test]
+fn a_merge_and_an_operation_move_the_units_they_touch() {
+    // §AR-store.2.2: `account.seq` stamps `merge` and `operation` facts too, and what moved
+    // after a cursor is the units those facts touched: a merge both rows' thread units, a
+    // mail operation its thread's, an acceptance whose Sent copy no read has shown included.
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let (a, ua) = mail_thread(&tx, "2026-11-01T08:00:00Z");
+    let (b, ub) = mail_thread(&tx, "2026-11-01T08:30:00Z");
+    let a1 = msg("a1@example.com", "bo@example.com", "2026-11-01T08:00:00Z");
+    observe(&tx, a, Some(ua), &inbound(&a1)).unwrap();
+    let b1 = msg("b1@example.com", "bo@example.com", "2026-11-01T08:30:00Z");
+    observe(&tx, b, Some(ub), &inbound(&b1)).unwrap();
+    let cursor = tx.sequence().unwrap();
+    assert_eq!(tx.moved_since(cursor).unwrap().units, []);
+    // A new alias joins the two, and no message comes with it.
+    tx.merge(b, a, at("2026-11-02T08:00:00Z")).unwrap();
+    let moved = tx.moved_since(cursor).unwrap();
+    assert_eq!((moved.units, moved.inbound), (vec![ua, ub], false));
+    let g = tx.generation(a).unwrap();
+    let cursor = tx.sequence().unwrap();
+    let n = tx
+        .admit(&reply(b, g.0, "Ten.", "2026-11-02T09:00:00Z"))
+        .unwrap();
+    assert_eq!(tx.moved_since(cursor).unwrap().units, [ua, ub]);
+    tx.freeze(n, b"Ten.", Some(&p("<akoe.1@example.org>")))
+        .unwrap();
+    tx.mark_attempting(n, at("2026-11-02T09:00:00Z")).unwrap();
+    let cursor = tx.sequence().unwrap();
+    let g = advance(&tx, a);
+    tx.record_outcome(
+        n,
+        Outcome::Accepted,
+        None,
+        None,
+        at("2026-11-02T09:00:01Z"),
+        g,
+    )
+    .unwrap();
+    let moved = tx.moved_since(cursor).unwrap();
+    assert_eq!((moved.units, moved.inbound), (vec![ua, ub], false));
+    // A chat send's operation names the unit its message joined.
+    let chat = stream(&tx, "15550142@s.whatsapp.net", "2026-11-01T08:00:00Z");
+    let episode = crate::NewUnit {
+        kind: akoe_model::UnitKind::Episode,
+        opened_at: at("2026-11-01T08:00:00Z"),
+        scope: None,
+        mode: None,
+        title: None,
+        title_from: None,
+    };
+    let u = tx.open_unit(chat, &episode).unwrap();
+    let sent = tx
+        .admit(&reply(chat, 0, "Lunch?", "2026-11-02T10:00:00Z"))
+        .unwrap();
+    tx.set_operation_unit(sent, u).unwrap();
+    let cursor = tx.sequence().unwrap();
+    tx.mark_attempting(sent, at("2026-11-02T10:00:00Z"))
+        .unwrap();
+    tx.record_outcome(
+        sent,
+        Outcome::Rejected,
+        None,
+        Some("refused"),
+        at("2026-11-02T10:00:01Z"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(tx.moved_since(cursor).unwrap().units, [u]);
+}

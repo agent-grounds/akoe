@@ -204,7 +204,7 @@ impl Sender for MailSender {
         Some(Box::new(self.clone()))
     }
 
-    async fn headers_of(&mut self, id: &NativeId) -> Result<MailHeaders, ReadFailure> {
+    async fn headers_of(&mut self, id: &NativeId) -> Result<Option<MailHeaders>, ReadFailure> {
         peek::headers(&self.0.settings, id).await
     }
 

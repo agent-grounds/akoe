@@ -6,6 +6,7 @@
 
 mod activation;
 mod cost;
+mod deleted;
 mod five_cases;
 mod generation;
 mod logs;
@@ -22,4 +23,5 @@ mod titles;
 mod unobserved;
 mod unpaired;
 mod unreported;
+mod wait;
 mod world;

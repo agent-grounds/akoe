@@ -160,8 +160,8 @@ impl Tx<'_> {
         })
     }
 
-    /// Every operation of `key`'s merge set, by number: the Blocked, Stale and
-    /// Used-generation steps read them all (§AR-store.2).
+    /// Every operation of `key`'s merge set, by number: the Blocked step reads
+    /// them all (§AR-store.2).
     pub fn operations_of(&self, key: ConversationKey) -> Result<Vec<OperationRecord>> {
         let clause = format!("conversation IN {}", self.set_list(key)?);
         self.operations_where(&clause, [])

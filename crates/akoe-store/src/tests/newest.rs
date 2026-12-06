@@ -175,3 +175,87 @@ fn an_unshown_reply_is_placed_by_its_date_and_else_by_its_acceptance() {
         "with no Date, its acceptance at 10:05 places it last"
     );
 }
+
+/// `a2_row` at `folder` under `uidvalidity`, UID 2.
+fn a2_in(folder: &str, uidvalidity: u32) -> MailIndexRow {
+    let mut row = a2_row();
+    row.location = MailLocation {
+        folder: folder.into(),
+        uidvalidity,
+        uid: 2,
+    };
+    row
+}
+
+#[test]
+fn a_message_gone_from_every_folder_is_never_the_newest() {
+    // §AR-networks.4: a message gone from the server leaves the answer, so a reply answers
+    // the newest still there; a row dropped for a new UIDVALIDITY, or a deleted cache,
+    // proves nothing gone, and a header search that finds no copy does.
+    let (_dir, mut s) = store();
+    let tx = s.begin().unwrap();
+    let (key, unit) = mail_thread(&tx, "2026-12-01T09:00:00Z");
+    let a1 = received(
+        "a1@supplier.example.org",
+        SUPPLIER,
+        "2026-12-01T09:00:00Z",
+        "2026-12-01T09:00:00Z",
+    );
+    observe(&tx, key, Some(unit), &inbound(&a1)).unwrap();
+    let a2 = received(
+        "a2@supplier.example.org",
+        SUPPLIER,
+        "2026-12-01T10:01:00Z",
+        "2026-12-01T10:01:00Z",
+    );
+    observe(&tx, key, Some(unit), &inbound(&a2)).unwrap();
+    let mut a1_row = a2_row();
+    a1_row.location.uid = 1;
+    a1_row.headers.message_id = Some(a1.native_id.clone());
+    a1_row.headers.subject = Some("Crates".into());
+    let newest = |tx: &Tx<'_>| tx.newest_mail(key, &date_of).unwrap();
+    let a1_newest = Some(NewestMail::Headers(a1_row.headers.clone()));
+    let a2_newest = Some(NewestMail::Headers(a2_row().headers));
+    tx.put_mail_row(&a1_row).unwrap();
+    tx.put_mail_row(&a2_row()).unwrap();
+    tx.put_mail_row(&a2_in("Archive", 8)).unwrap();
+    assert_eq!(newest(&tx), a2_newest);
+    // Gone from INBOX, a2 is still in Archive.
+    tx.drop_mail_row(&a2_row().location).unwrap();
+    assert_eq!(newest(&tx), a2_newest);
+    tx.drop_mail_row(&a2_in("Archive", 8).location).unwrap();
+    assert!(tx.mail_gone(&a2.native_id).unwrap());
+    assert_eq!(newest(&tx), a1_newest, "gone from every folder");
+    // It comes back: a row is put for it again.
+    tx.put_mail_row(&a2_row()).unwrap();
+    assert!(!tx.mail_gone(&a2.native_id).unwrap());
+    assert_eq!(newest(&tx), a2_newest);
+    // INBOX's UIDVALIDITY moved: its rows go, and nothing is known gone.
+    tx.drop_stale_mail_rows("INBOX", 9).unwrap();
+    assert_eq!(
+        newest(&tx),
+        Some(NewestMail::Unindexed(a2.native_id.clone()))
+    );
+    tx.put_mail_row(&a2_in("INBOX", 9)).unwrap();
+    tx.drop_mail_row(&a2_in("INBOX", 9).location).unwrap();
+    assert!(tx.mail_gone(&a2.native_id).unwrap());
+    // The cache deleted, nothing is known gone until a header search finds no copy.
+    tx.clear_cache(akoe_model::Network::Mail).unwrap();
+    assert_eq!(
+        newest(&tx),
+        Some(NewestMail::Unindexed(a2.native_id.clone()))
+    );
+    tx.mark_mail_gone(&a2.native_id).unwrap();
+    assert_eq!(
+        newest(&tx),
+        Some(NewestMail::Unindexed(a1.native_id.clone()))
+    );
+    // A message never recorded, or one with a row, is never marked.
+    let stranger = p("x9@example.com");
+    tx.mark_mail_gone(&stranger).unwrap();
+    assert!(!tx.mail_gone(&stranger).unwrap());
+    tx.put_mail_row(&a1_row).unwrap();
+    tx.mark_mail_gone(&a1.native_id).unwrap();
+    assert!(!tx.mail_gone(&a1.native_id).unwrap());
+    assert_eq!(newest(&tx), a1_newest);
+}

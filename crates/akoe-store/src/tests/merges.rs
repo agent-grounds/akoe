@@ -5,7 +5,7 @@
 use akoe_model::diagnosis::StaleCause;
 use akoe_model::{ConversationId, Generation, PersonId};
 
-use super::common::{at, inbound, mail_thread, msg, observe, p, reply, reply_hash, store};
+use super::common::{at, inbound, mail_thread, msg, observe, p, reply, store};
 use crate::{AliasOutcome, ConversationVenue};
 
 #[test]
@@ -46,11 +46,13 @@ fn a_merge_joins_two_threads_into_one_set() {
     assert_eq!(rows[0].other_id, p::<ConversationId>("k2"));
     assert_eq!(rows[0].generation, Generation(3));
 
-    // The lookup and the Blocked step read every operation of the set.
-    let found = tx
-        .find_reply(a, Generation(1), &reply_hash("Noted"))
-        .unwrap();
-    assert_eq!(found.unwrap().number, op);
+    // The Blocked step reads every operation of the set. The lookup does not: before the
+    // merge each key counted on its own, so b's operation at generation 1 is no draft of
+    // a's; the ledger counts it for a only from the generation merges_of gives
+    // (§AR-ledger.2.1).
+    let set = tx.operations_of(a).unwrap();
+    assert_eq!(set.iter().map(|o| o.number).collect::<Vec<_>>(), [op]);
+    assert_eq!(set[0].conversation, b);
     assert_eq!(tx.blocker(a).unwrap().unwrap().operation, op);
 
     // The Stale step names the merge, by the other issued id.

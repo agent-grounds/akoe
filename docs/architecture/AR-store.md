@@ -211,7 +211,11 @@ Source: reading 2026-12-05; [§AR-store.2.1](AR-store.md#21-a-unit-is-what-a-sou
   every `observed`, `revision`, `tombstone`, `reaction`, `merge` and
   `operation` fact. It is `wait`'s cursor: what moved after a number is the
   units those facts touched, and whether an inbound message is among them
-  ([§AR-rpc.2](AR-rpc.md#2-methods)).
+  ([§AR-rpc.2](AR-rpc.md#2-methods)). A merge touches the thread units of both its
+  conversations, whose descriptors it changes; an operation, when it is
+  admitted, given its outcome or advances its conversation, touches the unit
+  its message joined, or else its thread's unit, so a mail reply accepted
+  before any read shows its Sent copy moves its thread (reading 2026-12-07).
 - **Revisions, reactions and tasks.** No network gives an edit an id of its
   own, so a revision counts once per message and time. A reaction advances the
   sequence, so `wait` sees it, and no generation; a change of a task's state
@@ -284,7 +288,9 @@ The cache tables are `mail_index` (folder, UIDVALIDITY, UID, `Message-ID`,
 references, flags, the date, `INTERNALDATE` and size, the `Subject`, the From,
 Reply-To, To and Cc addresses in lower case, the Bcc addresses too for a message in Sent,
 whether it carries list or bulk headers such as `List-Id`, and its `List-Post`
-address where it has one), `chat_cache` (a
+address where it has one), `mail_gone` (the native ids of recorded mail
+messages known gone from every declared folder, which a reply never answers,
+[§AR-networks.4](AR-networks.md#4-mail); reading 2026-12-07), `chat_cache` (a
 session network's messages), and on a reader `reaction`. Deleting every cache
 table changes no answer, only the cost of the next one; a test deletes them and
 compares ([§AR-testing.4](AR-testing.md#4-end-to-end-tests-prove-the-functional-spec)). Units, memberships and stored titles are record on every

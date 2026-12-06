@@ -79,9 +79,11 @@ pub trait Sender: Adapter {
 
     /// Reads the headers of message `id` from the server on a connection of
     /// its own, as a read's header fetch does, for a mail reply whose newest
-    /// message the mail index lacks (§AR-networks.4). A network with no mail
+    /// message the mail index lacks (§AR-networks.4); none where every
+    /// declared folder was searched and none holds it, which means the
+    /// message is gone, not an unfinished read. A network with no mail
     /// headers has none to read.
-    async fn headers_of(&mut self, id: &NativeId) -> Result<MailHeaders, ReadFailure> {
+    async fn headers_of(&mut self, id: &NativeId) -> Result<Option<MailHeaders>, ReadFailure> {
         let _ = id;
         Err(ReadFailure::incomplete("a read of mail headers"))
     }

@@ -214,12 +214,12 @@ impl Sender for FakePart {
         }))
     }
 
-    async fn headers_of(&mut self, id: &NativeId) -> Result<MailHeaders, ReadFailure> {
+    async fn headers_of(&mut self, id: &NativeId) -> Result<Option<MailHeaders>, ReadFailure> {
         let s = self.synced();
         if s.facts.network != Network::Mail {
             return Err(ReadFailure::incomplete("a read of mail headers"));
         }
-        crate::headers::of(&s.mailbox, id)
+        Ok(crate::headers::of(&s.mailbox, id))
     }
 
     async fn words_of(&mut self, id: &NativeId) -> Option<String> {

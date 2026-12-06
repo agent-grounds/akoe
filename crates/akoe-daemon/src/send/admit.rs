@@ -6,8 +6,10 @@
 //! with a shared sender, so the network is read off the actor:
 //!
 //! - `NeedsHeaders`: the newest message's headers are read on a connection of
-//!   the sender's own, and admission runs again with them; a read that does
-//!   not finish refuses `HeadersUnread`, nothing admitted (§AR-networks.4);
+//!   the sender's own, and admission runs again with them; a read that finds
+//!   the message in no folder marks it gone, and admission runs again on the
+//!   newest message still there; a read that does not finish refuses
+//!   `HeadersUnread`, nothing admitted (§AR-networks.4);
 //! - a stale refusal on mail: the newer message's words are read with
 //!   `BODY.PEEK` to finish the diagnosis, which otherwise names its author
 //!   and time (§AR-store.4).
@@ -56,6 +58,7 @@ enum Visit {
 /// outcome. The wait is the client's alone: the attempt is the actor's, and
 /// finishes and is recorded whether or not anyone is still waiting.
 pub(crate) async fn press(account: &AccountHandle, mut request: Request) -> Reply {
+    let mut gone: Vec<NativeId> = Vec::new();
     loop {
         let asked = request.clone();
         match account.run(move |ctx| visit(ctx, &asked)).await? {
@@ -73,17 +76,25 @@ pub(crate) async fn press(account: &AccountHandle, mut request: Request) -> Repl
             Visit::Again => {}
             Visit::Headers { newest, sender } => {
                 let read = match (newest, sender, &request.headers) {
-                    (Some(id), Some(mut s), None) => s.headers_of(&id).await.ok(),
+                    (Some(id), Some(mut s), None) => s.headers_of(&id).await.ok().map(|h| (id, h)),
                     _ => None,
                 };
-                let Some(headers) = read else {
-                    Line::new("refused")
-                        .account(account.name())
-                        .outcome("headers-unread")
-                        .info();
-                    return Err(RpcError::refusal(&Refusal::HeadersUnread));
-                };
-                request.headers = Some(headers);
+                match read {
+                    Some((_, Some(headers))) => request.headers = Some(headers),
+                    // In no folder: gone, so not the newest; admission runs again.
+                    Some((id, None)) if !gone.contains(&id) => {
+                        let marked = id.clone();
+                        account.run(move |ctx| mark_gone(ctx, &marked)).await??;
+                        gone.push(id);
+                    }
+                    _ => {
+                        Line::new("refused")
+                            .account(account.name())
+                            .outcome("headers-unread")
+                            .info();
+                        return Err(RpcError::refusal(&Refusal::HeadersUnread));
+                    }
+                }
             }
             Visit::Words {
                 mut refused,
@@ -167,6 +178,16 @@ fn newest_message(ctx: &mut AccountCtx, key: akoe_model::ConversationKey) -> Opt
         Some(NewestMail::Unindexed(id)) => Some(id),
         Some(NewestMail::Headers(_)) | None => None,
     }
+}
+
+/// Marks message `id` gone from every declared folder, as a header search
+/// that finished found it in none, so admission passes over it
+/// (§AR-networks.4).
+fn mark_gone(ctx: &mut AccountCtx, id: &NativeId) -> Result<(), RpcError> {
+    let failed = |e: akoe_store::StoreError| RpcError::internal(format!("the store: {e}"));
+    let tx = ctx.store.begin().map_err(failed)?;
+    tx.mark_mail_gone(id).map_err(failed)?;
+    tx.commit().map_err(failed)
 }
 
 /// Puts the words a read found into a stale refusal's diagnosis; without
