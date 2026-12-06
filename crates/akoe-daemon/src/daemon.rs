@@ -72,10 +72,10 @@ impl Unopened {
     }
 }
 
-/// One account the configuration names, in its order: its actor, or why it
-/// has none.
+/// One account the configuration names, as it stands at a view's visit: its
+/// actor, or why it has none.
 pub enum Seat {
-    /// Its actor runs.
+    /// Its actor runs; the handle is for this visit alone.
     Open(AccountHandle),
     /// Its store did not open.
     Unopened(Box<Unopened>),
@@ -147,41 +147,41 @@ impl Daemon {
             .collect()
     }
 
-    /// Every account the configuration names, in its order, with its actor,
-    /// why its store did not open, or that it is out for a restart.
-    pub fn seats(&self) -> Vec<Seat> {
+    /// The name of every account the configuration names, in its order. A
+    /// view reaches each at its own visit, with [`Self::seat`], so it holds
+    /// no account's actor while it waits on another, and a restart of one
+    /// never waits on a view of the others (§AR-overview.5.1).
+    pub fn names(&self) -> Vec<AccountName> {
         let state = self.state();
-        let mut seats = Vec::with_capacity(state.config.accounts.len());
-        for account in &state.config.accounts {
-            if let Some(r) = state
-                .accounts
-                .iter()
-                .find(|r| r.handle.name() == &account.name)
-            {
-                seats.push(Seat::Open(r.handle.clone()));
-            } else if let Some(u) = state
-                .unopened
-                .iter()
-                .find(|u| u.account.name == account.name)
-            {
-                seats.push(Seat::Unopened(Box::new(u.clone())));
+        state
+            .config
+            .accounts
+            .iter()
+            .map(|a| a.name.clone())
+            .collect()
+    }
+
+    /// The account `name` as it stands now: its actor, why its store did not
+    /// open, or that it is out for a restart or `akoed`'s stop; none once the
+    /// configuration no longer names it.
+    pub fn seat(&self, name: &AccountName) -> Option<Seat> {
+        let state = self.state();
+        let account = state.config.account(name)?;
+        Some(
+            if let Some(r) = state.accounts.iter().find(|r| r.handle.name() == name) {
+                Seat::Open(r.handle.clone())
+            } else if let Some(u) = state.unopened.iter().find(|u| &u.account.name == name) {
+                Seat::Unopened(Box::new(u.clone()))
             } else {
                 // Out for a restart or for akoed's stop: never left out of a view.
-                seats.push(Seat::Out(Box::new(account.clone())));
-            }
-        }
-        seats
+                Seat::Out(Box::new(account.clone()))
+            },
+        )
     }
 
     /// The accounts whose store did not open, in the configuration's order.
     pub fn unopened(&self) -> Vec<Unopened> {
-        self.seats()
-            .into_iter()
-            .filter_map(|s| match s {
-                Seat::Unopened(u) => Some(*u),
-                Seat::Open(_) | Seat::Out(_) => None,
-            })
-            .collect()
+        self.state().unopened.clone()
     }
 
     /// The actor of the account `name`; one out for a restart is unavailable

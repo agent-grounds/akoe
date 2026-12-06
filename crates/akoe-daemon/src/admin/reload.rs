@@ -128,16 +128,17 @@ pub(super) async fn apply(daemon: &Daemon, new: Config) -> Result<ReloadAnswer, 
     for left in daemon.install(installed, started, unopened) {
         left.stop().await;
     }
-    for handle in daemon.accounts() {
-        if let Some((account, owner)) = kept.iter().find(|(a, _)| &a.name == handle.name()) {
-            let (account, owner) = (account.clone(), owner.clone());
-            handle
-                .run(move |a| {
-                    a.config = account;
-                    a.owner = owner;
-                })
-                .await?;
-        }
+    for (account, owner) in kept {
+        // Reached by name at its own visit, so a slow one holds no other (§AR-overview.5.1).
+        let Ok(handle) = daemon.account(&account.name) else {
+            continue;
+        };
+        handle
+            .run(move |a| {
+                a.config = account;
+                a.owner = owner;
+            })
+            .await?;
     }
     Line::new("reloaded")
         .count("started", answer.started.len() as u64)

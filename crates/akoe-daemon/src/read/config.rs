@@ -30,7 +30,11 @@ use crate::server::Ctx;
 /// `config-show` (§AR-rpc.2, §FS-record.7).
 pub async fn config_show(ctx: &Ctx, _req: ConfigShowRequest) -> Result<ConfigShowAnswer, RpcError> {
     let mut accounts = Vec::new();
-    for seat in ctx.daemon.seats() {
+    for name in ctx.daemon.names() {
+        // Reached at its own visit, so a slow account holds no other (§AR-overview.5.1).
+        let Some(seat) = ctx.daemon.seat(&name) else {
+            continue;
+        };
         accounts.push(match seat {
             Seat::Open(account) => account.run(show).await??,
             Seat::Unopened(u) => declared(&u.account),
@@ -154,8 +158,10 @@ pub async fn config_sources(
     _req: ConfigSourcesRequest,
 ) -> Result<ConfigSourcesAnswer, RpcError> {
     let mut seen: Vec<(Room, AccountName)> = Vec::new();
-    for account in ctx.daemon.accounts() {
-        let name = account.name().clone();
+    for name in ctx.daemon.names() {
+        let Some(Seat::Open(account)) = ctx.daemon.seat(&name) else {
+            continue;
+        };
         let rooms = account
             .run(|a| -> Result<Vec<Room>, RpcError> {
                 let tx = a.store.read().map_err(failed)?;

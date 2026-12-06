@@ -32,7 +32,11 @@ use crate::server::Ctx;
 pub async fn attention(ctx: &Ctx, _req: AttentionRequest) -> Result<AttentionAnswer, RpcError> {
     let mut items = Vec::new();
     let mut changed_at = None;
-    for seat in ctx.daemon.seats() {
+    for name in ctx.daemon.names() {
+        // Reached at its own visit, so a slow account holds no other (§AR-overview.5.1).
+        let Some(seat) = ctx.daemon.seat(&name) else {
+            continue;
+        };
         let (mine, changed) = match seat {
             Seat::Open(account) => account.run(items_of).await??,
             Seat::Unopened(u) => (vec![unopened_item(&u)], Some(u.since)),

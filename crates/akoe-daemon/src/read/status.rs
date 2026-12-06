@@ -8,7 +8,8 @@
 //! request (§AR-networks.4), so here it is said to vouch where it has its
 //! adapter, and the next read decides. An account whose store did not open
 //! does not vouch, and says why, and one out for its restart does not vouch,
-//! restarting (§AR-overview.5.1).
+//! restarting. Each account is reached at its own visit, so a slow one holds
+//! no other (§AR-overview.5.1).
 
 use akoe_net::lease::LeaseStatus;
 use akoe_rpc::RpcError;
@@ -23,7 +24,10 @@ use crate::server::Ctx;
 /// `status` (§AR-rpc.2).
 pub async fn status(ctx: &Ctx, _req: StatusRequest) -> Result<StatusAnswer, RpcError> {
     let mut accounts = Vec::new();
-    for seat in ctx.daemon.seats() {
+    for name in ctx.daemon.names() {
+        let Some(seat) = ctx.daemon.seat(&name) else {
+            continue;
+        };
         accounts.push(match seat {
             Seat::Open(account) => account.run(account_status).await??,
             Seat::Unopened(u) => closed_status(&u.account, &u.why),
